@@ -114,7 +114,7 @@ describe("Loan 比赛结束债务失效", () => {
     expect(a.chips).toBe(afterTake);
     expect(engine.handleLoanRepayment(room, a, { debtId: a.skillRuntime.loanDebts[0].id, requestId: "manual", handId: room.handId }).ok).toBe(true);
     expect(a.chips).toBe(afterTake - 150);
-    expect(b.chips).toBe(chipsBAfterTake + 150);
+    expect(b.chips).toBe(chipsBAfterTake);
     expect(a.skillRuntime.loanDebts).toHaveLength(0);
   });
 
@@ -156,7 +156,7 @@ describe("Loan 比赛结束债务失效", () => {
     const chipsB = twoChip.b.chips;
     expect(use(twoChip.engine, twoChip.room, twoChip.a, "LOAN", { mode: "chip" }, "chip-a")).toMatchObject({ status: "SUCCESS" });
     expect(use(twoChip.engine, twoChip.room, twoChip.a, "LOAN", { mode: "chip" }, "chip-b")).toMatchObject({ status: "SUCCESS" });
-    expect(twoChip.b.chips).toBe(chipsB - 200);
+    expect(twoChip.b.chips).toBe(chipsB);
     twoChip.engine.skillEngine.endHand(twoChip.room, { reason: "showdown", winner: twoChip.a, tie: false });
     expect(twoChip.a.skillRuntime.loanDebts.reduce((sum, d) => sum + d.amount, 0)).toBe(300);
     const beforeRepay = twoChip.a.chips;

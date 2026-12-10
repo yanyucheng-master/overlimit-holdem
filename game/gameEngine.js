@@ -768,6 +768,7 @@ class GameEngine {
     room.handResultHistory = [];
     room.lastActionAt = Date.now();
     room.rematch = null;
+    room.systemChipBalance = 0;
     room.handId = null;
     room.deckCommitment = null;
     room.handReveal = null;
@@ -988,7 +989,7 @@ class GameEngine {
     return this.skillEngine.requestTopSecretDisarm(room, player, payload);
   }
 
-  refreshLoanRepaymentActions(room) {
+  refreshChipActions(room) {
     if (room.presentationBarrier || !["pre_flop", "flop", "turn", "river"].includes(room.phase)) return;
     const current = room.players[room.currentPlayerIndex];
     if (!current) return;
@@ -1463,24 +1464,21 @@ class GameEngine {
     return true;
   }
 
-  settleLoanKill(room, winner, loser) {
-    if (!room || !winner || !loser) return;
+  settleStealKill(room, winner, loser) {
+    if (!room || !winner || !loser || loser.isAllIn || loser.chips !== 0) return;
     if (isEconomyFaulted(room)) return;
     if (isHandTerminalSettled(room)) return;
     markHandTerminalSettled(room);
     this.clearActionTimer(room);
-    awardPotTo(room, winner, CHIP_REASON.LOAN_KILL_POT);
-    if (isLegalPlayerChipAmount(loser.chips) && loser.chips > 0) {
-      transferChips(room, loser, winner, loser.chips, CHIP_REASON.LOAN_KILL_REMAINDER);
-    }
+    const pot = awardPotTo(room, winner, CHIP_REASON.STEAL_KILL_POT);
     loser.status = "out";
     room.phase = "end";
-    this.skillEngine.endHand(room, { reason: "loan_kill", winner, tie: false });
+    this.skillEngine.endHand(room, { reason: "steal_kill", winner, tie: false });
     const handResult = this.buildHandResultPayload(room, {
-      reason: "loan_kill",
+      reason: "steal_kill",
       winner,
       tie: false,
-      pot: 0,
+      pot,
       playersDetail: room.players.map((p) =>
         this.buildPlayerHandDetail(p, room.communityCards, { folded: p.status === "folded" }, room)
       ),

@@ -6,12 +6,12 @@ const { RoomManager } = require("../game/roomManager");
 const { GameEngine } = require("../game/gameEngine");
 const { beginHandSkills, prepareNextHandSkills, setPlayerLoadout } = require("../game/skills/skillEngine");
 const { getLoanCreditState, adjustLoanInterest } = require("../game/skills/loanState");
-const { chipTotal, MATCH_TOTAL_CHIPS, transferChips, CHIP_REASON } = require("../game/chipEconomy");
+const { chipTotal, MATCH_TOTAL_CHIPS } = require("../game/chipEconomy");
 const logger = { info() {}, warn() {}, error() {} };
 const eventBus = { emit() {} };
 const iterations = Number(process.argv[2] || 1000);
 assert(Number.isSafeInteger(iterations) && iterations > 0);
-let repayments = 0, defaults = 0, kills = 0, finalRepaymentWindows = 0;
+let repayments = 0, defaults = 0, finalRepaymentWindows = 0;
 
 for (let run = 0; run < iterations; run++) {
   const roomManager = new RoomManager({ logger, eventBus });
@@ -79,15 +79,16 @@ for (let run = 0; run < iterations; run++) {
   assert.equal(getLoanCreditState(a.skillRuntime), "AVAILABLE");
   assert.equal(a.skillRuntime.loanTotalUsesThisHand, 0);
   assert.equal(chipTotal(room), MATCH_TOTAL_CHIPS);
-  // Borrowing after real repayment works, still retaining the two-Chip knockout.
+  // Renewed borrowing issues system chips without debiting the opponent.
   a.skillRuntime.abyssEnergy = 8;
-  transferChips(room, b, a, b.chips - 200, CHIP_REASON.LOAN_TRANSFER);
-  assert(activate("chip").ok); assert.equal(b.chips, 100);
-  assert(activate("chip").ok); assert.equal(b.chips, 0);
-  assert.equal(a.skillRuntime.loanDebts.length, 0);
-  assert.equal(chipTotal(room), MATCH_TOTAL_CHIPS); kills++;
+  const opponentStack = b.chips;
+  assert(activate("chip").ok);
+  assert(activate("chip").ok);
+  assert.equal(b.chips, opponentStack);
+  assert.equal(a.skillRuntime.loanDebts.length, 2);
+  assert.equal(chipTotal(room), MATCH_TOTAL_CHIPS);
   if (room.nextHandTimer) clearTimeout(room.nextHandTimer);
   engine.clearActionTimer(room);
   engine.cancelPresentationBarrier(room);
 }
-console.log(JSON.stringify({ passed: true, iterations, graceHands: iterations * 12, finalRepaymentWindows, repayments, defaults, kills }));
+console.log(JSON.stringify({ passed: true, iterations, graceHands: iterations * 12, finalRepaymentWindows, repayments, defaults }));

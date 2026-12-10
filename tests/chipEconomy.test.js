@@ -191,7 +191,7 @@ describe("Production economy fail-closed", () => {
 });
 
 describe("ECON-L Loan", () => {
-  test("ECON-L01 Chip Loan 100：1100 / 900，总计 2000", () => {
+  test("ECON-L01 系统借出 100，对手筹码不变，计入系统账户后守恒", () => {
     const { engine, room, a, b } = setupRoom({ loadoutA: ["LOAN", "RECYCLE"], loadoutB: ["RECYCLE", "DEEP_BREATH"] });
     a.skillRuntime.abyssEnergy = 8;
     room.currentPlayerIndex = 0;
@@ -199,7 +199,8 @@ describe("ECON-L Loan", () => {
     const beforeB = b.chips;
     const beforeTotal = chipTotal(room);
     expect(engine.handleSkillUse(room, a, { skillId: "LOAN", target: { mode: "chip" }, requestId: "econ-l01" })).toMatchObject({ ok: true });
-    expect(a.chips - beforeA).toBe(beforeB - b.chips);
+    expect(b.chips).toBe(beforeB);
+    expect(room.systemChipBalance).toBe(-100);
     expect(a.chips - beforeA).toBe(100);
     expect(chipTotal(room)).toBe(beforeTotal);
     expect(chipTotal(room)).toBe(MATCH_TOTAL_CHIPS);
@@ -213,7 +214,8 @@ describe("ECON-L Loan", () => {
     const chipsB = b.chips;
     engine.handleSkillUse(room, a, { skillId: "LOAN", target: { mode: "chip" }, requestId: "econ-l02" });
     expect(a.skillRuntime.loanDebts[0].amount).toBe(150);
-    expect(a.chips - chipsA).toBe(chipsB - b.chips);
+    expect(a.chips - chipsA).toBe(100);
+    expect(b.chips).toBe(chipsB);
     expect(chipTotal(room)).toBe(MATCH_TOTAL_CHIPS);
   });
 

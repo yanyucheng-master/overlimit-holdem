@@ -26,6 +26,7 @@ const SKILL_ID_BY_RULE = {
   "skill-nullification": "NULLIFICATION",
   "skill-fortune": "FORTUNE",
   "skill-destiny": "DESTINY",
+  "skill-steal": "STEAL",
   "skill-loan": "LOAN",
   "skill-alert": "ALERT",
   "skill-retreat": "RETREAT",
@@ -119,7 +120,7 @@ const SECTIONS = {
           </tbody>
         </table>
       </div>
-      <p>When either stack reaches 0, the match ends and the other player wins. Chips move only between players or between a player and the Pot. Except where a rule says otherwise, the table total stays 2000.</p>
+      <p>An ordinary all-in plays out. A player with zero chips after settlement loses the match. A Steal knockout ends the match immediately. The two starting stacks total 2000. System loans add chips to the table and repayments remove them.</p>
       <aside class="rules-note">Hand Rank Bonus and the base chip economy apply in every game mode, with or without skills.</aside>
     `,
   },
@@ -377,7 +378,7 @@ const SECTIONS = {
   "rule-skills": {
     title: "Core Skills",
     shortTitle: "Core skills",
-    keywords: "24 core skills Deep Breath Endgame Loan Nullification Fortune Perception",
+    keywords: "25 core skills Steal Deep Breath Endgame Loan Nullification Fortune Perception",
     content: "",
     kind: "skills",
   },

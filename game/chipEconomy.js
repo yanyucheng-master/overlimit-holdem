@@ -16,6 +16,7 @@ const CHIP_REASON = Object.freeze({
   SKILL_MULTIPLIER_ADJUSTMENT: "SKILL_MULTIPLIER_ADJUSTMENT",
   DEFENSE_ADJUSTMENT: "DEFENSE_ADJUSTMENT",
   DEFENSE_REFUND: "DEFENSE_REFUND",
+  SYSTEM_LOAN: "SYSTEM_LOAN",
   LOAN_TRANSFER: "LOAN_TRANSFER",
   LOAN_REPAYMENT: "LOAN_REPAYMENT",
   ENDGAME_CONFISCATION: "ENDGAME_CONFISCATION",
@@ -23,8 +24,8 @@ const CHIP_REASON = Object.freeze({
   UNMATCHED_REFUND: "UNMATCHED_REFUND",
   TIE_SPLIT: "TIE_SPLIT",
   TIE_ODD_CHIP: "TIE_ODD_CHIP",
-  LOAN_KILL_POT: "LOAN_KILL_POT",
-  LOAN_KILL_REMAINDER: "LOAN_KILL_REMAINDER",
+  STEAL_TRANSFER: "STEAL_TRANSFER",
+  STEAL_KILL_POT: "STEAL_KILL_POT",
   DISCONNECT_FORFEIT: "DISCONNECT_FORFEIT",
   VOID_TIE: "VOID_TIE",
 });
@@ -155,7 +156,7 @@ function chipTotal(room) {
     return sum + (Number.isSafeInteger(chips) ? chips : 0);
   }, 0);
   const pot = Number.isSafeInteger(room.pot) ? room.pot : 0;
-  return stacks + pot;
+  return stacks + pot + (room.systemChipBalance ?? 0);
 }
 
 function recordLedger(room, entry) {
@@ -240,11 +241,34 @@ function assertHandCleared(room, expected = MATCH_TOTAL_CHIPS) {
   if (room.pot !== 0) {
     throw new Error(`[CHIP_ECONOMY] pot not cleared: ${room.pot}`);
   }
-  const stacks = (room.players || []).reduce((sum, player) => sum + player.chips, 0);
-  if (stacks !== expected) {
-    throw new Error(`[CHIP_ECONOMY] stacks ${stacks} !== ${expected} after pot clear`);
+  const total = chipTotal(room);
+  if (total !== expected) {
+    throw new Error(`[CHIP_ECONOMY] total ${total} !== ${expected} after pot clear`);
   }
   return true;
+}
+
+// The system account is match-scoped. Lending debits it and repayment credits it,
+// including interest. Both operations leave the opponent and the pot untouched.
+function applySystemLoanChips(room, player, delta) {
+  if (isEconomyFaulted(room)) return 0;
+  const balance = room.systemChipBalance ?? 0;
+  const stack = player.chips + delta;
+  if (!Number.isSafeInteger(delta) || !isSafeNonNegativeInteger(stack) || !Number.isSafeInteger(balance - delta)) {
+    economyFault(room, "invalid system loan transaction");
+    return 0;
+  }
+  const totalBefore = chipTotal(room);
+  const lending = delta > 0;
+  player.chips = stack;
+  room.systemChipBalance = balance - delta;
+  recordLedger(room, {
+    reason: lending ? CHIP_REASON.SYSTEM_LOAN : CHIP_REASON.LOAN_REPAYMENT,
+    from: lending ? "SYSTEM" : player.playerId,
+    to: lending ? player.playerId : "SYSTEM",
+    amount: Math.abs(delta), totalBefore, totalAfter: chipTotal(room),
+  });
+  return Math.abs(delta);
 }
 
 function transferChips(room, payer, receiver, amount, reason = CHIP_REASON.STANDARD_SETTLEMENT) {
@@ -447,6 +471,7 @@ module.exports = {
   assertSettlementZeroSum,
   assertMatchChipTotal,
   assertHandCleared,
+  applySystemLoanChips,
   transferChips,
   commitChipsToPot,
   releaseFromPot,

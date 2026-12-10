@@ -2276,6 +2276,11 @@ function resolveSkillFxElements(skillId, meta, payload = {}) {
   if (id === "INTEL_ONE" && !targetElement) targetElement = opposingCards || opposingArea;
   if (id === "CLAIRVOYANCE") targetElement = opposingArea;
   if (id === "PROBE") targetElement = opposingArea;
+  if (id === "STEAL") {
+    fromElement = opposingArea;
+    targetElement = casterArea;
+    toElement = casterArea;
+  }
   if (id === "LOAN") targetElement = zone === "energy" ? casterEnergy : casterArea;
   if (id === "BLOOD_BATTLE") targetElement = el.potCore;
   if (id === "RETREAT") {
@@ -2980,6 +2985,8 @@ function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = fals
     if (!hideAmounts && Number(settlement.directGain) > 0) {
       steps.push(t("settle.direct", { amount: formatChipAmount(settlement.directGain) }));
     }
+  } else if (payload.reason === "steal_kill") {
+    steps.push(t("settle.stealKill"));
   } else if (state.skillMode === "abyss") {
     steps.push(t("settle.noSkillFix"));
   }
@@ -3060,7 +3067,7 @@ function renderHandHistoryList() {
         ? t("settle.reasonShowdown")
         : entry.reason === "retreat"
           ? t("settle.reasonRetreat")
-          : t("settle.reasonSettle");
+          : entry.reason === "steal_kill" ? t("settle.stealKill") : t("settle.reasonSettle");
     const potText = entry.pot == null ? t("settle.potHiddenShort") : t("settle.pot", { amount: entry.pot });
     const effects = (entry.skillSettlement?.effects || []).map((item) => skillCopy(item.skillId, "name")).filter(Boolean);
     detail.textContent = [reason, potText].concat(effects.length ? [t("settle.skillsLine", { names: effects.join(" / ") })] : []).join(" · ");
@@ -3269,7 +3276,9 @@ function fillHandSettleModal(payload, { review = false } = {}) {
   el.settleVerdict.textContent = payload.tie ? t("settle.split") : won ? t("settle.win") : t("settle.lose");
   el.settleVerdict.className = payload.tie ? "tie-text" : won ? "win-text" : "lose-text";
   const oppName = displayPlayerName(opponent, t("fx.opponent"));
-  if (payload.reason === "fold") {
+  if (payload.reason === "steal_kill") {
+    el.settleDetail.textContent = t("settle.stealKill");
+  } else if (payload.reason === "fold") {
     el.settleDetail.textContent = won
       ? (payload.pot == null
         ? t("settle.foldYouWin", { name: oppName })
@@ -5247,7 +5256,7 @@ function rebuildRulesSearchIndex() {
 
 function renderRulesHandbook() {
   if (rulesHandbookRendered || !el.rulesToc || !el.rulesArticle) return;
-  if (getRulebook().sections.length !== 18 || getRulebook().skills.length !== 24 || getRulebook().protocols.length !== 9) {
+  if (getRulebook().sections.length !== 18 || getRulebook().skills.length !== 25 || getRulebook().protocols.length !== 9) {
     console.error(t("toast.rulesIncomplete"));
     return;
   }
@@ -6395,6 +6404,7 @@ function skillAvailability(def, skills, me) {
   else if (!me || me.status === "folded" || me.status === "out") reason = "skill.exited";
   else if (Number(skills?.abyssEnergy || 0) < 0) reason = "skill.negative";
   else if (skills?.lockedThisHand || state.skillState?.fairnessActive) reason = "skill.locked";
+  else if (def.id === "STEAL" && (skills?.stealTargetAvailable === false || getOpponent()?.isAllIn || getOpponent()?.chips === 0)) reason = "server.noStealTarget";
   else if (def.id === "LOAN" && skills?.loan?.borrowingLocked) reason = "loan.locked";
   else if (Array.isArray(def.allowedPhases) && def.allowedPhases.length && !def.allowedPhases.includes(state.phase)) reason = "skill.badStreet";
   else if (def.requiresActionTurn && state.currentTurnPlayerId !== state.playerId && !(def.id === "ENDGAME" && state.skillState?.endgameWindow?.playerId === state.playerId)) reason = "skill.waitTurn";

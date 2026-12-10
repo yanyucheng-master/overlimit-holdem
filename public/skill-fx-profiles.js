@@ -220,6 +220,13 @@
       accent: "#ffcc62", secondary: "#ab5dff", glyph: "V", sound: "destiny",
       persistent: "RIVER_LOCK", resultLabel: "RIVER LOCKED",
     }),
+    STEAL: profile({
+      id: "STEAL", name: "偷取", english: "STEAL",
+      tier: "FX2", durationMs: 1050, verb: "chip-transfer",
+      family: "loan", anchor: "players", impact: "chip", visibility: VISIBILITY.PUBLIC,
+      accent: "#e09553", secondary: "#e85769", glyph: "↗", sound: "loan",
+      resultLabel: "CHIPS TAKEN",
+    }),
     LOAN: profile({
       id: "LOAN", name: "贷款", english: "LOAN",
       tier: "FX2", durationMs: 1050, verb: "credit-transfer",

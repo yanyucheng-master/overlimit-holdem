@@ -102,14 +102,14 @@ describe("技能目录、构筑与隐私", () => {
     ]) expect(validateLoadout(ids)).toMatchObject({ ok: false, reason: "LOAD_LIMIT_EXCEEDED" });
   });
 
-  test("目录包含 24 个主体技能与 9 个协议，并提供构筑摘要/简易/详细三层说明", () => {
+  test("目录包含 25 个主体技能与 9 个协议，并提供构筑摘要/简易/详细三层说明", () => {
     const catalog = listSkillDefinitions();
-    expect(catalog).toHaveLength(33);
-    expect(catalog.map((skill) => skill.id).slice(0, 24)).toEqual([
+    expect(catalog).toHaveLength(34);
+    expect(catalog.map((skill) => skill.id).slice(0, 25)).toEqual([
       "DEEP_BREATH", "RECYCLE", "INTIMIDATION", "DESPERATION", "BLOOD_BATTLE",
       "DEFENSE", "PERCEPTION", "INTEL_ONE", "TOP_SECRET", "COUNTER", "FAIRNESS",
       "CHEAT", "DEAD_END", "CLAIRVOYANCE", "NULLIFICATION", "FORTUNE", "DESTINY",
-      "LOAN", "ALERT", "RETREAT", "RESTART", "PROBE", "DISGUISE", "ENDGAME",
+      "LOAN", "ALERT", "RETREAT", "RESTART", "PROBE", "DISGUISE", "ENDGAME", "STEAL",
     ]);
     expect(catalog.filter((skill) => skill.id.startsWith("PROTOCOL_"))).toHaveLength(9);
     catalog.forEach((skill) => {

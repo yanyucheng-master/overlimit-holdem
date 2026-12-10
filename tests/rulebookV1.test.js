@@ -16,16 +16,16 @@ function textOf(value) {
 }
 
 describe("官方规则手册 V1.0", () => {
-  test("采用 18 章、24 个主体技能与 9 个协议的结构化数据", () => {
+  test("采用 18 章、25 个主体技能与 9 个协议的结构化数据", () => {
     expect(rulebook.version).toBe("1.0");
     expect(rulebook.sections).toHaveLength(18);
-    expect(rulebook.skills).toHaveLength(24);
+    expect(rulebook.skills).toHaveLength(25);
     expect(rulebook.protocols).toHaveLength(9);
     expect(rulebook.sections.map((section) => section.number)).toEqual(
       Array.from({ length: 18 }, (_, index) => String(index + 1).padStart(2, "0"))
     );
     expect(new Set(rulebook.sections.map((section) => section.id)).size).toBe(18);
-    expect(new Set(rulebook.skills.map((skill) => skill.id)).size).toBe(24);
+    expect(new Set(rulebook.skills.map((skill) => skill.id)).size).toBe(25);
     expect(new Set(rulebook.protocols.map((protocol) => protocol.id)).size).toBe(9);
   });
 
@@ -69,7 +69,7 @@ describe("官方规则手册 V1.0", () => {
 
   test("主体技能名称和负载逐项对齐现行技能定义", () => {
     const definitions = listSkillDefinitions().filter((skill) => !skill.id.startsWith("PROTOCOL_"));
-    expect(definitions).toHaveLength(24);
+    expect(definitions).toHaveLength(25);
     expect(rulebook.skills.map((skill) => skill.name)).toEqual(definitions.map((skill) => skill.name));
     definitions.forEach((definition, index) => {
       const entry = rulebook.skills[index];

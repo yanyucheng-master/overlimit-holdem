@@ -114,7 +114,7 @@ function repaymentEligibility(room, player, debt) {
   if (debt.kind === "energy") return player.skillRuntime.abyssEnergy >= debt.amount ? null : "notEnoughEnergy";
   if (debt.kind !== "chip") return "debtInvalid";
   const lender = room.players.find((p) => p.playerId === debt.lenderId && p !== player);
-  if (!lender) return "lenderMissing";
+  if (debt.lenderId != null && !lender) return "lenderMissing";
   if (player.chips < debt.amount) return "notEnoughChips";
   // Do not resurrect an all-in receiver or create a non-betting all-in payer.
   // A zero stack is safe only after settlement, where finalizeHand owns busts.

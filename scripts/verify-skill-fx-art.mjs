@@ -184,7 +184,7 @@ try {
     const payload = await catalog.json();
     const serverIds = (Array.isArray(payload) ? payload : payload.skills).map(s => s.id);
     const renderedIds = new Set(checks.map(c => c.skillId));
-    if (serverIds.length !== 33 || serverIds.some(id => !renderedIds.has(id))) errors.push("Authoritative skill catalog coverage mismatch");
+    if (serverIds.length !== 34 || serverIds.some(id => !renderedIds.has(id))) errors.push("Authoritative skill catalog coverage mismatch");
     const neutral = checks.filter(c => c.artKey === "result" && ["TOP_SECRET", "CHEAT"].includes(c.skillId));
     for (const status of ["SUCCESS", "FAILED"]) {
       if (new Set(neutral.filter(c => c.status === status).map(c => c.svgSignature)).size !== 1) errors.push("Anonymous results leak their origin through artwork: " + status);

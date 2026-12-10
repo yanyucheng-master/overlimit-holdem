@@ -5,7 +5,7 @@ import playwrightRuntime from "./playwright-runtime.js";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3002";
 const CAPTURE_DIR = process.env.SKILL_FX_CAPTURE_DIR || "";
-const EXPECTED_SKILLS = 23;
+const EXPECTED_SKILLS = 24;
 const EXPECTED_OPTIONS = EXPECTED_SKILLS + 9;
 const MOBILE_GALLERY_VIEWPORTS = [
   { width: 320, height: 700 },

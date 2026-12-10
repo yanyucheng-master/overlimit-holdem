@@ -8,7 +8,7 @@ const SKILL_IDS = [
   "DEEP_BREATH", "RECYCLE", "INTIMIDATION", "DESPERATION", "BLOOD_BATTLE", "DEFENSE",
   "PERCEPTION", "INTEL_ONE", "TOP_SECRET", "COUNTER", "FAIRNESS", "CHEAT", "DEAD_END",
   "CLAIRVOYANCE", "NULLIFICATION", "FORTUNE", "DESTINY", "LOAN", "ALERT", "RETREAT",
-  "RESTART", "PROBE", "DISGUISE", "ENDGAME",
+  "RESTART", "PROBE", "DISGUISE", "ENDGAME", "STEAL",
 ];
 const PROTOCOL_IDS = [
   "PROTOCOL_HIGH_CARD", "PROTOCOL_PAIR", "PROTOCOL_TWO_PAIR", "PROTOCOL_TRIPS",
@@ -99,7 +99,7 @@ describe("i18n contract", () => {
     expect(leaked).toEqual([]);
   });
 
-  test("24 主体技能英文三层文案完整", () => {
+  test("25 主体技能英文三层文案完整", () => {
     i18n.setLocale("en-US", { silent: true });
     SKILL_IDS.forEach((id) => {
       ["name", "catalogSummary", "shortDescription", "expertDescription"].forEach((field) => {

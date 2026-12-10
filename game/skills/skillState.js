@@ -314,6 +314,11 @@ function getPublicSkillSummary(player) {
   };
 }
 
+function canStealFrom(opponent) {
+  return opponent?.status === "active" && opponent.chips > 0
+    && !opponent.isAllIn && !opponent.skillRuntime?.allInAction;
+}
+
 function getSelfSkillSummary(player, room = null) {
   const runtime = player?.skillRuntime || createEmptySkillRuntime();
   return {
@@ -336,6 +341,9 @@ function getSelfSkillSummary(player, room = null) {
     ...(hasEquipped(player, "TOP_SECRET") ? {
       topSecretState: runtime.topSecretState,
       topSecretCanDisarm: canDisarmTopSecret(player, room),
+    } : {}),
+    ...(room && hasEquipped(player, "STEAL") && !isChipViewHiddenFor(room, player) ? {
+      stealTargetAvailable: canStealFrom(room.players.find((candidate) => candidate !== player)),
     } : {}),
     counterArmed: Boolean(runtime.counterArmed),
     desperationActive: Boolean(runtime.desperationActive),
@@ -466,7 +474,7 @@ module.exports = {
   markSkillUse, markSkillEvent, getRemainingUses, listSkillDefinitions,
   getSkillDefinition, getEnergyCap, getPublicEnergyDisplay, confirmPublicSkill,
   recordPaidFailure, canTriggerNewSkillEvent, equippedProtocols,
-  isChipViewHiddenFor, addDirectChipGain, loanReuseBlocked,
+  isChipViewHiddenFor, canStealFrom, addDirectChipGain, loanReuseBlocked,
   expireLoanDebts, expireLoanDebtsForRoom, isMatchOverForLoan,
   maskLoanPublicSummary,
   LOAN_CREDIT, getLoanCreditState, getLoanQuota,

@@ -96,7 +96,7 @@ try {
         page.on("console", (message) => { if (message.type() === "error") report.consoleErrors.push({ label, message: message.text() }); });
         page.on("requestfailed", (request) => { if (request.url().startsWith(base)) report.requestErrors.push({ label, url: request.url(), error: request.failure()?.errorText }); });
         await page.goto(base, { waitUntil: "networkidle" });
-        await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 33);
+        await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 34);
         pages.push(page);
       }
       await lobby.startLobbyAction(pages[0], "standard", "abyss", "create");
@@ -189,7 +189,7 @@ try {
       await clickUser(owner, `.loan-debt-row[data-debt-id="${chipDebt.id}"] button`);
       await owner.waitForFunction(() => state.skillSelf.loan.tranches.length === 1);
       assert.equal(player.chips, chipsAtDefault[index] - chipDebt.amount);
-      assert.equal(room.players[1 - index].chips, chipsAtDefault[1 - index] + chipDebt.amount);
+      assert.equal(room.players[1 - index].chips, chipsAtDefault[1 - index]);
       assert.equal(loanState.getLoanCreditState(player.skillRuntime), "DEFAULTED");
       assert.equal(player.skillRuntime.loanTotalUsesThisHand, 0);
       skillState.gainEnergy(player, 8);
@@ -206,7 +206,7 @@ try {
       await clickUser(owner, "#btn-loan-close");
       await owner.locator("#loan-debt-modal").waitFor({ state: "hidden" });
       assert.equal(await owner.locator("#btn-loan-debts").isVisible(), false);
-      const total = room.players.reduce((sum, p) => sum + p.chips, room.pot);
+      const total = room.players.reduce((sum, p) => sum + p.chips, room.pot + (room.systemChipBalance ?? 0));
       assert.equal(total, 2000);
       // A fresh secret loan: actually repay using N+2's final +1, from settlement UI.
       player.skillRuntime.abyssEnergy = 4;

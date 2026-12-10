@@ -67,7 +67,7 @@ try {
           page.on('console', (m) => { if (m.type() === 'error') report.consoleErrors.push({ label, message: m.text() }); });
           page.on('requestfailed', (r) => report.requestErrors.push({ label, url: r.url(), message: r.failure()?.errorText }));
           await page.goto(base, { waitUntil: 'networkidle' });
-          await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 33);
+          await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 34);
         }
         const [owner, opponent] = pages;
         await lobby.startLobbyAction(owner, 'standard', 'abyss', 'create');

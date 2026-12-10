@@ -30,7 +30,7 @@ async function fresh(music) {
   page.on("pageerror", error => report.errors.push(error.message));
   page.on("console", msg => { if (msg.type() === "error" && !expectedFailure) report.errors.push(msg.text()); });
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 33);
+  await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 34);
   return { page, context, audioRequests };
 }
 const status = page => page.evaluate(() => tableMusicPlayer.getStatus());

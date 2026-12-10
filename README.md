@@ -71,7 +71,7 @@ npm run simulate:chip-economy
 - 负载上限 8，可装备 1–4 个技能，开局前构筑，开局后不可更换。
 - 初始能量 4，通常上限 8；装备「天命」时个人上限为 10。
 - 手牌结束：胜者 +1 能量，败者 +2，普通 Fold 按败者处理，平局双方各 +1。撤退 Fold 使用者 +0、对手 +1；公平抑制本手全部结束恢复。
-- 首发 **24 个主体技能 + 9 个协议**。感知与强运概率已冻结（FROZEN_V1）。贷款采用 V1.0 主动逐笔偿还规则：每手总计最多 2 次；借款手后欠款锁定新贷款，两手宽限后每笔筹码债务只加一次 25、能量债务只加一次 1。公平仅在违约前免利息，不免本金；无自动追缴。
+- **25 个主体技能 + 9 个协议**。感知与强运概率已冻结（FROZEN_V1）。筹码贷款由系统发放 100，正常偿还系统 150。偷取每手最多夺取 100 枚未下注筹码，取光即赢整场；对手已全下时不能发动。贷款采用 V1.0 主动逐笔偿还规则：每手总计最多 2 次；借款手后欠款锁定新贷款，两手宽限后每笔筹码债务只加一次 25、能量债务只加一次 1。公平仅在违约前免利息，不免本金；无自动追缴。
 - 对手开局不知道你的技能数量、总负载及具体构筑。
 - 高爆局已锁定牌堆后，技能只能在其上抽/烧/移除/零化，不会重新生成候选。
 - 牌堆承诺：`SHA-256(handId + dealMode + skillMode + serializedDeck + nonce)`。
@@ -269,7 +269,7 @@ game/handRankBonus.js          launch-v1 牌型基础奖励
 game/gameModes.js              发牌模式常量
 game/skillModes.js             技能模式常量
 game/skillConfig.js            能量/负载配置
-game/skills/definitions.js     首发 24 主体技能 + 9 协议定义
+game/skills/definitions.js     25 主体技能 + 9 协议定义
 game/skills/skillState.js      技能运行时状态
 game/skills/skillEngine.js     技能校验、反制、结算
 game/candidateScorer.js        高爆候选评分

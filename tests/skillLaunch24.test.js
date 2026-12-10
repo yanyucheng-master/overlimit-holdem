@@ -4,6 +4,7 @@ const { SKILL_CONFIG, PERCEPTION_CONFIG, FORTUNE_RULE, SKILL_RULE_FREEZE } = req
 const { RoomManager } = require("../game/roomManager");
 const { GameEngine } = require("../game/gameEngine");
 const { createDeck } = require("../utils/deck");
+const { getValidActions } = require("../game/pokerLogic");
 const { resetPlayerSkillsForHand } = require("../game/skills/skillState");
 const {
   FORTUNE_CONFIG,
@@ -83,10 +84,10 @@ describe("首发 24 技能冻结核对", () => {
     expect(computeFortuneChance("resource", { disadvantage: 1, energy: 4 })).toBeCloseTo(0.184, 3);
   });
 
-  test("24 主体技能均存在，构筑仍为最多 4 / 负载 8", () => {
+  test("25 主体技能均存在，构筑仍为最多 4 / 负载 8", () => {
     const ids = listSkillDefinitions().map((skill) => skill.id);
     [
-      "LOAN", "ALERT", "RETREAT", "RESTART", "PROBE", "DISGUISE", "ENDGAME",
+      "LOAN", "ALERT", "RETREAT", "RESTART", "PROBE", "DISGUISE", "ENDGAME", "STEAL",
     ].forEach((id) => expect(ids).toContain(id));
     expect(SKILL_CONFIG.MAX_EQUIPPED_SKILLS).toBe(4);
     expect(SKILL_CONFIG.MIN_EQUIPPED_SKILLS).toBe(1);
@@ -149,25 +150,16 @@ describe("绝密私人保护与攻击失败反馈隔离", () => {
 });
 
 describe("贷款", () => {
-  test("筹码贷款 100/150，对手≤100 时可斩杀", () => {
-    const { engine, room, a, b } = setupRoom({ loadoutA: ["LOAN", "RECYCLE"], loadoutB: ["DEFENSE", "RECYCLE"] });
-    b.chips = 80;
-    expect(use(engine, room, a, "LOAN", { mode: "chip" }, "loan-kill")).toMatchObject({ status: "SUCCESS" });
-    expect(b.chips).toBe(0);
-    expect(b.status).toBe("out");
-    expect(a.chips).toBeGreaterThan(1000);
-  });
-
   test("主动偿还须足额；公平去利息但不回滚已得资源", () => {
     const { engine, room, a, b } = setupRoom({ loadoutA: ["LOAN", "FAIRNESS"], loadoutB: ["DEFENSE", "RECYCLE"] });
     a.skillRuntime.abyssEnergy = 8;
     const beforeB = b.chips;
     expect(use(engine, room, a, "LOAN", { mode: "chip" }, "loan-chip")).toMatchObject({ status: "SUCCESS" });
-    expect(b.chips).toBe(beforeB - 100);
+    expect(b.chips).toBe(beforeB);
     expect(a.skillRuntime.loanDebts[0].amount).toBe(150);
     expect(use(engine, room, a, "FAIRNESS", {}, "fair-loan")).toMatchObject({ status: "SUCCESS" });
     expect(a.skillRuntime.loanDebts[0].amount).toBe(100);
-    expect(b.chips).toBe(beforeB - 100);
+    expect(b.chips).toBe(beforeB);
 
     const repay = setupRoom({ loadoutA: ["LOAN", "RECYCLE"], loadoutB: ["DEFENSE", "RECYCLE"] });
     expect(use(repay.engine, repay.room, repay.a, "LOAN", { mode: "chip" }, "loan-repay")).toMatchObject({ status: "SUCCESS" });
@@ -194,6 +186,84 @@ describe("贷款", () => {
     expect(a.skillRuntime.loanDebts[0].amount).toBe(6);
     expect(require("../game/skills/skillState").gainEnergy(a, 2)).toBe(2);
     expect(a.skillRuntime.loanDebts[0].amount).toBe(6);
+  });
+});
+
+describe("系统贷款与偷取", () => {
+  test.each([150, 1000])("对手持 %i 先全下，偷取被拒，贷款后仍可响应下注", (stack) => {
+    const { engine, room, a, b } = setupRoom({ start: false, loadoutA: ["STEAL", "LOAN"] });
+    a.chips = 2000 - stack;
+    b.chips = stack;
+    engine.startHand(room);
+    try {
+      if (room.players[room.currentPlayerIndex] === a) {
+        expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "call", 0).ok).toBe(true);
+      }
+      expect(room.players[room.currentPlayerIndex]).toBe(b);
+      expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "allin", 0).ok).toBe(true);
+      expect(b.isAllIn).toBe(true);
+      const pot = room.pot, energy = a.skillRuntime.abyssEnergy, chips = a.chips;
+      expect(use(engine, room, a, "STEAL").ok).toBe(false);
+      expect(a.skillRuntime.abyssEnergy).toBe(energy);
+      expect(a.skillRuntime.skillUsesThisHand.STEAL || 0).toBe(0);
+      expect(use(engine, room, a, "LOAN", { mode: "chip" }).status).toBe("SUCCESS");
+      expect(a.chips).toBe(chips + 100);
+      expect(b).toMatchObject({ chips: 0, isAllIn: true, status: "active" });
+      expect(a.skillRuntime.loanDebts[0]).toMatchObject({ principal: 100, amount: 150 });
+      expect(room.pot).toBe(pot);
+      expect(room.phase).toBe("pre_flop");
+      expect(getValidActions(room, room.currentPlayerIndex).validActions).toContain("call");
+      expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "call", 0).ok).toBe(true);
+      expect(room.lastHandResult.reason).toBe("showdown");
+    } finally {
+      engine.abortPendingRoomWork(room);
+    }
+  });
+
+  test("对手宣告全下但仍有未匹配筹码时也不可偷取", () => {
+    const { engine, room, a, b } = setupRoom({ start: false, loadoutA: ["STEAL"] });
+    a.chips = 980;
+    b.chips = 1020;
+    engine.startHand(room);
+    try {
+      if (room.players[room.currentPlayerIndex] === a) {
+        expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "call", 0).ok).toBe(true);
+      }
+      expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "allin", 0).ok).toBe(true);
+      expect(b.chips).toBe(40);
+      expect(use(engine, room, a, "STEAL").ok).toBe(false);
+      expect(a.skillRuntime.abyssEnergy).toBe(4);
+      expect(b.chips).toBe(40);
+    } finally {
+      engine.abortPendingRoomWork(room);
+    }
+  });
+
+  test.each([1, 100, 101])("对手余 %i 筹码时，只有实际取光才斩杀", (remaining) => {
+    const { engine, room, a, b } = setupRoom({ loadoutA: ["STEAL"] });
+    try {
+      if (room.players[room.currentPlayerIndex] === a) {
+        expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "call", 0).ok).toBe(true);
+      }
+      expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "raise", b.chips + b.streetBet - remaining).ok).toBe(true);
+      const chips = a.chips, pot = room.pot;
+      expect(use(engine, room, a, "STEAL", {}, "take").status).toBe("SUCCESS");
+      expect(b.chips).toBe(Math.max(0, remaining - 100));
+      expect(a.skillRuntime.loanDebts).toHaveLength(0);
+      if (remaining <= 100) {
+        expect(room.lastHandResult).toMatchObject({ reason: "steal_kill", pot, winner: a.playerId });
+        expect(b.status).toBe("out");
+        expect(a.chips).toBe(chips + remaining + pot);
+      } else {
+        expect(room.phase).toBe("pre_flop");
+        expect(a.chips).toBe(chips + 100);
+        expect(room.pot).toBe(pot);
+        a.skillRuntime.abyssEnergy = 8;
+        expect(use(engine, room, a, "STEAL").ok).toBe(false);
+      }
+    } finally {
+      engine.abortPendingRoomWork(room);
+    }
   });
 });
 

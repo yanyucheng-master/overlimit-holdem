@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const {
+  applySystemLoanChips,
   transferChips,
   releaseFromPot,
   CHIP_REASON,
@@ -50,6 +51,7 @@ const {
   canTriggerNewSkillEvent,
   equippedProtocols,
   isChipViewHiddenFor,
+  canStealFrom,
   addDirectChipGain,
   expireLoanDebtsForRoom,
   isMatchOverForLoan,
@@ -840,6 +842,9 @@ class SkillEngine {
         if (!pool.length) return { ok: false, error: "当前没有可暗抽的非顶部牌" };
       }
     }
+    if (skill.id === "STEAL" && !canStealFrom(opponentOf(room, player))) {
+      return { ok: false, error: "当前没有可偷取的目标" };
+    }
     if (skill.id === "LOAN") {
       const mode = String(target.mode || target.branch || "").toLowerCase();
       if (!["chip", "energy"].includes(mode)) return { ok: false, error: "请选择筹码贷款或能量贷款" };
@@ -853,7 +858,6 @@ class SkillEngine {
       if (runtimeLoan.loanTotalUsesThisHand >= quota.maxTotal) return { ok: false, error: "本手贷款次数已用完" };
       if (mode === "chip" && chipUses >= quota.maxChip) return { ok: false, error: "本手筹码贷款已用完" };
       if (mode === "energy" && energyUses >= quota.maxEnergy) return { ok: false, error: "本手能量贷款已用完" };
-      if (mode === "chip" && !opponentOf(room, player)) return { ok: false, error: "没有可贷款的对手" };
     }
     if (skill.id === "RESTART") {
       if (!player.cards || player.cards.length !== 2) return { ok: false, error: "底牌尚未就绪" };
@@ -1029,7 +1033,11 @@ class SkillEngine {
     this.gameEngine?.broadcastRoomState(room);
     this.observeAlert(room, player, skill, target, result);
     if (result.commitAllIn) this.commitDeclaredAllIn(room, player);
-    if (result.loanKill) this.gameEngine?.settleLoanKill?.(room, player, opponent);
+    if (result.stealKill) {
+      this.gameEngine?.settleStealKill?.(room, player, opponent);
+    } else if (skill.id === "STEAL" || (skill.id === "LOAN" && result.publicData?.mode === "chip")) {
+      this.gameEngine?.refreshChipActions?.(room);
+    }
     return { ok: true, status: result.status || "SUCCESS" };
   }
 
@@ -1107,8 +1115,20 @@ class SkillEngine {
         return this.resolveNullification(room, player, opponent, target, requestId, cost);
       case "DESTINY":
         return this.resolveDestiny(room, player, opponent, target, requestId, cost);
+      case "STEAL": {
+        const take = transferChips(room, opponent, player, SKILL_CONFIG.STEAL_CHIPS, CHIP_REASON.STEAL_TRANSFER);
+        addDirectChipGain(player, take);
+        addDirectChipGain(opponent, -take);
+        confirmPublicSkill(player, "STEAL");
+        return {
+          secret: false,
+          publicSummary: `${player.name} 发动「偷取」`,
+          audit: { take },
+          stealKill: take > 0 && opponent.chips === 0,
+        };
+      }
       case "LOAN":
-        return this.resolveLoan(room, player, opponent, target);
+        return this.resolveLoan(room, player, target);
       case "RETREAT":
         runtime.retreatActive = true;
         return { secret: true, publicSummary: "秘密技能已结算", persistent: true, pending: true, privateResult: { message: "撤退已秘密生效。" } };
@@ -1376,7 +1396,7 @@ class SkillEngine {
     };
   }
 
-  resolveLoan(room, player, opponent, target) {
+  resolveLoan(room, player, target) {
     const mode = String(target.mode || target.branch || "").toLowerCase();
     const runtime = player.skillRuntime;
     if (mode === "energy") {
@@ -1389,25 +1409,15 @@ class SkillEngine {
         audit: { mode: "energy", gained, repay: SKILL_CONFIG.LOAN_ENERGY_REPAY },
       };
     }
-    if (!opponent) throw new Error("没有可贷款的对手");
-    const take = Math.min(
-      SKILL_CONFIG.LOAN_CHIP_TAKE,
-      Math.max(0, isLegalPlayerChipAmount(opponent.chips) ? opponent.chips : 0)
-    );
-    const transferred = transferChips(room, opponent, player, take, CHIP_REASON.LOAN_TRANSFER);
-    addDirectChipGain(player, transferred);
-    addDirectChipGain(opponent, -transferred);
-    addLoanDebt(runtime, { kind: "chip", principal: transferred, lenderId: opponent.playerId, handNo: room.handNo });
+    const take = applySystemLoanChips(room, player, SKILL_CONFIG.LOAN_CHIP_TAKE);
+    addDirectChipGain(player, take);
+    addLoanDebt(runtime, { kind: "chip", principal: take, handNo: room.handNo });
     confirmPublicSkill(player, "LOAN");
-    const kill = opponent.chips <= 0;
     return {
       secret: false,
-      publicSummary: kill
-        ? `${player.name} 发动「贷款」并完成斩杀`
-        : `${player.name} 发动「贷款」：取得 ${transferred} 筹码`,
-      audit: { mode: "chip", take: transferred, kill },
-      loanKill: kill,
-      publicData: { mode: "chip", take: transferred, kill },
+      publicSummary: `${player.name} 发动「贷款」：取得 ${take} 筹码`,
+      audit: { mode: "chip", take },
+      publicData: { mode: "chip", take },
     };
   }
 
@@ -1557,11 +1567,14 @@ class SkillEngine {
     if (reason) return { ok: false, reason };
     if (debt.kind === "chip") {
       const lender = room.players.find((candidate) => candidate.playerId === debt.lenderId);
-      const paid = transferChips(room, player, lender, debt.amount, CHIP_REASON.LOAN_REPAYMENT);
+      // Older tranches retain their original player creditor.
+      const paid = debt.lenderId == null
+        ? applySystemLoanChips(room, player, -debt.amount)
+        : transferChips(room, player, lender, debt.amount, CHIP_REASON.LOAN_REPAYMENT);
       if (paid !== debt.amount) throw new Error("Loan repayment transfer invariant");
       if (ACTIVE_PHASES.has(room.phase)) {
         addDirectChipGain(player, -paid);
-        addDirectChipGain(lender, paid);
+        if (lender) addDirectChipGain(lender, paid);
       }
     } else if (!spendEnergy(player, debt.amount)) {
       return { ok: false, reason: "notEnoughEnergy" };
@@ -1576,7 +1589,7 @@ class SkillEngine {
     if (debt.kind === "chip") {
       this.broadcastSkillState(room);
       this.gameEngine?.broadcastRoomState(room);
-      this.gameEngine?.refreshLoanRepaymentActions?.(room);
+      this.gameEngine?.refreshChipActions?.(room);
     } else {
       this.emitToPlayer(player, "skill:state", {
         skillMode: room.skillMode, room: getPublicRoomSkillSnapshot(room, player),

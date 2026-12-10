@@ -46,7 +46,7 @@ async function pair() {
       if (message.type() === "error" && !expectedFailure) report.errors.push(message.text());
     });
     await page.goto(base, { waitUntil: "networkidle" });
-    await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 33);
+    await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 34);
     assert.equal(await page.evaluate(() => state.settings.music), n === 1 ? 0 : 35);
     pages.push(page);
   }

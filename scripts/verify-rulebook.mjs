@@ -198,7 +198,7 @@ async function main() {
 
   const failures = [];
   if (report.desktop.chapterCount !== 18) failures.push("chapter count is not 18");
-  if (report.desktop.skillCount !== 24) failures.push("skill count is not 24");
+  if (report.desktop.skillCount !== 25) failures.push("skill count is not 25");
   if (report.desktop.protocolCount !== 9) failures.push("protocol count is not 9");
   if (report.desktop.duplicateIds.length) failures.push("duplicate DOM ids");
   if (!report.desktop.panelInsideViewport) failures.push("desktop panel clipped");

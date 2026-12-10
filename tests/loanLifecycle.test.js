@@ -422,16 +422,19 @@ describe("V1.0 voluntary Loan lifecycle", () => {
     expect(reveal).not.toContain("adjustedTrancheIds");
     expect(getSelfSkillSummary(c.a, c.room).loan.tranches[0]).toMatchObject({ amount: 2, fairnessAdjusted: true });
   });
-  test("two Chip loans retain 200-chip Loan Kill and terminate all debts", () => {
+  test("two system loans spare the opponent and repayment credits only the system", () => {
     const c = setup();
-    transferChips(c.room, c.b, c.a, c.b.chips - 200, CHIP_REASON.LOAN_TRANSFER);
+    const before = c.b.chips;
     expect(use(c, "LOAN", "chip").status).toBe("SUCCESS");
-    expect(c.b.chips).toBe(100);
     expect(use(c, "LOAN", "chip").status).toBe("SUCCESS");
-    expect(c.b.chips).toBe(0);
-    expect(c.a.skillRuntime.loanDebts).toHaveLength(0);
-    expect(() => assertChipConservation(2000, c.room.pot + c.a.chips + c.b.chips)).not.toThrow();
-    if (c.room.nextHandTimer) clearTimeout(c.room.nextHandTimer);
+    expect(c.a.skillRuntime.loanDebts).toHaveLength(2);
+    expect(c.room.systemChipBalance).toBe(-200);
+    const first = c.a.skillRuntime.loanDebts[0];
+    expect(repay(c, first, "pay")).toMatchObject({ ok: true, paid: 150 });
+    expect(repay(c, first, "pay")).toMatchObject({ duplicate: true });
+    expect(c.room.systemChipBalance).toBe(-50);
+    expect(c.b.chips).toBe(before);
+    expect(c.room.systemChipBalance + c.room.pot + c.a.chips + c.b.chips).toBe(2000);
   });
 });
 
