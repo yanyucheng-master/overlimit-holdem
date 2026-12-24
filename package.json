@@ -24,11 +24,13 @@
     "verify:rulebook": "node scripts/verify-rulebook.mjs",
     "verify:skill-fx": "node scripts/verify-skill-fx-gallery.mjs",
     "capture:ui": "node scripts/capture-ui-review.mjs",
+    "capture:skill-fx": "node scripts/capture-skill-fx.mjs",
     "capture:tutorial-en": "node scripts/capture-tutorial-en.mjs",
     "verify:online": "node scripts/verify-online-sync.js",
     "verify:loan-ui": "node scripts/verify-loan-ui.mjs",
     "verify:top-secret-ui": "node scripts/verify-top-secret-ui.mjs",
-    "verify:i18n": "node scripts/verify-i18n.mjs"
+    "verify:i18n": "node scripts/verify-i18n.mjs",
+    "verify:desktop-text": "node scripts/audit-desktop-text.mjs"
   },
   "dependencies": {
     "express": "^4.18.2",

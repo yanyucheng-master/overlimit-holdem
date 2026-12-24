@@ -242,8 +242,13 @@ class GameEngine {
       const latest = getValidActions(room, playerIndex);
       const actor = room.players[playerIndex];
       const timeoutAction = pickTimeoutAction(latest.validActions)
-        || (actor?.status === "disconnected" ? "fold" : null);
-      if (!timeoutAction) return;
+        || (actor?.status === "disconnected" ? this.disconnectedTimeoutAction(room, actor) : null);
+      if (!timeoutAction) {
+        // Whoever holds the turn has nothing left to do: hand it on instead of
+        // letting the last timer of the hand expire for good.
+        if (!isActionablePlayer(room, actor)) this.emitTurn(room);
+        return;
+      }
       this.logger.warn("GAME", "行动超时自动处理", {
         roomId: room.roomId,
         playerId,
@@ -255,6 +260,16 @@ class GameEngine {
       });
     }, timeoutMs);
     if (typeof room.actionTimer.unref === "function") room.actionTimer.unref();
+  }
+
+  /**
+   * What the table does for a player who is offline when the clock runs out: fold,
+   * or, while Intimidation forbids folding, the same passive action an idle player
+   * would get.
+   */
+  disconnectedTimeoutAction(room, player) {
+    if (!room.skillState?.noFoldActive) return "fold";
+    return getToCall(room, player) > 0 ? "call" : "check";
   }
 
   createHandCommitment(room) {
@@ -633,6 +648,24 @@ class GameEngine {
     return returned;
   }
 
+  /**
+   * Board cards this viewer may already know are nullified: whatever the table has
+   * been told, plus the viewer's own casts once the card is on the table. The other
+   * player's cast stays secret until settlement, and a slot that has not been dealt
+   * never gives its card away, not even to the caster.
+   *
+   * room.skillState.nullifiedCommunityCardIds is the settlement's own list. It names
+   * secret casts and undealt cards, so it must never be sent to a client.
+   */
+  getVisibleNullifiedCodes(room, viewer = null) {
+    const own = (room.skillState?.nullifications || [])
+      .filter((entry) => entry.type !== "hole" && !entry.revealed)
+      .filter((entry) => viewer && entry.casterId === viewer.playerId)
+      .map((entry) => room.communityCards?.[entry.boardIndex]?.code)
+      .filter(Boolean);
+    return [...new Set([...getPublicRoomSkillSnapshot(room, viewer).nullifiedCommunityCardIds, ...own])];
+  }
+
   getRoomSnapshot(room, viewer = null) {
     const current = room.players[room.currentPlayerIndex];
     const hideChips = Boolean(viewer && isChipViewHiddenFor(room, viewer));
@@ -663,9 +696,7 @@ class GameEngine {
     };
     if (isSkillEnabled(room.skillMode)) {
       snapshot.skillState = getPublicRoomSkillSnapshot(room, viewer);
-      snapshot.nullifiedCommunityCardIds = [
-        ...(room.skillState?.nullifiedCommunityCardIds || []),
-      ];
+      snapshot.nullifiedCommunityCardIds = this.getVisibleNullifiedCodes(room, viewer);
     }
     return snapshot;
   }
@@ -987,6 +1018,24 @@ class GameEngine {
 
   handleTopSecretDisarm(room, player, payload) {
     return this.skillEngine.requestTopSecretDisarm(room, player, payload);
+  }
+
+  /**
+   * Intimidation caps both stakes. When both players are already at the cap the
+   * cast leaves nobody with a legal action, so the rest of the board is dealt and
+   * the hand goes to showdown, exactly as after a call that reaches the cap. The
+   * board waits for the effect; otherwise the result would cover it at once.
+   */
+  beginContributionCapRunout(room) {
+    if (!["pre_flop", "flop", "turn", "river"].includes(room.phase)) return null;
+    if (isActionablePlayer(room, room.players[room.currentPlayerIndex])) return null;
+    const { handNo, handId } = room;
+    return this.beginPresentationBarrier(room, {
+      kind: PRESENTATION_KIND.INTIMIDATION_RUNOUT,
+      onRelease: () => {
+        if (room.handNo === handNo && room.handId === handId) this.emitTurn(room);
+      },
+    });
   }
 
   refreshChipActions(room) {
@@ -2041,8 +2090,9 @@ class GameEngine {
     }
     if (room.currentPlayerIndex !== playerIndex) return { ok: false, error: "未轮到你行动" };
 
-    const systemCanFoldDisconnected = options.system && action === "fold" && player.status === "disconnected";
-    if ((player.status !== "active" && !systemCanFoldDisconnected) || player.isAllIn) {
+    const systemActsForDisconnected = options.system && player.status === "disconnected"
+      && action === this.disconnectedTimeoutAction(room, player);
+    if ((player.status !== "active" && !systemActsForDisconnected) || player.isAllIn) {
       return { ok: false, error: "当前不可行动" };
     }
 

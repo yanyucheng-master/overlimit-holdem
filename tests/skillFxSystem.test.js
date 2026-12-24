@@ -3,6 +3,7 @@ const path = require("path");
 
 const profiles = require("../public/skill-fx-profiles");
 const manager = require("../public/skill-fx-manager");
+const audio = require("../public/skill-fx-audio");
 
 const publicDir = path.join(__dirname, "..", "public");
 
@@ -31,8 +32,9 @@ describe("launch skill FX system contract", () => {
       expect(tier.defaultMs).toBeLessThanOrEqual(tier.max);
       expect(profiles.fxDuration(entry, "high")).toBeLessThanOrEqual(tier.max);
       expect(profiles.fxDuration(entry, "high")).toBeGreaterThanOrEqual(tier.min);
-      expect(profiles.fxDuration(entry, "low")).toBeGreaterThanOrEqual(300);
-      expect(profiles.fxDuration(entry, "low")).toBeLessThanOrEqual(420);
+      // Low quality is a still name plate: shorter than the scene, long enough to read.
+      expect(profiles.fxDuration(entry, "low")).toBeGreaterThanOrEqual(900);
+      expect(profiles.fxDuration(entry, "low")).toBeLessThanOrEqual(1400);
     });
   });
 
@@ -41,61 +43,37 @@ describe("launch skill FX system contract", () => {
     const recycle = profiles.getSkillFxProfile("RECYCLE");
     const probe = profiles.getSkillFxProfile("PROBE");
     const alert = profiles.getSkillFxProfile("ALERT");
-    expect(deepBreath).toMatchObject({ tier: "FX2", durationMs: 1060, presentation: "journey" });
-    expect(recycle).toMatchObject({ tier: "FX2", durationMs: 1000, presentation: "journey" });
-    expect(probe).toMatchObject({ tier: "FX2", durationMs: 960, presentation: "journey" });
-    expect(alert).toMatchObject({ tier: "FX1", presentation: "pulse", route: false });
+    expect(deepBreath).toMatchObject({ tier: "FX2", durationMs: 2500, presentation: "journey" });
+    expect(recycle).toMatchObject({ tier: "FX2", durationMs: 2400, presentation: "journey" });
+    expect(probe).toMatchObject({ tier: "FX2", durationMs: 2200, presentation: "journey" });
+    expect(alert).toMatchObject({ tier: "FX1", presentation: "pulse" });
     [deepBreath, recycle, probe].forEach((profile) => {
       expect(profiles.fxDuration(profile, "high")).toBeGreaterThanOrEqual(profiles.JOURNEY_MIN_MS);
-      expect(profiles.fxDuration(profile, "low")).toBeLessThanOrEqual(420);
+      expect(profiles.fxDuration(profile, "low")).toBeLessThan(profiles.fxDuration(profile, "high"));
     });
-    expect(profiles.fxDuration(deepBreath, "high", "refund")).toBe(1100);
-    expect(profiles.fxDuration(deepBreath, "low", "refund")).toBeGreaterThanOrEqual(300);
-    expect(profiles.fxDuration(deepBreath, "low", "refund")).toBeLessThanOrEqual(420);
-    expect(profiles.fxDuration(alert, "high")).toBe(560);
+    expect(profiles.fxDuration(deepBreath, "high", "refund")).toBe(1900);
+    expect(profiles.fxDuration(deepBreath, "low", "refund")).toBeLessThanOrEqual(1200);
+    expect(profiles.fxDuration(alert, "high")).toBe(1800);
   });
 
-  test("FX 3.0 five-beat timelines are monotonic and keep a readable resolve hold", () => {
-    const samples = [
-      ["DEEP_BREATH", 120, 180],
-      ["BLOOD_BATTLE", 170, 240],
-      ["FAIRNESS", 220, 320],
-    ];
-    samples.forEach(([skillId, minHold, maxHold]) => {
-      const timeline = profiles.fxTimeline(profiles.getSkillFxProfile(skillId), "high");
-      expect([
-        0,
-        timeline.anticipationEndMs,
-        timeline.manifestEndMs,
-        timeline.routeEndMs,
-        timeline.impactEndMs,
-        timeline.holdEndMs,
-        timeline.exitEndMs,
-      ]).toEqual([...[
-        0,
-        timeline.anticipationEndMs,
-        timeline.manifestEndMs,
-        timeline.routeEndMs,
-        timeline.impactEndMs,
-        timeline.holdEndMs,
-        timeline.exitEndMs,
-      ]].sort((a, b) => a - b));
-      expect(timeline.holdMs).toBeGreaterThanOrEqual(minHold);
-      expect(timeline.holdMs).toBeLessThanOrEqual(maxHold);
+  test("every effect has a wind-up before its hit and time to read what it did", () => {
+    Object.values(profiles.SKILL_FX_PROFILES).forEach((entry) => {
+      const duration = profiles.fxDuration(entry, "high");
+      const hit = audio.hitAt({ event: { skillId: entry.id, status: "SUCCESS" } });
+      if (entry.presentation !== "pulse") expect(hit).toBeGreaterThanOrEqual(600);
+      expect(duration - hit).toBeGreaterThanOrEqual(500);
     });
-    expect(profiles.resolveFxRhythm(profiles.getSkillFxProfile("ALERT"))).toBe("pulse");
-    expect(profiles.resolveFxRhythm(profiles.getSkillFxProfile("DEEP_BREATH"), "refund")).toBe("result");
   });
 
   test("approved launch hierarchy uses the intended tiers and physical anchors", () => {
     expect(profiles.getSkillFxProfile("DEEP_BREATH")).toMatchObject({ tier: "FX2", anchor: "energy", impact: "energy" });
-    expect(profiles.getSkillFxProfile("PERCEPTION")).toMatchObject({ tier: "FX2", anchor: "board", impact: "board", route: false });
+    expect(profiles.getSkillFxProfile("PERCEPTION")).toMatchObject({ tier: "FX2", anchor: "board", impact: "board" });
     expect(profiles.getSkillFxProfile("INTEL_ONE")).toMatchObject({ tier: "FX3", anchor: "target" });
     expect(profiles.getSkillFxProfile("BLOOD_BATTLE")).toMatchObject({ tier: "FX3", anchor: "pot" });
     expect(profiles.getSkillFxProfile("DESTINY")).toMatchObject({ tier: "FX4", anchor: "river" });
     expect(profiles.getSkillFxProfile("RETREAT")).toMatchObject({ tier: "FX3", anchor: "pot" });
-    expect(profiles.getSkillFxProfile("INTIMIDATION")).toMatchObject({ tier: "FX4", anchor: "opponent", impact: "player", route: false });
-    expect(profiles.getSkillFxProfile("FAIRNESS")).toMatchObject({ tier: "FX4", anchor: "players", impact: "hud", route: false });
+    expect(profiles.getSkillFxProfile("INTIMIDATION")).toMatchObject({ tier: "FX4", anchor: "opponent", impact: "player" });
+    expect(profiles.getSkillFxProfile("FAIRNESS")).toMatchObject({ tier: "FX4", anchor: "players", impact: "hud" });
     expect(profiles.getSkillFxProfile("DEAD_END")).toMatchObject({ tier: "FX4", impact: "board" });
   });
 
@@ -235,7 +213,7 @@ describe("launch skill FX system contract", () => {
     expect(fx.queue.map((job) => job.event.requestId)).toEqual(["loan-v2-a", "loan-v2-b"]);
   });
 
-  test("result-only jobs discard private stage, route and secondary target geometry", () => {
+  test("result-only jobs discard private geometry, scene data and identity, in picture and in sound", () => {
     const fx = createQueuedFxManager();
     const privateAnchor = { nodeType: 1, getBoundingClientRect: jest.fn() };
     ["CHEAT", "PERCEPTION", "FAIRNESS"].forEach((skillId) => {
@@ -243,17 +221,15 @@ describe("launch skill FX system contract", () => {
         eventId: `neutral-geometry-${skillId}`,
         skillId, casterId: "P1", viewerId: "P2", audience: "opponent",
         disclosure: "result", resultOnly: true,
-        stageElement: privateAnchor, targetElement: privateAnchor,
-        fromElement: privateAnchor, toElement: privateAnchor,
-        secondaryTargetElement: privateAnchor, route: true,
+        targetElement: privateAnchor, secondaryTargetElement: privateAnchor,
+        data: { card: "SA", amount: 100 }, plateTitle: skillId,
       })).toBe(true);
     });
     fx.queue.forEach((job) => {
-      expect(job.event).toMatchObject({
-        stageElement: null, targetElement: null, fromElement: null,
-        toElement: null, secondaryTargetElement: null, route: false,
-      });
-      expect(job.profile).toMatchObject({ family: "result", anchor: "board", route: false });
+      expect(job.event).toMatchObject({ targetElement: null, secondaryTargetElement: null, data: {}, plateTitle: "" });
+      expect(job.profile).toMatchObject({ family: "result", anchor: "board", sound: "signal" });
+      expect(fx.sceneEnv(job)).toMatchObject({ skillId: "RESULT", event: {}, data: {} });
+      expect(audio.scoreFor(job)).toBe("RESULT");
     });
     expect(privateAnchor.getBoundingClientRect).not.toHaveBeenCalled();
   });
@@ -348,71 +324,75 @@ describe("launch skill FX system contract", () => {
 
   test("dual Blood Battle upgrades one stage and grants a stable x4 hold", () => {
     const fx = createQueuedFxManager();
-    const textNodes = {
-      ".skill-effect-glyph": { textContent: "×2" },
-      ".skill-impact-glyph": { textContent: "×2" },
-      ".skill-effect-result": { textContent: "STAKES DOUBLED" },
-    };
+    const textNodes = { ".skill-effect-result": { textContent: "本手输赢 ×2" } };
+    const run = { done: false, duration: 3000, env: {}, fx: { t: 1700 } };
+    fx.playSound = jest.fn();
     fx.activeJob = {
       profile: profiles.getSkillFxProfile("BLOOD_BATTLE"),
       event: { casterId: "P1", handNo: 20, context: "table" },
+      run,
     };
     fx.activeDeadline = Date.now() + 20;
+    fx.plateMs = 3000;
     fx.activeNode = {
       dataset: { identity: "revealed" },
       classList: { add: jest.fn() },
+      style: { setProperty: jest.fn() },
       remove: jest.fn(),
       querySelector: jest.fn((selector) => textNodes[selector] || null),
     };
     expect(fx.play({
       eventId: "blood-upgrade", skillId: "BLOOD_BATTLE", casterId: "P2",
-      handNo: 20, context: "table", audience: "public", disclosure: "public",
+      handNo: 20, context: "table", audience: "public", disclosure: "public", upgradeLabel: "双方血战 · 本手输赢 ×4",
     })).toBe(true);
     expect(fx.activeNode.dataset.variant).toBe("dual");
-    expect(textNodes[".skill-effect-glyph"].textContent).toBe("×4");
+    expect(textNodes[".skill-effect-result"].textContent).toBe("双方血战 · 本手输赢 ×4");
+    // The running scene turns into ×4 where it stands instead of starting over.
+    expect(run.env.upgradeAt).toBe(1700);
+    expect(run.duration).toBe(3000 + manager.BLOOD_UPGRADE_HOLD_MS);
+    // The words ×4 stay up as long as the picture does.
+    expect(fx.activeNode.style.setProperty).toHaveBeenCalledWith("--fx-duration", `${3000 + manager.BLOOD_UPGRADE_HOLD_MS}ms`);
+    expect(fx.playSound).toHaveBeenCalledWith("blood-upgrade", fx.activeJob);
     expect(fx.activeDeadline - Date.now()).toBeGreaterThanOrEqual(manager.BLOOD_UPGRADE_HOLD_MS - 25);
     fx.clear();
   });
 
-  test("CSS implements every registered effect family and reduced-motion fallback", () => {
-    const css = fs.readFileSync(path.join(publicDir, "skill-effects.css"), "utf8");
-    const families = new Set(Object.values(profiles.SKILL_FX_PROFILES).map((entry) => entry.family));
-    families.add(profiles.PROTOCOL_SHOWDOWN_PROFILE.family);
-    families.forEach((family) => {
-      expect(css).toContain(`[data-effect="${family}"]`);
-    });
-    expect(css).toContain('[data-fx-motion="reduced"]');
-    expect(css).toContain('[data-fx-quality="low"]');
-    expect(css).toContain(".skill-state-layer");
+  test("CSS keeps a still version of every effect for low quality and missing WebGL", () => {
+    const stageCss = fs.readFileSync(path.join(publicDir, "skill-fx-art.css"), "utf8");
+    const layerCss = fs.readFileSync(path.join(publicDir, "skill-effects.css"), "utf8");
+    expect(stageCss).toContain(".skill-effect-caption");
+    expect(stageCss).toContain('.skill-effect-instance[data-renderer="stage"] .skill-effect-impact { display: none; }');
+    expect(stageCss).toContain('[data-fx-quality="low"]');
+    expect(stageCss).toContain(".fx-taken { visibility: hidden !important; }");
+    expect(layerCss).toContain(".skill-state-layer");
+    expect(layerCss).toContain("pointer-events: none");
   });
 
   test("the debug gallery is present but production-hidden by default", () => {
     const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
     const gallery = fs.readFileSync(path.join(publicDir, "skill-fx-gallery.js"), "utf8");
-    expect(html).toContain('id="skill-fx-gallery-modal"');
+    expect(html).toContain('id="skill-fx-gallery"');
+    expect(html).toContain('class="skill-fx-gallery hidden"');
     expect(html).toContain('id="btn-skill-fx-gallery"');
     expect(html).toContain('class="skill-fx-gallery-launcher hidden"');
     expect(gallery).toContain('query.get("skillfx") === "1"');
     expect(gallery).toContain("launcher.remove()");
+    expect(gallery).toContain("panel.remove()");
     expect(gallery).toContain('tt("modal.gallerySuppressed")');
-    expect(fs.readFileSync(path.join(publicDir, "i18n", "catalog-zh-CN.js"), "utf8")).toContain("SUPPRESSED // 此视角无权看到该事件");
+    expect(fs.readFileSync(path.join(publicDir, "i18n", "catalog-zh-CN.js"), "utf8")).toContain("这个动作对你是秘密");
   });
 
-  test("FX-STAGE-01 manager separates the table stage from the physical target", () => {
+  test("FX-STAGE-01 the manager places the plate and the still marker, the scene measures the rest", () => {
     const source = fs.readFileSync(path.join(publicDir, "skill-fx-manager.js"), "utf8");
-    expect(source).toContain("resolveStage(job)");
     expect(source).toContain("resolveTarget(job)");
-    expect(source).toContain('setProperty("--fx-stage-x"');
-    expect(source).toContain('setProperty("--fx-target-x"');
-    expect(source).toContain('makeAtom("div", "skill-effect-stage")');
+    expect(source).toContain('set("--fx-target-x"');
+    expect(source).toContain('set("--fx-plate-x"');
     expect(source).toContain('makeAtom("div", "skill-effect-impact")');
+    expect(source).toContain("this.stage.play(build, this.sceneEnv(job)");
   });
 
-  test("FX-STAGE-02 Deep Breath stages centrally and follows through to energy", () => {
+  test("FX-STAGE-02 Deep Breath follows through to energy", () => {
     const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
-    expect(client).toContain(
-      "stageCenter: el.skillFxStageAnchor || el.tableCenter || el.community || el.board"
-    );
     expect(client).toContain("deck: el.deckFxAnchor || el.deckStack");
     expect(client).toContain('["DEEP_BREATH", "RECYCLE"].includes(id)) targetElement = casterEnergy');
     expect(profiles.getSkillFxProfile("DEEP_BREATH")).toMatchObject({ tier: "FX2", impact: "energy" });
@@ -429,7 +409,8 @@ describe("launch skill FX system contract", () => {
   test("FX-STAGE-04 Nullification retains board-slot targeting", () => {
     const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
     expect(client).toContain('skillFxBoardTarget(index)');
-    expect(client).toContain('targetElement: skillFxBoardTarget(index) || el.community');
+    expect(client).toContain('skillFxAnchor("settleCard:" + code)');
+    expect(client).toContain("targetElement: card || el.community");
     expect(profiles.getSkillFxProfile("NULLIFICATION")).toMatchObject({ impact: "card" });
   });
 
@@ -441,23 +422,19 @@ describe("launch skill FX system contract", () => {
   });
 
   test("FX-STAGE-06 Fairness uses a bilateral player HUD impact", () => {
-    expect(profiles.getSkillFxProfile("FAIRNESS")).toMatchObject({ tier: "FX4", anchor: "players", impact: "hud", route: false });
-    const css = fs.readFileSync(path.join(publicDir, "skill-effects.css"), "utf8");
-    expect(css).toContain('[data-effect="fairness"]');
+    expect(profiles.getSkillFxProfile("FAIRNESS")).toMatchObject({ tier: "FX4", anchor: "players", impact: "hud" });
+    const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
+    expect(client).toContain("secondaryTargetElement = opponentConsole");
+    const css = fs.readFileSync(path.join(publicDir, "skill-fx-art.css"), "utf8");
     expect(css).toContain(".skill-effect-impact-secondary");
-    expect(css).toContain('[data-effect="fairness"] .skill-effect-impact-secondary');
   });
 
   test("FX-STAGE-06B Perception reads only the public board information field", () => {
     const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
-    expect(client).toContain('if (id === "PERCEPTION")');
-    expect(client).toContain("targetElement = boardField");
-    expect(client).toContain("stageElement = boardField");
-    expect(client).toContain("route = false");
+    expect(client).toContain('if (id === "PERCEPTION") targetElement = boardField;');
     expect(profiles.getSkillFxProfile("PERCEPTION")).toMatchObject({
       anchor: "board",
       impact: "board",
-      route: false,
       visibility: "SECRET",
     });
   });
@@ -514,8 +491,9 @@ describe("launch skill FX system contract", () => {
     expect(client.match(/resultId: payload\.resultId \|\| null/g)).toHaveLength(2);
     expect(client).not.toContain("eventId: payload.eventId || payload.requestId");
     expect(client).not.toContain("eventId: payload.eventId || payload.requestId || payload.resultId");
-    expect(client).toContain('if (status === "FAILED") return "RESOLUTION FAILED"');
-    expect(client).toContain('t("skill.failed", { name: skillCopy(payload.skillId, "name") })');
+    expect(client).toContain('if (status === "FAILED") return detail || t("fx.plate.failed")');
+    // One effect, one sentence: the private detail joins the resolution it belongs to.
+    expect(client).toContain("takeHeldSkillFx(payload.requestId)");
   });
 
   test("FX-STAGE-13 restored and replayed events never enter the stage queue", () => {
@@ -525,15 +503,17 @@ describe("launch skill FX system contract", () => {
   });
 
   test("FX-STAGE-14 reduced motion preserves stage and target impact", () => {
-    const css = fs.readFileSync(path.join(publicDir, "skill-effects.css"), "utf8");
-    expect(css).toContain('[data-fx-motion="reduced"] .skill-effect-impact');
-    expect(css).not.toContain('[data-fx-motion="reduced"] .skill-effect-stage {\n  display: none');
+    const policy = fs.readFileSync(path.join(publicDir, "visual-quality.css"), "utf8");
+    // The low tier cuts every animation to 1 ms, so the plate and the frame need their own time back.
+    const rule = /html\[data-animation="low"\] \.skill-effect-layer \.skill-effect-caption,\s*html\[data-animation="low"\] \.skill-effect-layer \.skill-effect-impact \{\s*animation: ([\w-]+) var\(--fx-duration\) linear both !important;/.exec(policy);
+    expect(rule).not.toBeNull();
+    expect(fs.readFileSync(path.join(publicDir, "skill-fx-art.css"), "utf8")).toContain(`@keyframes ${rule[1]} {`);
   });
 
   test("FX-STAGE-15 low performance preserves central identity and target impact", () => {
-    const css = fs.readFileSync(path.join(publicDir, "skill-effects.css"), "utf8");
+    const css = fs.readFileSync(path.join(publicDir, "skill-fx-art.css"), "utf8");
     expect(css).toContain('[data-fx-quality="low"] .skill-effect-impact');
-    expect(css).toContain('[data-fx-quality="low"] .route-packet');
-    expect(css).not.toContain('[data-fx-quality="low"] .skill-effect-stage {\n  display: none');
+    const source = fs.readFileSync(path.join(publicDir, "skill-fx-manager.js"), "utf8");
+    expect(source).toContain('if (job.settings.quality !== "high"');
   });
 });

@@ -31,7 +31,11 @@ async function audit(page, expected, reduced = false) {
       overlapsActions: r.left < actions.right && r.right > actions.left && r.top < actions.bottom && r.bottom > actions.top,
       overflowX: document.documentElement.scrollWidth > innerWidth + 1,
       textOverflow: label.scrollWidth > label.clientWidth + 1 || label.getBoundingClientRect().bottom > r.bottom,
-      centralSecretFx: Boolean(document.querySelector('.skill-effect-instance[data-skill="TOP_SECRET"]')) };
+      // The answer plays on its owner's own cards; the middle of the table stays free.
+      coversBoard: [...document.querySelectorAll('.skill-effect-instance[data-skill="TOP_SECRET"] .skill-effect-caption')].some((plate) => {
+        const a = plate.getBoundingClientRect(), b = document.getElementById('community-cards').getBoundingClientRect();
+        return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      }) };
   });
   assert.equal(result.inside, true, JSON.stringify(result));
   assert.equal(result.hit, true, JSON.stringify(result));
@@ -39,7 +43,7 @@ async function audit(page, expected, reduced = false) {
   assert.equal(result.overlapsActions, false);
   assert.equal(result.overflowX, false);
   assert.equal(result.textOverflow, false, JSON.stringify(result));
-  assert.equal(result.centralSecretFx, false);
+  assert.equal(result.coversBoard, false);
   assert.equal(result.disabled, expected !== 'ARMED');
   assert.equal(result.lock, expected !== 'ARMED');
   assert.equal(result.on, String(expected !== 'DISARMED_LOCKED'));
@@ -65,7 +69,11 @@ try {
           const page = await context.newPage(); pages.push(page);
           page.on('pageerror', (e) => report.consoleErrors.push({ label, message: e.message }));
           page.on('console', (m) => { if (m.type() === 'error') report.consoleErrors.push({ label, message: m.text() }); });
-          page.on('requestfailed', (r) => report.requestErrors.push({ label, url: r.url(), message: r.failure()?.errorText }));
+          page.on('requestfailed', (r) => {
+            // A music file still loading is dropped when the scene changes; that is not an error.
+            if (r.url().includes('/assets/audio/') && r.failure()?.errorText === 'net::ERR_ABORTED') return;
+            report.requestErrors.push({ label, url: r.url(), message: r.failure()?.errorText });
+          });
           await page.goto(base, { waitUntil: 'networkidle' });
           await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 34);
         }
@@ -103,6 +111,8 @@ try {
           skillId: 'INTEL_ONE', target: { zone: 'opponent' }, requestId: 'ui-guard-intrusion',
           handId: state.activeCommitment.handId, turnId: state.turnId, phase: state.phase,
         }));
+        await owner.waitForSelector('.skill-effect-instance[data-skill="TOP_SECRET"]', { state: 'attached' });
+        assert.equal(await opponent.locator('.skill-effect-instance[data-skill="TOP_SECRET"]').count(), 0);
         const active = await audit(owner, 'ACTIVE_LOCKED');
         assert.equal(active.rect.height, geometry);
         await owner.screenshot({ path: path.join(output, `${label}-active.png`) });

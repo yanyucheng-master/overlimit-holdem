@@ -3703,7 +3703,8 @@ body.pro-player-mode.salon-ui #screen-game .action-button:not(:disabled) {
   margin: 0;
   font-size: 0.82rem;
   font-weight: 850;
-  line-height: 1;
+  /* 中文字形高于拉丁大写字母，行高 1 会与下方英文行重叠。 */
+  line-height: 1.2;
 }
 
 .salon-ui #screen-game .action-button .action-en {
@@ -3711,7 +3712,7 @@ body.pro-player-mode.salon-ui #screen-game .action-button:not(:disabled) {
   margin: 0;
   font-size: 0.49rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .salon-ui #screen-game .action-button .action-amt {

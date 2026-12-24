@@ -38,20 +38,12 @@ html[data-animation="low"] button:active:not(:disabled) {
   filter: brightness(1.12);
 }
 
-/* Keep low-tier skill information readable for its actual presentation hold.
-   Only opacity changes; no routes, particles or individual shape animations. */
-html[data-animation="low"] .skill-effect-layer[data-fx-quality="low"] .skill-effect-instance,
-html[data-animation="low"] .skill-effect-layer[data-fx-quality="low"] .skill-effect-instance *,
-html[data-animation="low"] .skill-effect-layer[data-fx-quality="low"] .skill-effect-instance::before,
-html[data-animation="low"] .skill-effect-layer[data-fx-quality="low"] .skill-effect-instance::after {
-  animation-name: skill-effect-reduced-fade !important;
-  animation-duration: var(--fx-duration) !important;
-  animation-timing-function: ease !important;
+/* Skill results keep their full reading time: one fade in, one fade out. */
+html[data-animation="low"] .skill-effect-layer .skill-effect-caption,
+html[data-animation="low"] .skill-effect-layer .skill-effect-impact {
+  animation: fx-still var(--fx-duration) linear both !important;
 }
 
-html[data-animation="low"] .skill-effect-layer .skill-effect-particles,
-html[data-animation="low"] .skill-effect-layer .skill-effect-route,
-html[data-animation="low"] .skill-effect-layer .skill-impact-flash,
 html[data-animation="low"] .allin-text::before,
 html[data-animation="low"] .allin-text::after {
   display: none !important;

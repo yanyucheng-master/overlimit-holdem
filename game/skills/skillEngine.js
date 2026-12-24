@@ -985,6 +985,15 @@ class SkillEngine {
         result.commitAllIn = false;
       }
     }
+    if (skill.id === "INTIMIDATION") {
+      const presentationBarrier = this.gameEngine?.beginContributionCapRunout?.(room) || null;
+      if (presentationBarrier) {
+        result.publicData = {
+          ...(result.publicData || {}),
+          presentationBarrier,
+        };
+      }
+    }
     if (result.status === "FAILED") {
       recordPaidFailure(player, { skillId: skill.id, cost, reason: result.failureReason || "FAILED" });
     }
@@ -1472,6 +1481,9 @@ class SkillEngine {
       opponent.totalBet = Math.max(0, contributionFor(opponent) - confiscated);
       opponent.streetBet = Math.max(0, (isLegalPlayerChipAmount(opponent.streetBet) ? opponent.streetBet : 0) - confiscated);
       addDirectChipGain(player, confiscated);
+      // The loss is direct too. Without it, an opponent who still wins the showdown
+      // has these chips taken off the matched stake his multipliers are based on.
+      addDirectChipGain(opponent, -confiscated);
     }
     room.skillState.bettingClosed = true;
     room.skillState.endgameActive = {

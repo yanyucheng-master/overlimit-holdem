@@ -373,16 +373,10 @@ const el = {
   chipFx: byId("chip-fx-layer"),
   skillEffectLayer: byId("skill-effect-layer"),
   skillStateLayer: byId("skill-state-layer"),
+  skillFxLive: byId("skill-fx-live"),
   flash: byId("flash-allin"),
   flashEndgameDeclare: byId("flash-endgame-declare"),
   flashEndgameKill: byId("flash-endgame-kill"),
-  skillFxPublic: byId("skill-fx-public"),
-  skillFxWho: byId("skill-fx-who"),
-  skillFxName: byId("skill-fx-name"),
-  skillFxTag: byId("skill-fx-tag"),
-  skillFxSecret: byId("skill-fx-secret"),
-  skillFxSecretName: byId("skill-fx-secret-name"),
-  skillFxSecretMsg: byId("skill-fx-secret-msg"),
   riverOverload: byId("river-overload"),
   protocolBurst: byId("protocol-burst"),
   resultBanner: byId("result-banner"),
@@ -793,7 +787,10 @@ let presentationBarrierTimer = 0;
 let endgamePresentationToken = 0;
 let endgamePresentationResolve = null;
 let endgamePresentationPromise = Promise.resolve();
+let endgameRun = null;
+let endgameSound = null;
 let skillFxManager = null;
+let skillFxStage = null;
 const skillFxRequestMeta = new Map();
 const latestSkillFxMetaBySkill = new Map();
 const seenPassiveSkillFxKeys = new Set();
@@ -932,61 +929,19 @@ function playTone(kind) {
   oscillator.stop(now + preset[1] + 0.02);
 }
 
-const SKILL_FX_SOUND_PRESETS = Object.freeze({
-  breath: [["sine", 250, 510, 0, .22, .42], ["sine", 620, 390, .24, .24, .32]],
-  recycle: [["triangle", 310, 210, 0, .12, .34], ["sine", 380, 760, .12, .28, .42]],
-  pressure: [["sawtooth", 96, 54, 0, .5, .38], ["square", 540, 310, .16, .12, .18]],
-  critical: [["square", 180, 132, 0, .12, .24], ["square", 180, 132, .17, .12, .28], ["square", 220, 110, .34, .2, .34]],
-  blood: [["sawtooth", 86, 38, 0, .7, .48], ["triangle", 420, 130, .12, .34, .24]],
-  shield: [["triangle", 720, 360, 0, .18, .28], ["sine", 260, 180, .08, .36, .28]],
-  whisper: [["sine", 980, 740, 0, .14, .19], ["sine", 1260, 980, .07, .12, .13]],
-  scan: [["square", 420, 840, 0, .2, .18], ["sine", 1100, 1320, .18, .1, .2]],
-  vault: [["triangle", 290, 150, 0, .32, .3], ["square", 760, 260, .24, .13, .24]],
-  counter: [["sawtooth", 920, 150, 0, .16, .33], ["square", 240, 76, .14, .2, .3]],
-  reset: [["sine", 140, 680, 0, .48, .36], ["triangle", 920, 220, .2, .36, .22]],
-  swap: [["triangle", 340, 920, 0, .21, .23], ["triangle", 900, 330, .07, .21, .23]],
-  lockdown: [["sawtooth", 125, 42, 0, .72, .43], ["square", 360, 70, .3, .16, .3]],
-  clairvoyance: [["sine", 410, 790, 0, .32, .25], ["sine", 820, 560, .12, .32, .2]],
-  null: [["sawtooth", 680, 56, 0, .36, .3], ["sine", 92, 34, .16, .42, .34]],
-  fortune: [["sine", 520, 780, 0, .18, .24], ["sine", 780, 1180, .16, .24, .28]],
-  destiny: [["triangle", 330, 660, 0, .28, .27], ["sine", 990, 660, .21, .28, .22]],
-  loan: [["square", 260, 440, 0, .12, .18], ["sine", 440, 650, .14, .22, .26]],
-  alert: [["sine", 1160, 920, 0, .09, .18], ["sine", 1380, 1080, .11, .09, .14]],
-  retreat: [["triangle", 620, 280, 0, .26, .24], ["sine", 390, 230, .2, .3, .2]],
-  restart: [["triangle", 240, 920, 0, .32, .25], ["triangle", 920, 360, .32, .28, .27]],
-  probe: [["sine", 740, 880, 0, .1, .16], ["square", 440, 520, .14, .08, .13]],
-  veil: [["sawtooth", 310, 120, 0, .48, .22], ["sine", 880, 430, .08, .36, .15]],
-  protocol: [["triangle", 420, 840, 0, .3, .3], ["sine", 630, 1260, .16, .42, .28]],
-  signal: [["sine", 560, 720, 0, .16, .22]],
-});
-
-function playSkillFxSound(kind) {
-  if (Number(state.settings.sfx) <= 0) return;
+// Skill sounds are synthesised against the running scene; see skill-fx-audio.js.
+// Returns a handle the queue can cut short or hurry, or null when nothing plays.
+function playSkillFxSound(kind, job = null) {
+  const audio = window.OverlimitSkillFxAudio;
+  if (!audio?.play || Number(state.settings.sfx) <= 0) return null;
   const context = ensureAudioContext();
-  if (!context) return;
-  const voices = SKILL_FX_SOUND_PRESETS[kind] || SKILL_FX_SOUND_PRESETS.signal;
-  const now = context.currentTime;
-  const baseGain = Math.max(0.0002, Number(state.settings.sfx) / 5200);
-  voices.forEach(([type, from, to, start, duration, level]) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(Math.max(1, from), now + start);
-    if (to !== from) {
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, to), now + start + duration);
-    }
-    gain.gain.setValueAtTime(0.0001, now + start);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, baseGain * level), now + start + .015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + start + duration);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(now + start);
-    oscillator.stop(now + start + duration + .03);
-  });
+  if (!context) return null;
+  try {
+    return audio.play(context, kind === "blood-upgrade" ? kind : job || kind, { volume: state.settings.sfx });
+  } catch (_error) {
+    return null;
+  }
 }
-
-window.addEventListener("overlimit:skill-fx-sound", (event) => {
-  playSkillFxSound(event.detail?.kind || "signal");
-});
 
 function updateAmbientAudio() {
   // The initial auth screen is active in the HTML before showScreen runs.
@@ -1385,6 +1340,7 @@ function createCard(card, options) {
   suit.textContent = suitText(card.suit);
   node.append(rank, suit);
   node.setAttribute("aria-label", rank.textContent + suit.textContent);
+  if (card.code) node.dataset.cardCode = card.code;
   if (card.suit === "H" || card.suit === "D") node.classList.add("red");
   if (state.bestFiveCodes.has(card.code)) node.classList.add("glow-gold");
   if (settings.nullified || (settings.nullifiedCodes || []).includes(card.code)) {
@@ -1417,6 +1373,10 @@ function renderCardRow(container, cards, options) {
     currentLocale(),
   ].join("|");
   if (container.dataset.rowSignature === signature) return;
+  // A skill may swap or mark one card of a row. The others were not dealt again,
+  // so they stay still while the effect plays.
+  const before = String(container.dataset.rowSignature || "").split("|")[0].split(",");
+  const sameRow = before.length === list.length;
   container.dataset.rowSignature = signature;
   container.textContent = "";
   const stampTarget = (node, index) => {
@@ -1443,21 +1403,18 @@ function renderCardRow(container, cards, options) {
     }
     return node;
   };
-  list.forEach((card, index) =>
-    container.appendChild(
-      stampTarget(
-        createCard(card, {
-          ...settings,
-          // `slot` describes how the missing positions are padded. A real card
-          // must never inherit it, otherwise dealt community cards render as
-          // empty diamond placeholders all the way through the river.
-          slot: false,
-          nullified: (settings.nullifiedCodes || []).includes(card?.code),
-        }),
-        index
-      )
-    )
-  );
+  list.forEach((card, index) => {
+    const node = createCard(card, {
+      ...settings,
+      // `slot` describes how the missing positions are padded. A real card
+      // must never inherit it, otherwise dealt community cards render as
+      // empty diamond placeholders all the way through the river.
+      slot: false,
+      nullified: (settings.nullifiedCodes || []).includes(card?.code),
+    });
+    if (sameRow && card?.code && card.code === before[index]) node.classList.add("is-settled");
+    container.appendChild(stampTarget(node, index));
+  });
   for (let index = list.length; index < padTo; index += 1) {
     container.appendChild(
       stampTarget(
@@ -2072,40 +2029,11 @@ function playAllInEffect(_actorId, { preview = false } = {}) {
   playTone("allin");
 }
 
-function playEndgameSfx(kind) {
-  if (Number(state.settings.sfx) <= 0) return;
-  const context = ensureAudioContext();
-  if (!context) return;
-  const now = context.currentTime;
-  const peak = Math.max(0.002, Number(state.settings.sfx) / 2500);
-  const voice = ({ type, from, to, start, dur, level }) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(Math.max(1, from), now + start);
-    if (to !== from) {
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, to), now + start + dur);
-    }
-    gain.gain.setValueAtTime(0.0001, now + start);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * level), now + start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(now + start);
-    oscillator.stop(now + start + dur + 0.03);
-  };
-  if (kind === "declare") {
-    voice({ type: "sawtooth", from: 68, to: 30, start: 0, dur: 1.5, level: 1 });
-    voice({ type: "sine", from: 220, to: 150, start: 0.05, dur: 1.1, level: 0.4 });
-    voice({ type: "square", from: 960, to: 300, start: 0.34, dur: 0.16, level: 0.6 });
-    voice({ type: "square", from: 1120, to: 320, start: 0.56, dur: 0.18, level: 0.72 });
-    voice({ type: "triangle", from: 1350, to: 2300, start: 0.92, dur: 0.65, level: 0.22 });
-  } else {
-    voice({ type: "triangle", from: 2700, to: 380, start: 0.16, dur: 0.5, level: 0.6 });
-    voice({ type: "sawtooth", from: 118, to: 26, start: 0.32, dur: 1.15, level: 1 });
-    voice({ type: "square", from: 240, to: 58, start: 0.7, dur: 0.22, level: 0.8 });
-    voice({ type: "square", from: 268, to: 62, start: 0.93, dur: 0.24, level: 0.9 });
-    voice({ type: "sine", from: 54, to: 30, start: 1.15, dur: 1.15, level: 0.5 });
-  }
+function playEndgameSfx(kind, { execution = false } = {}) {
+  endgameSound = playSkillFxSound(kind, {
+    event: { skillId: kind === "kill" ? "ENDGAME_KILL" : "ENDGAME_DECLARE", data: { execution } },
+    run: endgameRun,
+  });
 }
 
 function allowFxShake() {
@@ -2149,6 +2077,18 @@ function skillFxTierForPayload(payload, { publicEvent = false, resultOnly = fals
   return undefined;
 }
 
+// The WebGL stage draws every scene. It is created on first use, and stays unused
+// at low quality or on machines without a usable GPU.
+function getSkillFxStage() {
+  if (!skillFxStage && window.OverlimitSkillFxEngine && el.skillEffectLayer) {
+    skillFxStage = new window.OverlimitSkillFxEngine.FxStage({
+      host: el.skillEffectLayer,
+      board: () => (allowFxShake() ? el.board : null),
+    });
+  }
+  return skillFxStage;
+}
+
 function getSkillFxManager() {
   if (skillFxManager || !window.OverlimitSkillFx?.createSkillFxManager || !el.skillEffectLayer) {
     return skillFxManager;
@@ -2156,14 +2096,13 @@ function getSkillFxManager() {
   skillFxManager = window.OverlimitSkillFx.createSkillFxManager({
     effectLayer: el.skillEffectLayer,
     stateLayer: el.skillStateLayer,
-    broadcastLayer: el.skillFxPublic,
-    privateLayer: el.skillFxSecret,
+    stage: getSkillFxStage(),
+    getAnchor: skillFxAnchor,
     getSettings: () => ({
       quality: state.settings.animation,
     }),
     getAnchors: () => ({
       board: el.board,
-      stageCenter: el.skillFxStageAnchor || el.tableCenter || el.community || el.board,
       tableCenter: el.skillFxStageAnchor || el.tableCenter || el.community || el.board,
       self: el.selfArea,
       opponent: el.opponentArea,
@@ -2178,15 +2117,90 @@ function getSkillFxManager() {
       settlement: el.settleBoard || el.handSettleModal,
       target: el.community,
     }),
-    playSound: (kind) => playSkillFxSound(kind),
+    playSound: (kind, job) => playSkillFxSound(kind, job),
     playHaptics: (pattern) => playFxHaptics(pattern),
+    announce: (text) => { if (el.skillFxLive) el.skillFxLive.textContent = text; },
   });
   return skillFxManager;
 }
 
+// Shaders and lettering are prepared while the table is idle, so the first skill
+// of a match does not pay for them.
+let skillFxPrepared = false;
+function prepareSkillFx() {
+  if (skillFxPrepared || state.skillMode !== "abyss" || state.settings.animation !== "high") return;
+  const stage = getSkillFxStage();
+  if (!stage) return;
+  skillFxPrepared = true;
+  const later = window.requestIdleCallback
+    ? (task) => window.requestIdleCallback(task, { timeout: 2500 })
+    : (task) => setTimeout(task, 60);
+  document.fonts?.load?.('900 48px "Smiley Sans"', "终局斩杀绝密").catch(() => {});
+  document.fonts?.load?.('900 48px "Saira Semi Condensed"', "×234+50½").catch(() => {});
+  // The first cue would otherwise pay for the noise beds and rooms.
+  later(() => window.OverlimitSkillFxAudio?.prepare?.(Number(state.settings.sfx) > 0 ? ensureAudioContext() : null));
+  const keys = window.OverlimitSkillFxArt?.PROGRAMS?.slice() || [];
+  const step = () => {
+    if (!keys.length) return;
+    stage.prewarm(keys.splice(0, 4));
+    later(step);
+  };
+  later(step);
+}
+
+// Every page element a skill scene may touch, by name. Scenes look anchors up
+// again on each frame, so a re-rendered card or number is always the live one.
+function skillFxAnchor(name) {
+  const [head, arg = ""] = String(name || "").split(":");
+  const nth = (row, index) => row?.children?.[Number(index)] || null;
+  const shown = (node) => (node && node.getClientRects().length ? node : null);
+  switch (head) {
+    case "table": return el.board;
+    case "center": return el.skillFxStageAnchor || el.tableCenter;
+    case "community": return el.community;
+    case "board": return nth(el.community, arg);
+    case "pot": return el.potCore;
+    case "potValue": return el.pot;
+    case "deck": return el.deckFxAnchor || el.deckStack;
+    case "self": return el.selfArea;
+    case "opponent": return el.opponentArea;
+    case "selfPanel": return el.selfArea?.querySelector(".player-console") || el.selfArea;
+    case "opponentPanel": return el.opponentArea?.querySelector(".player-console") || el.opponentArea;
+    case "selfCards": return el.selfCards;
+    case "opponentCards": return el.opponentCards;
+    case "selfCard": return nth(el.selfCards, arg);
+    case "opponentCard": return nth(el.opponentCards, arg);
+    case "selfChips": return el.selfChips;
+    case "opponentChips": return el.opponentChips;
+    case "selfBet": return el.selfBet;
+    case "opponentBet": return el.opponentBet;
+    case "selfEnergy": return shown(el.selfEnergy?.closest(".skill-energy-meter")) || el.selfArea;
+    case "opponentEnergy": return shown(el.btnOpponentEnergy) || el.opponentArea?.querySelector(".player-console") || el.opponentArea;
+    case "selfSkills": return shown(el.skillBar) || el.ownSkillArsenal;
+    case "opponentSkills": return shown(el.opponentArea?.querySelector(".opponent-intel-cluster")) || el.opponentArea;
+    case "skill": return shown(document.querySelector(`#skill-bar [data-skill-use-id="${arg}"]`)) || el.skillBar;
+    case "fold": return shown(document.querySelector('.primary-actions [data-action="fold"]'));
+    case "callAmount": return shown(byId("call-amount"));
+    case "dock": return document.querySelector(".action-dock");
+    case "turn": return document.querySelector(".board-turn-clock");
+    case "settlePanel": return shown(el.handSettleModal?.querySelector(".modal-panel"));
+    case "settleHeader": return shown(el.handSettleModal?.querySelector(".settle-header"));
+    case "settleBoard": return shown(el.settleBoard);
+    case "settleLedger": return shown(el.settleChipLedger);
+    case "settleTotal": return shown(el.settleChipTotal);
+    case "settleStep": return shown(nth(el.settleChipSteps, arg));
+    case "settleSelf": return shown(el.settleSelfCards?.closest(".settle-hand"));
+    case "settleOpponent": return shown(el.settleOppCards?.closest(".settle-hand"));
+    case "settleOpponentEnergy": return shown(el.settleOppEnergy);
+    case "settleCard": return shown(document.querySelector(`#settle-board [data-card-code="${arg}"]`));
+    default: return null;
+  }
+}
+
 function clearSkillFxQueue() {
+  dropHeldSkillFx();
+  state.cardsHandId = "";
   getSkillFxManager()?.clear();
-  el.board?.classList.remove("skill-announce-hold", "skill-announce-blood");
 }
 
 function rememberSkillFxRequest(requestId, skillId, target) {
@@ -2236,11 +2250,7 @@ function resolveSkillFxElements(skillId, meta, payload = {}) {
   const boardField = el.community || el.board;
   const opponentConsole = el.opponentArea?.querySelector(".player-console") || el.opponentArea;
   let targetElement = null;
-  let stageElement = null;
   let secondaryTargetElement = null;
-  let fromElement = null;
-  let toElement = null;
-  let route;
   if (id === "DESTINY") targetElement = skillFxBoardTarget(4);
   if (["INTEL_ONE", "NULLIFICATION"].includes(id)) {
     const index = target.boardIndex ?? target.index ?? payload.boardIndex;
@@ -2249,9 +2259,6 @@ function resolveSkillFxElements(skillId, meta, payload = {}) {
       : skillFxBoardTarget(index);
   }
   if (id === "CHEAT") {
-    fromElement = casterIsSelf
-      ? (casterCards?.children?.[Number(target.ownIndex)] || casterCards)
-      : casterCards;
     if (["community", "future"].includes(zone)) targetElement = skillFxBoardTarget(target.index) || boardField;
     else if (zone === "opponent" && casterIsSelf) {
       targetElement = opposingCards?.children?.[Number(target.index)] || opposingCards;
@@ -2262,110 +2269,210 @@ function resolveSkillFxElements(skillId, meta, payload = {}) {
       // receives a neutral table destination. Never resolve hidden card detail.
       targetElement = casterIsSelf ? casterCards : boardField;
     }
-    toElement = targetElement;
   }
   if (["FORTUNE", "RESTART"].includes(id)) targetElement = casterCards;
   if (["DEEP_BREATH", "RECYCLE"].includes(id)) targetElement = casterEnergy;
   if (["DEFENSE", "COUNTER", "ALERT"].includes(id)) targetElement = casterArea;
   if (id === "TOP_SECRET") targetElement = casterCards || casterArea;
-  if (id === "PERCEPTION") {
-    targetElement = boardField;
-    stageElement = boardField;
-    route = false;
-  }
+  // Only the public board is marked: what was sensed is in the sentence, not the place.
+  if (id === "PERCEPTION") targetElement = boardField;
   if (id === "INTEL_ONE" && !targetElement) targetElement = opposingCards || opposingArea;
   if (id === "CLAIRVOYANCE") targetElement = opposingArea;
   if (id === "PROBE") targetElement = opposingArea;
-  if (id === "STEAL") {
-    fromElement = opposingArea;
-    targetElement = casterArea;
-    toElement = casterArea;
-  }
+  if (id === "STEAL") targetElement = casterArea;
   if (id === "LOAN") targetElement = zone === "energy" ? casterEnergy : casterArea;
   if (id === "BLOOD_BATTLE") targetElement = el.potCore;
-  if (id === "RETREAT") {
-    targetElement = casterArea;
-    fromElement = el.potCore;
-    toElement = casterArea;
-  }
-  if (id === "INTIMIDATION") {
-    targetElement = opposingArea;
-    stageElement = opposingArea;
-    route = false;
-  }
+  if (id === "RETREAT") targetElement = casterArea;
+  if (id === "INTIMIDATION") targetElement = opposingArea;
   if (id === "FAIRNESS") {
     targetElement = el.ownSkillArsenal || el.selfArea;
     secondaryTargetElement = opponentConsole;
-    route = false;
   }
-  if (["DEAD_END", "DISGUISE"].includes(id)) {
-    targetElement = el.board;
-    route = false;
-  }
+  if (["DEAD_END", "DISGUISE"].includes(id)) targetElement = el.board;
   if (id === "DESPERATION") targetElement = casterArea;
-  const stageLines = id === "DISGUISE"
-    ? [
-        String(el.selfChips?.textContent || "DATA"),
-        `POT ${el.pot?.textContent || "—"}`,
-        `CALL ${el.currentBet?.textContent || "—"}`,
-      ]
-    : id === "PERCEPTION"
-      ? [t("fx.perceptionField"), "Δ 37% · 62%", t("fx.perceptionRange"), t("fx.perceptionSignal")]
-      : id === "LOAN" && payload.publicData?.mode === "chip" && payload.publicData?.take != null
-      ? [`CREDIT +${payload.publicData.take}`]
-      : [];
-  if (id === "LOAN") {
-    fromElement = zone === "energy" ? null : (el.potCore || el.board);
-    toElement = targetElement;
-  }
   return {
     targetElement,
-    stageElement,
     secondaryTargetElement,
-    fromElement,
-    toElement,
-    route,
     variant: payload.publicData?.mode || target.mode || target.zone || "default",
     targetKey: [zone, target.boardIndex ?? target.index ?? target.ownIndex ?? ""].join(":"),
-    stageLines,
   };
 }
 
-function skillFxEffectLabel(payload, meta, privateMessage = "") {
+const cardCodes = (cards) => (Array.isArray(cards) ? cards : []).map((card) => card?.code || null);
+
+// Raw codes such as "SA" read as noise on the plate; show them as ♠A.
+function readableCardCodes(text) {
+  const suits = { S: "♠", H: "♥", C: "♣", D: "♦" };
+  return String(text || "").replace(/\b([SHCD])([2-9TJQKA])\b/g, (_all, suit, rank) => suits[suit] + (rank === "T" ? "10" : rank));
+}
+
+// The plate already carries the skill's name, so a sentence that opens with it drops it.
+function withoutSkillName(text, skillId) {
+  const name = skillCopy(skillId, "name");
+  const rest = name && text.startsWith(name) ? /^\s*[·：:]\s*(.+)$/.exec(text.slice(name.length)) : null;
+  return rest ? rest[1] : text;
+}
+
+// The sentence under the skill name: what just changed, in the player's language.
+function skillFxPlateText(payload, { message = "", refund = 0 } = {}) {
   const id = String(payload?.skillId || "").toUpperCase();
   const status = String(payload?.status || "SUCCESS").toUpperCase();
-  if (status === "FAILED") return "RESOLUTION FAILED";
-  const labels = {
-    DEEP_BREATH: payload?.status === "REFUNDED"
-      ? `ENERGY RETURN +${Math.max(0, Number(payload?.amount) || 0)}`
-      : "RESOURCE CYCLE ARMED",
-    RECYCLE: "ENERGY RETURN",
-    INTIMIDATION: "NO FOLD // CAP 500",
-    DESPERATION: "CRITICAL WIN ×3",
-    BLOOD_BATTLE: "STAKES ×2",
-    DEFENSE: payload?.status === "REVEALED" ? "FINAL LOSS ×0.5" : "DEFENSE ARMED",
-    PERCEPTION: "PRIVATE SIGNAL",
-    INTEL_ONE: "TARGET READ",
-    TOP_SECRET: "ACCESS DENIED",
-    COUNTER: "ACTIVE SKILL INTERRUPTED",
-    FAIRNESS: "PENDING STATES CLEARED",
-    CHEAT: "CARD ROUTE ALTERED",
-    DEAD_END: "NO EXIT // ALL IN",
-    CLAIRVOYANCE: "HIDDEN TRACE READ",
-    NULLIFICATION: payload?.status === "REVEALED" ? "TARGET EXCLUDED" : "NULL TARGET LOCKED",
-    FORTUNE: "FAVORABLE BRANCH",
-    DESTINY: "RIVER LOCKED",
-    LOAN: payload?.publicData?.mode === "chip" && payload.publicData?.take != null
-      ? `CHIP CREDIT +${payload.publicData.take}`
-      : (meta?.target?.mode === "energy" ? "ENERGY CREDIT" : "CREDIT ROUTE OPEN"),
-    ALERT: "HIDDEN ACTIVITY",
-    RETREAT: payload?.status === "REVEALED" ? "CONTRIBUTIONS RETURNED" : "EXIT ROUTE ARMED",
-    RESTART: "HAND REBUILT",
-    PROBE: payload?.status === "REVEALED" ? "FOLD BONUS +50" : "PRESSURE MARK ARMED",
-    DISGUISE: "CHIP DATA MASKED",
+  const own = payload?.casterId === state.playerId || !payload?.casterId;
+  const detail = withoutSkillName(readableCardCodes(message), id);
+  if (status === "FAILED") return detail || t("fx.plate.failed");
+  if (id === "DEEP_BREATH") return refund > 0 ? t("fx.plate.energyBack", { amount: refund }) : t("fx.plate.deepBreath");
+  if (id === "COUNTER") {
+    if (status !== "TRIGGERED") return t("fx.plate.counterArmed");
+    return own ? t("fx.plate.counterHit") : t("fx.plate.counterHitFoe");
+  }
+  if (id === "RETREAT") return status === "REVEALED" ? t("fx.plate.retreatBack") : t("fx.plate.retreat");
+  if (id === "DISGUISE") return own ? t("fx.plate.disguiseOwn") : t("fx.plate.disguiseFoe");
+  if (id === "LOAN" && payload?.publicData?.mode === "chip") {
+    if (payload.publicData.take == null) return t("fx.plate.loanHidden");
+    if (!own) return t("fx.plate.loanFoe", { amount: payload.publicData.take });
+    const debt = latestChipDebt();
+    return debt
+      ? t("fx.plate.loanOwed", { amount: payload.publicData.take, debt })
+      : t("fx.plate.loan", { amount: payload.publicData.take });
+  }
+  // Where "you" and "the opponent" matter, the other side reads its own sentence.
+  const plain = {
+    RECYCLE: ["recycle", "recycleFoe"], DESPERATION: ["desperation", "desperationFoe"], DEAD_END: ["deadEnd", "deadEndFoe"], STEAL: ["steal", "stealFoe"],
+    INTIMIDATION: ["intimidation"], BLOOD_BATTLE: ["blood"], DEFENSE: ["defense"], FAIRNESS: ["fairness"],
+    RESTART: ["restart"], PROBE: ["probe"], TOP_SECRET: ["topSecret"], ALERT: ["alert"],
+  }[id];
+  if (plain) return t("fx.plate." + (own ? plain[0] : plain[1] || plain[0]));
+  if (id === "CHEAT" && !message) return t("fx.plate.cheatBoard");
+  return detail || t("fx.plate.resolved");
+}
+
+function latestChipDebt() {
+  const debts = (state.skillSelf?.loan?.tranches || []).filter((debt) => debt.kind === "chip");
+  return Number(debts[debts.length - 1]?.amount) || 0;
+}
+
+// What the table looked like when the event arrived. The packets that follow in
+// the same tick overwrite it before the scene gets to show the change.
+function skillFxSnapshot() {
+  const seat = (player) => (player && !state.chipViewHidden && Number.isFinite(Number(player.chips)) ? Number(player.chips) : null);
+  return {
+    own: cardCodes(state.myCards),
+    board: cardCodes(state.communityCards),
+    self: seat(getMe()),
+    opponent: seat(getOpponent()),
+    hidden: Boolean(state.chipViewHidden),
   };
-  if (labels[id]) return labels[id];
-  return privateMessage ? "PRIVATE RESULT" : "RESOLVED";
+}
+
+// Facts a scene may draw. Everything here was sent to this viewer; a public event
+// never borrows the caster's private target.
+function skillFxSceneData(payload, meta, before) {
+  const id = String(payload?.skillId || "").toUpperCase();
+  const mine = payload?.casterId === state.playerId || !payload?.casterId;
+  const target = mine ? meta?.target || {} : {};
+  const zone = String(payload?.zone || target.zone || target.mode || "").toLowerCase();
+  const seats = mine ? ["self", "opponent"] : ["opponent", "self"];
+  const now = skillFxSnapshot();
+  switch (id) {
+    case "DEEP_BREATH": return { amount: Math.max(0, Number(payload.amount) || 0) };
+    case "TOP_SECRET": return { stamp: t("fx.plate.topSecretStamp") };
+    case "COUNTER": return { victimSkill: mine || !meta?.skillId ? "" : skillCopy(meta.skillId, "name") };
+    case "INTEL_ONE": return {
+      zone: ["future", "board"].includes(zone) ? "future" : "opponent",
+      boardIndex: Number(payload.boardIndex ?? target.boardIndex) || 0,
+      card: payload.card?.code || null,
+    };
+    case "CLAIRVOYANCE": return {
+      energy: payload.opponentEnergy ?? null,
+      events: Array.isArray(payload.events) ? payload.events.length : 0,
+    };
+    case "NULLIFICATION": {
+      if (zone === "hole") return { mode: "hole" };
+      const boardIndex = Number(payload.boardIndex ?? target.boardIndex) || 0;
+      return { mode: "board", boardIndex, card: state.communityCards[boardIndex]?.code || null };
+    }
+    case "DESTINY": return { card: String(target.cardCode || "").toUpperCase() || null };
+    case "RESTART": return { from: cardCodes(payload.from), to: cardCodes(payload.to) };
+    case "CHEAT": {
+      if (!mine) {
+        // The other side sees which public card changed, and nothing about the hand.
+        const index = now.board.findIndex((code, i) => before?.board?.[i] && before.board[i] !== code);
+        return { zone: "community", index: Math.max(0, index), boardBefore: before?.board, boardAfter: () => cardCodes(state.communityCards) };
+      }
+      return {
+        ownIndex: Number(target.ownIndex) || 0, zone, index: Number(target.index) || 0,
+        before: before?.own, after: () => cardCodes(state.myCards),
+        boardBefore: before?.board, boardAfter: () => cardCodes(state.communityCards),
+      };
+    }
+    case "FORTUNE": {
+      if (payload.from && payload.to) return { node: "hole", from: cardCodes(payload.from), to: cardCodes(payload.to) };
+      const swap = /([SHCD][2-9TJQKA])\s*→\s*([SHCD][2-9TJQKA])/.exec(String(payload.rawMessage || ""));
+      return swap ? { node: "next", from: [swap[1]], to: [swap[2]], boardIndex: before?.board?.length || 0 } : { node: "resource" };
+    }
+    case "STEAL": {
+      const [own, foe] = seats;
+      const amount = before && now[foe] != null && before[foe] != null ? Math.max(0, before[foe] - now[foe]) : 0;
+      return { amount, hidden: now.hidden, ownFrom: before?.[own], ownTo: now[own], foeFrom: before?.[foe], foeTo: now[foe], kill: now[foe] === 0 };
+    }
+    case "LOAN": {
+      if (zone === "energy" || payload.publicData?.mode === "energy") {
+        const [amount, repay] = (String(payload.rawMessage || "").match(/\d+/g) || []).map(Number);
+        return { amount: amount || 0, repay: repay || 0 };
+      }
+      return {
+        amount: payload.publicData?.take ?? 0, repay: mine ? latestChipDebt() : 0,
+        hidden: payload.publicData?.take == null, from: before?.[seats[0]], to: now[seats[0]],
+      };
+    }
+    default: return {};
+  }
+}
+
+// One skill arrives as several packets of the same server tick: the resolution,
+// the private detail, changed cards, new chip counts. A scene starts once it has
+// what it draws. The timer only covers a packet that never comes.
+const SKILL_FX_HOLD_MS = 160;
+const heldSkillFx = new Map();
+
+function holdSkillFx(key, until, play, info = {}) {
+  const timer = setTimeout(() => {
+    heldSkillFx.delete(key);
+    play();
+  }, SKILL_FX_HOLD_MS);
+  heldSkillFx.set(key, { until, timer, play, ...info });
+}
+
+function takeHeldSkillFx(key) {
+  const held = heldSkillFx.get(key);
+  if (!held) return null;
+  clearTimeout(held.timer);
+  heldSkillFx.delete(key);
+  return held;
+}
+
+function releaseHeldSkillFx(until) {
+  [...heldSkillFx.entries()].filter(([, held]) => held.until === until).forEach(([key]) => takeHeldSkillFx(key)?.play());
+}
+
+function dropHeldSkillFx({ except = "" } = {}) {
+  [...heldSkillFx.entries()].filter(([, held]) => held.until !== except).forEach(([key]) => takeHeldSkillFx(key));
+}
+
+const PRIVATE_DETAIL_SKILLS = new Set([
+  "DEFENSE", "COUNTER", "INTEL_ONE", "CHEAT", "CLAIRVOYANCE", "NULLIFICATION", "DESTINY", "LOAN", "RETREAT", "RESTART", "PROBE",
+]);
+// These report to their owner on their own. Any other private result without a
+// request belongs to a countered or aborted skill, which must not look resolved.
+const UNPROMPTED_SKILLS = new Set(["FORTUNE", "PERCEPTION", "ALERT", "TOP_SECRET", "DEEP_BREATH"]);
+
+function skillFxWaitsFor(payload, { publicEvent, isSelf }) {
+  const id = String(payload.skillId || "").toUpperCase();
+  const settled = ["TRIGGERED", "REVEALED", "RESULT"].includes(String(payload.status || "").toUpperCase());
+  if (isSelf && payload.requestId && !settled && PRIVATE_DETAIL_SKILLS.has(id) && (!publicEvent || id === "CHEAT")) return "private";
+  if (publicEvent && id === "CHEAT") return "board";
+  if (id === "STEAL" || (id === "LOAN" && publicEvent)) return "state";
+  return "";
 }
 
 function announceSkillResolved(payload) {
@@ -2374,13 +2481,28 @@ function announceSkillResolved(payload) {
   const publicEvent = isPublicSkillAnnounce(payload);
   const isSelf = payload.casterId === state.playerId;
   if (!publicEvent && !isSelf) return;
-  const meta = skillFxMetaFor(payload);
-  const elements = resolveSkillFxElements(payload.skillId, meta, payload);
-  const resultOnly = ["REVEALED", "RESULT"].includes(String(payload.status || "").toUpperCase());
   // Defense is revealed while standard settlement is still being calculated.
   // Its public VFX is played once from hand_result, anchored to the final chip
   // ledger, so the preliminary socket event cannot create a duplicate pulse.
+  const resultOnly = ["REVEALED", "RESULT"].includes(String(payload.status || "").toUpperCase());
   if (payload.skillId === "DEFENSE" && publicEvent && resultOnly) return;
+  const meta = skillFxMetaFor(payload);
+  const before = skillFxSnapshot();
+  const play = () => playResolvedSkillFx(payload, meta, before, { publicEvent, isSelf, resultOnly });
+  const until = skillFxWaitsFor(payload, { publicEvent, isSelf });
+  if (until) holdSkillFx(payload.requestId || [payload.skillId, payload.casterId, payload.at].join(":"), until, play, { payload, before });
+  else play();
+}
+
+function playResolvedSkillFx(payload, meta, before, { publicEvent, isSelf, resultOnly }) {
+  const id = String(payload.skillId).toUpperCase();
+  const elements = resolveSkillFxElements(id, meta, payload);
+  // Recycling belongs to the energy meter at the end of a hand and may not wait
+  // behind, or cover, the table's own effects.
+  const handEnd = id === "RECYCLE";
+  // The other side's Blood Battle is already public by now, so this one makes it ×4.
+  const dual = id === "BLOOD_BATTLE" && state.players.some((player) =>
+    player.playerId !== payload.casterId && player.skills?.publicEffects?.includes("BLOOD_BATTLE"));
   getSkillFxManager()?.play({
     eventId: payload.eventId || null,
     requestId: payload.requestId || null,
@@ -2397,28 +2519,36 @@ function announceSkillResolved(payload) {
     tier: skillFxTierForPayload(payload, { publicEvent, resultOnly }),
     resultOnly,
     revealIdentity: publicEvent && (!resultOnly || String(payload.visibility || "").toUpperCase() === "PUBLIC"),
-    safeMessage: publicEvent
-      ? ""
-      : String(payload.status || "SUCCESS").toUpperCase() === "FAILED"
-        ? t("skill.failed", { name: skillCopy(payload.skillId, "name") })
-        : t("skill.used", { name: skillCopy(payload.skillId, "name") }),
-    effectLabel: skillFxEffectLabel(payload, meta),
+    publicResultTitle: t("fx.plate.resultTitle"),
+    publicResultLabel: t("fx.plate.resolved"),
+    upgradeLabel: t("fx.plate.bloodDual"),
+    effectLabel: dual ? t("fx.plate.bloodDual") : skillFxPlateText(payload),
+    data: skillFxSceneData(payload, meta, before),
+    lane: handEnd ? "hud" : undefined,
+    context: handEnd ? "settlement" : undefined,
     at: payload.at,
     ...elements,
+    ...(dual ? { variant: "dual" } : {}),
   });
 }
 
-function announcePrivateSkillResult(payload) {
-  // Secret Guard lives on its private HUD control, never the central FX stage.
-  if (payload?.skillId === "TOP_SECRET") return;
-  if (!isLiveSkillFxEvent(payload) || !payload?.skillId || payload.skillId === "ENDGAME") return;
-  if (!el.game?.classList.contains("active")) return;
-  const message = String(payload.message || "").trim();
-  const meta = skillFxMetaFor(payload);
-  const elements = resolveSkillFxElements(payload.skillId, meta, payload);
-  const deepBreathRefund = payload.skillId === "DEEP_BREATH"
-    && String(payload.status || "").toUpperCase() === "REFUNDED";
-  getSkillFxManager()?.play({
+// Returns true when an effect was accepted, so the caller can wait for it.
+function announcePrivateSkillResult(payload, { afterEffect = null } = {}) {
+  const id = String(payload?.skillId || "").toUpperCase();
+  const held = payload?.requestId ? takeHeldSkillFx(payload.requestId) : null;
+  if (!isLiveSkillFxEvent(payload) || !id || id === "ENDGAME") return false;
+  if (!el.game?.classList.contains("active")) return false;
+  if (!payload.requestId && !UNPROMPTED_SKILLS.has(id)) return false;
+  // The private detail does not repeat the outcome; the resolution it belongs to does.
+  const resolved = { ...payload, casterId: state.playerId, status: payload.status || held?.payload?.status || "SUCCESS" };
+  const before = held?.before || skillFxSnapshot();
+  const meta = skillFxMetaFor(resolved);
+  const refund = id === "DEEP_BREATH" && String(resolved.status).toUpperCase() === "REFUNDED"
+    ? Math.max(1, Number(payload.amount) || 0) : 0;
+  const data = skillFxSceneData(resolved, meta, before);
+  const coin = id === "FORTUNE" && data.node === "resource";
+  const handEnd = refund > 0 || coin;
+  const play = () => getSkillFxManager()?.play({
     eventId: payload.eventId || null,
     requestId: payload.requestId || null,
     resultId: payload.resultId || null,
@@ -2429,34 +2559,55 @@ function announcePrivateSkillResult(payload) {
     casterLabel: t("fx.you"),
     audience: "self",
     disclosure: "self",
-    status: payload.status || "SUCCESS",
+    status: resolved.status,
     phase: state.phase,
     tier: skillFxTierForPayload(payload, { publicEvent: false, resultOnly: false }),
     revealIdentity: true,
-    glyph: deepBreathRefund && Number(payload.amount) > 0
-      ? `+${Number(payload.amount)}`
-      : undefined,
-    safeMessage: localizeIncoming(message) || t("skill.selfOnly"),
-    effectLabel: skillFxEffectLabel(payload, meta, message),
-    ...elements,
-    variant: deepBreathRefund ? "refund" : elements.variant,
-    presentation: deepBreathRefund ? "result" : undefined,
-    context: deepBreathRefund ? "settlement" : undefined,
-    broadcast: deepBreathRefund ? false : undefined,
-    impactGlyph: deepBreathRefund && Number(payload.amount) > 0 ? `+${Number(payload.amount)}` : undefined,
-    stageCaption: deepBreathRefund ? true : undefined,
+    effectLabel: skillFxPlateText(resolved, { message: String(payload.message || "").trim(), refund }),
+    data,
+    ...resolveSkillFxElements(id, meta, resolved),
+    ...skillFxVariant(id, resolved, meta, { refund, coin }),
+    presentation: handEnd ? "result" : undefined,
+    // One-spot effects run beside the table's own, on the seat they belong to.
+    lane: handEnd || id === "ALERT" || id === "TOP_SECRET" ? "hud" : undefined,
+    context: handEnd ? "settlement" : undefined,
+    afterEffect,
     at: payload.at,
-  });
+  }) || false;
+  // A rewritten hand is announced before the new cards themselves; the lucky
+  // public card is announced before it is dealt.
+  const waits = data.node === "hole" && data.to.join() !== cardCodes(state.myCards).join() ? "cards" : data.node === "next" ? "board" : "";
+  if (!waits) return play();
+  holdSkillFx(payload.resultId || "fortune:" + payload.at, waits, play);
+  return true;
+}
+
+function skillFxVariant(id, payload, meta, { refund = 0, coin = false } = {}) {
+  if (refund) return { variant: "refund" };
+  if (coin) return { variant: "resource" };
+  if (id === "COUNTER" && String(payload.status || "").toUpperCase() !== "TRIGGERED") return { variant: "arm" };
+  if (id === "RETREAT") return { variant: "arm" };
+  if (id === "LOAN") return { variant: String(payload.publicData?.mode || meta?.target?.mode || "chip").toLowerCase() };
+  return {};
 }
 
 function announceFreshPassiveSkillFx(entries) {
   if (!el.game?.classList.contains("active") || !Array.isArray(entries)) return;
   entries.filter((entry) => entry?.skillId === "DESPERATION").forEach((entry) => {
-    const key = [state.handNo, entry.skillId, entry.casterId, entry.at].join(":");
+    // The hand number still belongs to the previous hand in the first of the two
+    // packets that carry this entry, so its own timestamp is the identity.
+    const key = [entry.skillId, entry.casterId, entry.at].join(":");
     if (seenPassiveSkillFxKeys.has(key) || !isLiveSkillFxEvent(entry)) return;
     seenPassiveSkillFxKeys.add(key);
     announceSkillResolved({ ...entry, status: entry.status || "TRIGGERED" });
   });
+}
+
+// Nullified community cards the table has been told about. The room snapshot also
+// lists ones still locked in secret; those are nobody's effect yet.
+function publicNullifiedCodes(payload) {
+  const codes = payload?.skillState?.nullifiedCommunityCardIds;
+  return Array.isArray(codes) ? codes : [...revealedNullificationFxCodes];
 }
 
 function announceNullificationReveals(nextCodes) {
@@ -2464,6 +2615,10 @@ function announceNullificationReveals(nextCodes) {
   if (el.game?.classList.contains("active")) {
     [...codes].filter((code) => !revealedNullificationFxCodes.has(code)).forEach((code) => {
       const index = state.communityCards.findIndex((card) => card?.code === code);
+      if (index < 0) return;
+      // Usually the settlement panel is already open: the card there is the one being looked at.
+      const settling = state.handSettling && !el.handSettleModal.classList.contains("hidden");
+      const card = settling ? skillFxAnchor("settleCard:" + code) : skillFxBoardTarget(index);
       getSkillFxManager()?.play({
         eventId: `null-reveal:${state.handNo}:${code}`,
         handNo: state.handNo,
@@ -2476,9 +2631,15 @@ function announceNullificationReveals(nextCodes) {
         tier: "FX2",
         variant: "reveal",
         resultOnly: true,
-        effectLabel: "BOARD CARD EXCLUDED",
-        targetElement: skillFxBoardTarget(index) || el.community,
+        // The card itself now carries a public 零化 mark. Who placed it stays unsaid.
+        revealIdentity: true,
+        effectLabel: t("fx.plate.nullReveal"),
+        data: { mode: "board", boardIndex: index, card: code },
+        targetElement: card || el.community,
         targetKey: String(index),
+        lane: settling ? "hud" : undefined,
+        context: settling ? "settlement" : undefined,
+        delayMs: settling ? SETTLE_FX_DELAY_MS : 0,
       });
     });
   }
@@ -2492,7 +2653,7 @@ function normalizePresentationBarrier(raw) {
   const until = Number(raw.until);
   const serverNow = Number(raw.serverNow);
   const durationMs = Math.max(0, Number(raw.durationMs) || 0);
-  if (!id || !["ENDGAME_DECLARE", "ENDGAME_EXECUTION", "DEAD_END_COMMIT"].includes(kind) || !Number.isFinite(until)) return null;
+  if (!id || !["ENDGAME_DECLARE", "ENDGAME_EXECUTION", "DEAD_END_COMMIT", "INTIMIDATION_RUNOUT"].includes(kind) || !Number.isFinite(until)) return null;
   const serverRemaining = Number.isFinite(serverNow)
     ? until - serverNow
     : durationMs;
@@ -2519,13 +2680,52 @@ function endgameOverlayForKind(kind) {
   return kind === "ENDGAME_EXECUTION" ? el.flashEndgameKill : el.flashEndgameDeclare;
 }
 
+// Endgame borrows the stage canvas for its own overlay and gives it back when
+// the overlay closes. It never enters the ordinary skill queue.
+function stopEndgameScene() {
+  if (endgameSound) endgameSound.stop(140);
+  endgameSound = null;
+  if (!skillFxStage) return;
+  if (endgameRun) skillFxStage.stop(endgameRun);
+  endgameRun = null;
+  skillFxStage.attach(el.skillEffectLayer);
+}
+
+function playEndgameScene(kind, node, { execution = false, durationMs = 0, still = false } = {}) {
+  stopEndgameScene();
+  const kill = kind === "ENDGAME_EXECUTION";
+  const id = kill ? "ENDGAME_KILL" : "ENDGAME_DECLARE";
+  const scene = window.OverlimitSkillFxScenes?.SCENES?.[id];
+  const stage = scene && state.settings.animation === "high" ? getSkillFxStage() : null;
+  const nominalMs = kill ? ENDGAME_KILL_MS : ENDGAME_DECLARE_MS;
+  if (!stage?.attach(node)) {
+    node.dataset.renderer = "plate";
+    return false;
+  }
+  const words = kill ? [t("fx.killA"), t("fx.killB")] : [t("fx.endgameA"), t("fx.endgameB")];
+  try {
+    endgameRun = stage.play(
+      scene,
+      { id, side: "self", data: { words, execution }, mobile: window.matchMedia("(max-width: 640px)").matches },
+      { duration: nominalMs, from: still ? nominalMs * 2 : 0 }
+    );
+    // Impact holds add real time, so the pace is set from the whole length.
+    if (endgameRun && !still) endgameRun.rate = Math.max(1, (nominalMs + endgameRun.stopTotal) / Math.max(1, durationMs || nominalMs));
+  } catch (_error) {
+    endgameRun = null;
+  }
+  node.dataset.renderer = endgameRun ? "stage" : "plate";
+  if (!endgameRun) stopEndgameScene();
+  return Boolean(endgameRun);
+}
+
 function hideFinishedEndgameOverlay(kind) {
   const node = endgameOverlayForKind(kind);
   if (!node || node.dataset.presentationStatus !== "finished") return;
+  const wasOpen = !node.classList.contains("hidden");
   node.classList.add("hidden");
-  node.classList.remove("is-impact-shake", "is-result-hold", "is-restored-hold");
-  node.style.removeProperty("--egd-dur");
-  node.style.removeProperty("--egk-dur");
+  node.classList.remove("is-result-hold", "is-restored-hold");
+  if (wasOpen) stopEndgameScene();
 }
 
 function releaseLocalPresentationBarrier(expectedId = null) {
@@ -2547,13 +2747,14 @@ function restoreEndgameBarrierHold(barrier) {
   [el.flashEndgameDeclare, el.flashEndgameKill].forEach((candidate) => {
     if (!candidate || candidate === node) return;
     candidate.classList.add("hidden");
-    candidate.classList.remove("is-impact-shake", "is-result-hold", "is-restored-hold");
+    candidate.classList.remove("is-result-hold", "is-restored-hold");
   });
   if (barrier.kind === "ENDGAME_DECLARE") node.dataset.mode = "declare";
   node.dataset.presentationStatus = "finished";
   node.dataset.barrierId = barrier.id;
-  node.classList.remove("hidden", "is-impact-shake");
+  node.classList.remove("hidden");
   node.classList.add("is-result-hold", "is-restored-hold");
+  playEndgameScene(barrier.kind, node, { still: true });
 }
 
 function syncPresentationBarrier(raw, { restored = false } = {}) {
@@ -2595,7 +2796,6 @@ function resolvePreviousEndgamePresentation() {
 function completeEndgamePresentation(token, node, kind) {
   if (token !== endgamePresentationToken || !node) return false;
   node.dataset.presentationStatus = "finished";
-  node.classList.remove("is-impact-shake");
   node.classList.add("is-result-hold");
   if (state.presentationBarrier?.kind !== kind) hideFinishedEndgameOverlay(kind);
   resolvePreviousEndgamePresentation();
@@ -2624,24 +2824,20 @@ function runEndgamePresentation(kind, { execution = false, barrier = state.prese
   const dynamicMs = (state.settings.animation === "low")
     ? Math.min(ENDGAME_REDUCED_DYNAMIC_MS, fullMotionMs)
     : fullMotionMs;
-  getSkillFxManager()?.pause(Math.max(dynamicMs, remainingMs), { clear: true });
+  // The overlay outlives the barrier by its release margin; ordinary effects wait for both.
+  getSkillFxManager()?.pause(Math.max(dynamicMs, remainingMs) + 120, { clear: true });
   [el.flashEndgameDeclare, el.flashEndgameKill].forEach((candidate) => {
     if (!candidate) return;
     candidate.classList.add("hidden");
-    candidate.classList.remove("is-impact-shake", "is-result-hold", "is-restored-hold");
+    candidate.classList.remove("is-result-hold", "is-restored-hold");
     candidate.dataset.presentationStatus = "idle";
   });
-  if (kind === "ENDGAME_DECLARE") {
-    node.dataset.mode = execution ? "execution" : "declare";
-    node.style.setProperty("--egd-dur", `${fullMotionMs}ms`);
-  } else {
-    node.style.setProperty("--egk-dur", `${fullMotionMs}ms`);
-  }
+  if (kind === "ENDGAME_DECLARE") node.dataset.mode = execution ? "execution" : "declare";
   node.dataset.barrierId = barrier?.id || "";
   node.dataset.presentationStatus = "playing";
   void node.offsetWidth;
   node.classList.remove("hidden");
-  if (allowFxShake()) node.classList.add("is-impact-shake");
+  playEndgameScene(kind, node, { execution, durationMs: fullMotionMs });
   if (kind === "ENDGAME_EXECUTION") {
     pulseBoard("endgame-kill-pulse", Math.min(2000, fullMotionMs));
     playFxHaptics(ENDGAME_KILL_VIBRATION);
@@ -2653,7 +2849,7 @@ function runEndgamePresentation(kind, { execution = false, barrier = state.prese
   } else {
     pulseBoard("endgame-declare-pulse", Math.min(1800, fullMotionMs));
     playFxHaptics(ENDGAME_DECLARE_VIBRATION);
-    playEndgameSfx("declare");
+    playEndgameSfx("declare", { execution });
     endgameDeclareTimer = setTimeout(() => {
       endgameDeclareTimer = 0;
       completeEndgamePresentation(token, node, kind);
@@ -2686,11 +2882,10 @@ function clearPresentationCoordinator() {
   [el.flashEndgameDeclare, el.flashEndgameKill].forEach((node) => {
     if (!node) return;
     node.classList.add("hidden");
-    node.classList.remove("is-impact-shake", "is-result-hold", "is-restored-hold");
+    node.classList.remove("is-result-hold", "is-restored-hold");
     node.dataset.presentationStatus = "idle";
-    node.style.removeProperty("--egd-dur");
-    node.style.removeProperty("--egk-dur");
   });
+  stopEndgameScene();
   el.game?.classList.remove("presentation-barrier-active");
 }
 
@@ -2950,6 +3145,7 @@ function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = fals
   if (!el.settleChipLedger || !el.settleChipSteps) return;
   const settlement = payload?.skillSettlement;
   const steps = [];
+  let effectStart = 0;
   if (payload?.pot != null || hideAmounts) {
     steps.push(hideAmounts ? t("settle.potHidden") : t("settle.pot", { amount: formatChipAmount(payload.pot) }));
   }
@@ -2970,6 +3166,7 @@ function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = fals
         steps.push(t("settle.standardTransfer", { amount: formatChipAmount(settlement.baseTransfer) }));
       }
     }
+    effectStart = steps.length;
     (settlement.effects || []).forEach((effect) => {
       steps.push(describeSettleEffect(effect, viewerWon, hideAmounts));
     });
@@ -2991,6 +3188,7 @@ function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = fals
     steps.push(t("settle.noSkillFix"));
   }
   el.settleChipSteps.textContent = "";
+  el.settleChipSteps.dataset.effectStart = String(effectStart);
   steps.forEach((text) => {
     const item = document.createElement("li");
     item.textContent = text;
@@ -3096,8 +3294,51 @@ function updateHandSettleCountdown() {
   if (remaining > 0) state.handSettleRaf = requestAnimationFrame(updateHandSettleCountdown);
 }
 
+// The show starts once the panel has opened, and has to end before it closes.
+const SETTLE_FX_DELAY_MS = 460;
+
+function settlementFxData(payload, effects) {
+  const settlement = payload.skillSettlement || {};
+  const winner = (payload.players || []).find((player) => player.playerId === payload.winner);
+  const start = Number(el.settleChipSteps?.dataset.effectStart) || 0;
+  const all = settlement.effects || [];
+  const steps = effects.map((effect) => ({
+    skillId: String(effect.skillId || "").toUpperCase(),
+    factor: Number(effect.factor) || null,
+    amount: state.chipViewHidden ? 0 : Number(effect.amount) || 0,
+    step: start + all.indexOf(effect),
+  }));
+  // The running total: base transfer, then each effect in the order the server applied it.
+  let running = null;
+  if (!state.chipViewHidden && Number.isFinite(Number(settlement.baseTransfer))) {
+    const bonus = steps.reduce((sum, effect) => sum + (effect.factor ? 0 : effect.amount), 0);
+    let value = Number(settlement.baseTransfer) - bonus;
+    running = [value, ...steps.map((effect) => {
+      value = effect.factor ? Math.floor(value * effect.factor) : value + effect.amount;
+      return value;
+    })];
+  }
+  return { settlement: { effects: steps, running, category: Number(settlement.winningHandCategory) || 0, cards: cardCodes(winner?.bestFive) } };
+}
+
+function settlementPlateText(effects) {
+  if (effects.length === 1) {
+    // The title already names the skill; the line says what it did to this hand.
+    const factor = Number(effects[0].factor), amount = Number(effects[0].amount);
+    if (factor) return factor < 1 ? t("fx.plate.lossHalf") : t("fx.plate.handTimes", { factor });
+    return amount && !state.chipViewHidden ? t("fx.plate.handPlus", { amount }) : t("fx.plate.resolved");
+  }
+  return effects.map((effect) => {
+    const name = skillCopy(effect.skillId, "name");
+    const factor = Number(effect.factor);
+    if (!factor) return effect.amount && !state.chipViewHidden ? `${name} +${effect.amount}` : name;
+    return `${name} ${factor < 1 ? "½" : "×" + factor}`;
+  }).join(" · ");
+}
+
 function playSettlementSkillFx(payload) {
   if (!payload || state.settleReviewFromHistory || state.skillMode !== "abyss") return;
+  const windowMs = Number(payload.settleMs || HAND_SETTLE_MS) + 700 - SETTLE_FX_DELAY_MS - 120;
   const effects = Array.isArray(payload.skillSettlement?.effects) ? payload.skillSettlement.effects : [];
   const winnerId = payload.winner || null;
   const loserId = (payload.players || []).find((player) => player.playerId !== winnerId)?.playerId || null;
@@ -3117,20 +3358,7 @@ function playSettlementSkillFx(payload) {
       };
       return rank(a) - rank(b);
     })[0];
-    const labelFor = (effect) => {
-      const id = String(effect?.skillId || "").toUpperCase();
-      const factor = Number(effect?.factor);
-      const amount = Number(effect?.amount);
-      if (id.startsWith("PROTOCOL_")) return `PROTOCOL ×${Number.isFinite(factor) ? factor : 2}`;
-      if (id === "PROBE") return Number.isFinite(amount) ? `PROBE +${amount}` : "PROBE BONUS";
-      if (id === "DESPERATION") return `CRITICAL ×${Number.isFinite(factor) ? factor : 3}`;
-      if (id === "BLOOD_BATTLE") return `BLOOD ×${Number.isFinite(factor) ? factor : 2}`;
-      if (id === "DEFENSE") return "DEFENSE ½";
-      if (id === "DEAD_END") return `NO EXIT ×${Number.isFinite(factor) ? factor : 3}`;
-      return id;
-    };
     const compositeSkills = [...new Set(settlementEffects.map((effect) => String(effect.skillId || "").toUpperCase()))];
-    const compositeLabels = settlementEffects.map(labelFor);
     const bloodCount = settlementEffects.filter((effect) => String(effect.skillId || "").toUpperCase() === "BLOOD_BATTLE").length;
     const sourceId = primary.source === "opponent" ? loserId : winnerId;
     const primaryId = String(primary.skillId || "").toUpperCase();
@@ -3141,7 +3369,8 @@ function playSettlementSkillFx(payload) {
         : settlementEffects.some((effect) => String(effect.skillId || "").toUpperCase() === "PROBE")
           ? "FX2"
           : undefined;
-    getSkillFxManager()?.play({
+    const data = settlementFxData(payload, settlementEffects);
+    const accepted = getSkillFxManager()?.play({
       eventId: `settlement:${payload.handNo || state.handNo}:${compositeSkills.join("+")}`,
       handNo: payload.handNo || state.handNo,
       skillId: primaryId,
@@ -3155,19 +3384,25 @@ function playSettlementSkillFx(payload) {
       context: "settlement",
       resultOnly: true,
       revealIdentity: true,
-      broadcast: false,
-      effectLabel: compositeLabels.join(" · "),
-      glyph: primaryId === "BLOOD_BATTLE" && bloodCount > 1 ? "×4" : undefined,
+      plateTitle: settlementEffects.length > 1 ? t("fx.plate.settlement") : undefined,
+      effectLabel: settlementPlateText(settlementEffects),
       variant: primaryId === "BLOOD_BATTLE" && bloodCount > 1 ? "dual" : undefined,
       compositeSkills,
-      compositeLabels,
+      data,
+      delayMs: SETTLE_FX_DELAY_MS,
+      durationMs: window.OverlimitSkillFxScenes?.settlementMs(data.settlement) || 0,
+      windowMs,
       targetElement: primaryId.startsWith("PROTOCOL_")
         ? (el.settleBoard || el.handSettleModal)
         : (el.settleChipLedger || el.settleBoard || el.handSettleModal),
-      fromElement: el.potCore,
-      toElement: sourceId === state.playerId ? el.selfArea : el.opponentArea,
       targetKey: compositeSkills.join("+"),
     });
+    // The scene counts the total up from the base transfer. Until it takes the line
+    // over, the finished number stays out of sight.
+    if (accepted && data.settlement.running && state.settings.animation === "high" && getSkillFxStage()?.available) {
+      el.settleChipTotal?.classList.add("is-awaiting-count");
+      setTimeout(() => el.settleChipTotal?.classList.remove("is-awaiting-count"), SETTLE_FX_DELAY_MS + 90);
+    }
   }
   if (payload.reason === "retreat") {
     getSkillFxManager()?.play({
@@ -3182,11 +3417,11 @@ function playSettlementSkillFx(payload) {
       context: "settlement",
       resultOnly: true,
       revealIdentity: true,
-      broadcast: false,
-      effectLabel: "CONTRIBUTIONS RETURNED",
+      variant: "return",
+      effectLabel: t("fx.plate.retreatBack"),
+      delayMs: SETTLE_FX_DELAY_MS,
+      windowMs,
       targetElement: el.settleChipLedger || el.handSettleModal,
-      fromElement: el.potCore,
-      toElement: el.selfArea,
     });
   }
 }
@@ -3298,7 +3533,12 @@ function fillHandSettleModal(payload, { review = false } = {}) {
   if (el.settleCommunity) delete el.settleCommunity.dataset.rowSignature;
   if (el.settleSelfCards) delete el.settleSelfCards.dataset.rowSignature;
   if (el.settleOppCards) delete el.settleOppCards.dataset.rowSignature;
-  renderCardRow(el.settleCommunity, payload.communityCards || [], { padTo: 5, slot: true, reveal: true });
+  renderCardRow(el.settleCommunity, payload.communityCards || [], {
+    padTo: 5,
+    slot: true,
+    reveal: true,
+    nullifiedCodes: payload.nullifiedCommunityCardIds || [],
+  });
   renderCardRow(el.settleSelfCards, meDetail?.cards || (review ? [] : state.myCards), { reveal: true });
   renderCardRow(el.settleOppCards, opponentDetail?.cards || [], { reveal: true });
   el.settleSelfHand.textContent = localizeIncoming(meDetail?.handName) || "—";
@@ -4566,6 +4806,53 @@ el.actionButtons.forEach((button) => {
     if (isNullifyTargeting()) cancelNullifyTargeting({ restoreFocus: false });
     socket.emit("player_action", payload);
   });
+});
+
+// —— 牌桌键盘快捷键 ——
+// F 弃牌 · C 过牌/跟注 · R 加注（按当前加注额） · A 全押。
+// 快捷键只是「点击对应按钮」：按钮不可用时不响应，所有校验仍走原有点击流程。
+// 可以免费过牌时的弃牌、以及全押，需要在 1.5 秒内再按一次同一键确认，避免误触。
+const TABLE_HOTKEYS = Object.freeze({ f: "fold", c: "checkOrCall", r: "raise", a: "allin" });
+const HOTKEY_CONFIRM_MS = 1500;
+let pendingHotkeyConfirm = null;
+
+function isTypingTarget(node) {
+  if (!node || node === document.body) return false;
+  if (node.isContentEditable) return true;
+  if (node.tagName === "TEXTAREA" || node.tagName === "SELECT") return true;
+  if (node.tagName === "INPUT") return !["range", "checkbox", "radio", "button", "submit"].includes(node.type);
+  return false;
+}
+
+function hotkeyButton(action) {
+  const button = document.querySelector(`#screen-game .action-button[data-action="${action}"]`);
+  return button && !button.disabled && !button.classList.contains("hidden") && button.offsetParent ? button : null;
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  const key = String(event.key || "").toLowerCase();
+  const intent = TABLE_HOTKEYS[key];
+  if (!intent) return;
+  if (!el.game?.classList.contains("active") || visibleModalLayers().length || isTypingTarget(document.activeElement)) return;
+  const button = intent === "checkOrCall" ? hotkeyButton("check") || hotkeyButton("call") : hotkeyButton(intent);
+  if (!button) return;
+  event.preventDefault();
+  const needsConfirm = intent === "allin" || (intent === "fold" && Boolean(hotkeyButton("check")));
+  if (needsConfirm) {
+    const now = Date.now();
+    const confirmed = pendingHotkeyConfirm
+      && pendingHotkeyConfirm.key === key
+      && pendingHotkeyConfirm.turnId === state.turnId
+      && now - pendingHotkeyConfirm.at <= HOTKEY_CONFIRM_MS;
+    if (!confirmed) {
+      pendingHotkeyConfirm = { key, at: now, turnId: state.turnId };
+      showToast(t(intent === "allin" ? "hotkey.confirmAllIn" : "hotkey.confirmFold"), "info");
+      return;
+    }
+  }
+  pendingHotkeyConfirm = null;
+  button.click();
 });
 el.btnEndgameFire?.addEventListener("click", () => {
   if (!state.endgameWindow || el.btnEndgameFire.disabled) return;
@@ -6015,7 +6302,8 @@ socket.on("room_state", (payload) => {
   maybeAutoSubmitLoadout();
   renderSkillDraft();
   renderState();
-  announceNullificationReveals(state.nullifiedCommunityCardIds);
+  releaseHeldSkillFx("state");
+  announceNullificationReveals(publicNullifiedCodes(payload));
   updateAmbientAudio();
 });
 socket.on("game_started", (payload) => {
@@ -6038,20 +6326,32 @@ socket.on("game_started", (payload) => {
 socket.on("your_cards", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
   invalidateSkillChoiceIfStale({ force: true });
-  clearHandSettlement();
-  clearPresentationCoordinator();
-  getSkillFxManager()?.clear();
-  revealedNullificationFxCodes = new Set();
-  seenPassiveSkillFxKeys.clear();
-  state.gameOver = false;
+  // The same packet also carries cards changed by a skill. Only a new hand may
+  // wipe the table, or it would cut the very effect that shows the change.
+  const handId = state.activeCommitment?.handId || "";
+  const newHand = !handId || handId !== state.cardsHandId;
+  state.cardsHandId = handId;
+  if (newHand) {
+    clearHandSettlement();
+    clearPresentationCoordinator();
+    dropHeldSkillFx({ except: "cards" });
+    getSkillFxManager()?.clear();
+    revealedNullificationFxCodes = new Set();
+    seenPassiveSkillFxKeys.clear();
+    state.gameOver = false;
+    state.showdownCards = {};
+  }
   state.myCards = payload.cards || [];
-  state.showdownCards = {};
   state.bestFiveCodes = new Set();
   state.handHint = t("hand.computing");
   state.handCategory = 0;
   el.selfHandType.dataset.category = "0";
   renderState();
-  playTone("deal");
+  releaseHeldSkillFx("cards");
+  if (newHand) {
+    playTone("deal");
+    prepareSkillFx();
+  }
 });
 socket.on("hand_hint", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
@@ -6083,6 +6383,7 @@ socket.on("community_cards", (payload) => {
   }
   invalidateSkillChoiceIfStale();
   renderState();
+  releaseHeldSkillFx("board");
   announceNullificationReveals(state.nullifiedCommunityCardIds);
   if (state.communityCards.length > previousCount) triggerStreetEffect(state.phase);
 });
@@ -7951,8 +8252,9 @@ socket.on("skill:private-result", (payload) => {
   });
   if (payload.resultId) state.seenPrivateResultIds.add(payload.resultId);
   if (payload.skillId === "TOP_SECRET") {
-    // A conditional defense only updates its private feed/HUD. It must not
-    // dismiss or finish an unrelated active-skill request or choice dialog.
+    // A conditional defense only touches its owner's own cards and private feed.
+    // It must not dismiss or finish an unrelated active-skill request or dialog.
+    if (!seen && !restored) announcePrivateSkillResult({ ...payload, message, rawMessage: payload.message });
     applySkillRuntimeUi();
     return;
   }
@@ -7967,19 +8269,25 @@ socket.on("skill:private-result", (payload) => {
   if (!seen && !restored) {
     endUiRequest("skill");
     endUiRequest("choice");
-    announcePrivateSkillResult({ ...payload, message });
     const needsHold =
       Boolean(payload.card) ||
       Boolean(payload.cards) ||
       Object.prototype.hasOwnProperty.call(payload, "opponentEnergy");
-    if (needsHold) {
-    if (el.skillPrivateModal.classList.contains("hidden")) {
+    const showReadout = () => {
+      if (el.skillPrivateModal.classList.contains("hidden")) {
         el.skillPrivateText.textContent = localizeIncoming(message);
         el.skillPrivateModal.classList.remove("hidden");
       } else {
         state.privateResultQueue.push(message);
       }
-    }
+    };
+    // The effect already shows the card or the energy. The written copy waits for
+    // it, and still appears at once when no effect can play.
+    const shown = announcePrivateSkillResult(
+      { ...payload, message, rawMessage: payload.message },
+      { afterEffect: needsHold ? showReadout : null }
+    );
+    if (needsHold && !shown) showReadout();
   }
   if (payload.cards) renderCards();
   applySkillRuntimeUi();

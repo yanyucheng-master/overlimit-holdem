@@ -472,26 +472,21 @@ describe("frontend DOM contract", () => {
   });
 
   test("首发技能特效由数据配置驱动，公开与秘密通道保持隔离", () => {
-    expect(html).toContain('id="skill-fx-public"');
-    expect(html).toContain('id="skill-fx-secret"');
     expect(html).toContain('id="skill-effect-layer"');
     expect(html).toContain('id="skill-state-layer"');
-    expect(html).toContain('id="skill-fx-name"');
+    expect(html).toContain('id="skill-fx-live"');
     expect(client).toContain("const SKILL_FX_STALE_MS = 2500");
     expect(skillFxManager).toContain("profilesApi.fxDuration");
-    expect(skillFxManager).toContain("Math.min(1100, Math.max(700, duration))");
     expect(client).toContain("function announceSkillResolved");
     expect(client).toContain("function announcePrivateSkillResult");
     expect(client).toContain("function getSkillFxManager");
     expect(client).toContain("rememberSkillFxRequest");
     expect(client).toContain("announceNullificationReveals");
     expect(client).toContain("payload.restored");
-    expect(html).toContain("SELF ONLY");
     expect(skillEffects).toContain("pointer-events: none");
-    expect(skillEffects).toContain('.skill-effect-instance[data-effect="blood"]');
-    expect(skillEffects).toContain('[data-fx-motion="reduced"]');
-    expect(style).toContain(".skill-fx-public");
-    expect(style).toContain(".skill-fx-secret");
+    // The former broadcast cards are gone; one name plate says it on the stage.
+    expect(html).not.toContain("skill-fx-public");
+    expect(style).not.toContain(".skfx-");
     expect(skillFxProfiles).toContain("PROTOCOL_SHOWDOWN_PROFILE");
     expect(skillFxProfiles).toContain('id: "DISGUISE"');
     expect(skillFxProfiles).not.toContain('id: "ENDGAME",');

@@ -42,12 +42,8 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./assets/overlimit-holdem-icon-192.png" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./site.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800&family=Oswald:wght@500;600;700&family=Rajdhani:wght@600;700&family=Teko:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- 展示字体随项目打包，不依赖外网（桌面版离线运行、国内网络均可用）。 -->
+    <link rel="stylesheet" href="./fonts/fonts.css" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./salon.css" />
     <link rel="stylesheet" href="./table-v2.css" />
@@ -57,6 +53,7 @@
     <link rel="stylesheet" href="./skill-fx-art.css" />
     <link rel="stylesheet" href="./lobby-feedback.css" />
     <link rel="stylesheet" href="./lobby-v2.css" />
+    <link rel="stylesheet" href="./desktop.css" />
   </head>
   <body class="salon-ui">
     <a class="skip-link" href="#main-content" data-i18n="a11y.skip">跳到主要内容</a>
@@ -76,6 +73,7 @@
     <div id="chip-fx-layer" class="chip-fx-layer" aria-hidden="true"></div>
     <div id="skill-effect-layer" class="skill-effect-layer" aria-hidden="true"></div>
     <div id="skill-state-layer" class="skill-state-layer" aria-hidden="true"></div>
+    <div id="skill-fx-live" class="sr-only" role="status" aria-live="polite"></div>
 
     <div
       id="flash-allin"
@@ -106,67 +104,16 @@
     </div>
 
     <div id="flash-endgame-declare" class="endgame-fx endgame-declare hidden" data-mode="declare" aria-hidden="true">
-      <div class="egd-bars"><i class="egd-bar bar-top"></i><i class="egd-bar bar-bottom"></i></div>
-      <div class="egd-vignette"></div>
-      <div class="egd-grid"></div>
-      <div class="egd-seal">
-        <i class="egd-ring ring-outer"></i>
-        <i class="egd-ring ring-ticks"></i>
-        <i class="egd-ring ring-inner"></i>
-        <i class="egd-core"></i>
-      </div>
-      <div class="egd-shock"><i></i><i></i></div>
-      <div class="egd-embers">
-        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-      </div>
-      <div class="egd-lockup">
-        <span class="egd-title">
-          <b class="egd-char char-a" data-char="终" data-i18n="fx.endgameA">终</b><b class="egd-char char-b" data-char="局" data-i18n="fx.endgameB">局</b>
-        </span>
-      </div>
-      <div class="egd-scan"></div>
+      <div class="endgame-word"><b data-i18n="fx.endgameA">终</b><b data-i18n="fx.endgameB">局</b></div>
     </div>
 
     <div id="flash-endgame-kill" class="endgame-fx endgame-kill hidden" aria-hidden="true">
-      <div class="egk-whiteout"></div>
-      <div class="egk-vignette"></div>
-      <div class="egk-split split-top"></div>
-      <div class="egk-split split-bottom"></div>
-      <div class="egk-slash-trail"></div>
-      <div class="egk-slash"></div>
-      <div class="egk-ring"></div>
-      <div class="egk-sparks">
-        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-      </div>
-      <div class="egk-lockup">
-        <span class="egk-title">
-          <b class="egk-char char-a" data-char="斩" data-i18n="fx.killA">斩</b><b class="egk-char char-b" data-char="杀" data-i18n="fx.killB">杀</b>
-        </span>
-      </div>
+      <div class="endgame-word"><b data-i18n="fx.killA">斩</b><b data-i18n="fx.killB">杀</b></div>
     </div>
 
     <div id="protocol-burst" class="protocol-burst hidden" aria-hidden="true">
       <span>OVERDRIVE PROTOCOL</span>
       <strong data-i18n="fx.protocolEnabled">高爆协议已启用</strong>
-    </div>
-
-    <div id="skill-fx-public" class="skill-fx skill-fx-public hidden" data-skill="" aria-hidden="true">
-      <div class="skfx-dim"></div>
-      <div class="skfx-vignette"></div>
-      <div class="skfx-slash slash-a"></div>
-      <div class="skfx-slash slash-b"></div>
-      <div class="skfx-spark"></div>
-      <div class="skfx-lockup">
-        <span id="skill-fx-who" class="skfx-who"></span>
-        <strong id="skill-fx-name" class="skfx-name"></strong>
-        <em id="skill-fx-tag" class="skfx-tag"></em>
-      </div>
-    </div>
-
-    <div id="skill-fx-secret" class="skill-fx skill-fx-secret hidden" role="status" aria-live="polite">
-      <span class="skfx-secret-kicker">SELF ONLY</span>
-      <strong id="skill-fx-secret-name" class="skfx-secret-name"></strong>
-      <span id="skill-fx-secret-msg" class="skfx-secret-msg"></span>
     </div>
 
     <div id="result-banner" class="result-banner hidden" role="status"></div>
@@ -1284,18 +1231,18 @@
         <section class="action-dock" aria-label="玩家操作" data-i18n-attr="aria-label:game.actionsAria">
           <div class="poker-actions-layer">
             <div class="primary-actions">
-              <button data-action="fold" class="action-button fold" type="button">
+              <button data-action="fold" class="action-button fold" type="button" data-hotkey="F" aria-keyshortcuts="F">
                 <span class="action-zh" data-i18n="action.fold">弃牌</span><span class="action-en">FOLD</span>
               </button>
-              <button data-action="check" class="action-button check" type="button">
+              <button data-action="check" class="action-button check" type="button" data-hotkey="C" aria-keyshortcuts="C">
                 <span class="action-zh" data-i18n="action.check">过牌</span><span class="action-en">CHECK</span>
               </button>
-              <button data-action="call" class="action-button call" type="button">
+              <button data-action="call" class="action-button call" type="button" data-hotkey="C" aria-keyshortcuts="C">
                 <span class="action-zh" id="call-label" data-i18n="action.call">跟注</span>
                 <span class="action-en">CALL</span>
                 <small id="call-amount" class="action-amt">—</small>
               </button>
-              <button data-action="allin" class="action-button allin" type="button">
+              <button data-action="allin" class="action-button allin" type="button" data-hotkey="A" aria-keyshortcuts="A">
                 <span class="action-zh">全押</span><span class="action-en">ALL IN</span>
               </button>
             </div>
@@ -1324,7 +1271,7 @@
                   <strong id="raise-value">0</strong>
                   <i aria-hidden="true">⌃</i>
                 </button>
-                <button data-action="raise" id="btn-raise" class="action-button raise" type="button">
+                <button data-action="raise" id="btn-raise" class="action-button raise" type="button" data-hotkey="R" aria-keyshortcuts="R">
                   <span class="action-zh" id="raise-label" data-i18n="action.raise">加注</span>
                   <span class="action-en">RAISE</span>
                 </button>
@@ -1348,11 +1295,9 @@
         id="btn-skill-fx-gallery"
         class="skill-fx-gallery-launcher hidden"
         type="button"
-        aria-haspopup="dialog"
-        aria-controls="skill-fx-gallery-modal"
-      >
-        FX LAB
-      </button>
+        aria-controls="skill-fx-gallery"
+        data-i18n="modal.fxGallery"
+      >技能动画</button>
     </main>
 
     <div id="loan-debt-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="loan-debt-title">
@@ -1424,96 +1369,32 @@
       </section>
     </div>
 
-    <div id="skill-fx-gallery-modal" class="modal-layer skill-fx-gallery-modal hidden" role="dialog" aria-modal="true" aria-labelledby="skill-fx-gallery-title">
-      <section class="modal-panel skill-fx-gallery-panel glass-panel" tabindex="-1">
-        <header class="modal-header">
-          <div>
-            <p class="eyebrow">DEVELOPMENT VISUAL SYSTEM</p>
-            <h2 id="skill-fx-gallery-title" data-i18n="modal.fxGallery">首发技能 FX 画廊</h2>
-          </div>
-          <button id="btn-close-skill-fx-gallery" class="icon-button" type="button" aria-label="关闭技能特效画廊" data-i18n-attr="aria-label:modal.closeGallery">×</button>
-        </header>
-        <div class="skill-fx-gallery-workspace">
-          <form id="skill-fx-gallery-controls" class="skill-fx-gallery-controls" autocomplete="off">
-            <label><span data-i18n="modal.gallerySkill">技能</span><select id="skill-fx-gallery-skill"></select></label>
-            <label><span data-i18n="modal.galleryPhase">阶段</span><select id="skill-fx-gallery-phase">
-              <option value="pre_flop" data-i18n="phase.pre_flop">翻牌前</option><option value="flop" data-i18n="phase.flop">翻牌</option>
-              <option value="turn" data-i18n="phase.turn">转牌</option><option value="river" data-i18n="phase.river">河牌</option>
-              <option value="showdown" data-i18n="phase.showdown">摊牌</option>
-            </select></label>
-            <label><span data-i18n="modal.galleryPerspective">观看视角</span><select id="skill-fx-gallery-perspective">
-              <option value="self" data-i18n="modal.gallerySelf">发动者本人</option><option value="opponent" data-i18n="modal.galleryOppView">普通对手</option>
-            </select></label>
-            <label><span data-i18n="modal.galleryDisclosure">信息权限</span><select id="skill-fx-gallery-disclosure">
-              <option value="self" data-i18n="modal.gallerySelfPrivate">本人私有</option><option value="public" data-i18n="modal.galleryPublic">公开事件</option>
-              <option value="result" data-i18n="modal.galleryResult">仅公开结果</option><option value="secret" data-i18n="modal.gallerySecret">对手不可见</option>
-            </select></label>
-            <label><span data-i18n="modal.galleryStatus">结算状态</span><select id="skill-fx-gallery-status">
-              <option value="SUCCESS" data-i18n="modal.gallerySuccess">成功</option><option value="TRIGGERED" data-i18n="modal.galleryTriggered">触发</option>
-              <option value="REVEALED" data-i18n="modal.galleryRevealed">揭示</option><option value="FAILED" data-i18n="modal.galleryFailed">失败</option>
-              <option value="COUNTERED" data-i18n="modal.galleryCountered">被反制</option><option value="REFUNDED" data-i18n="modal.galleryRefunded">返能</option>
-            </select></label>
-            <label><span data-i18n="modal.galleryTarget">作用目标</span><select id="skill-fx-gallery-target">
-              <option value="profile" data-i18n="modal.galleryDefault">配置默认</option><option value="self" data-i18n="modal.gallerySelfState">我方状态</option>
-              <option value="opponent" data-i18n="modal.galleryOppState">对方状态</option><option value="board" data-i18n="modal.galleryBoard">牌桌中央</option>
-              <option value="pot" data-i18n="modal.galleryPot">底池</option><option value="river" data-i18n="modal.galleryRiver">河牌位</option>
-              <option value="cards" data-i18n="modal.galleryCards">我方底牌</option><option value="settlement" data-i18n="modal.gallerySettle">结算区域</option>
-            </select></label>
-            <label><span data-i18n="modal.galleryVariant">分支</span><select id="skill-fx-gallery-variant">
-              <option value="default" data-i18n="modal.galleryVariantDefault">默认</option><option value="chip" data-i18n="modal.galleryChip">筹码</option>
-              <option value="energy" data-i18n="modal.galleryEnergy">能量</option><option value="board" data-i18n="modal.galleryBoardCards">公共牌</option>
-              <option value="hole" data-i18n="modal.galleryHole">底牌</option><option value="refund" data-i18n="modal.galleryRefund">返能结果</option>
-            </select></label>
-            <label><span data-i18n="modal.galleryQuality">质量</span><select id="skill-fx-gallery-quality">
-              <option value="high" data-i18n="settings.high">高</option><option value="low" data-i18n="settings.low">低</option>
-            </select></label>
-            <label class="skill-fx-gallery-check"><span>Stage Anchor</span><input id="skill-fx-gallery-show-stage" type="checkbox" checked /></label>
-            <label class="skill-fx-gallery-check"><span>Target Anchor</span><input id="skill-fx-gallery-show-target" type="checkbox" checked /></label>
-            <label class="skill-fx-gallery-check"><span>Stage Caption</span><input id="skill-fx-gallery-show-caption" type="checkbox" checked /></label>
-            <div class="skill-fx-gallery-actions">
-              <button id="btn-replay-skill-fx" class="button button-primary" type="button">REPLAY</button>
-              <button id="btn-stop-skill-fx" class="button button-ghost" type="button">STOP</button>
-            </div>
-            <div class="skill-fx-gallery-cinematics" aria-label="Endgame previews">
-              <button id="btn-preview-endgame-declare" class="button button-ghost" type="button">终局 · 宣告</button>
-              <button id="btn-preview-endgame-execution" class="button button-ghost" type="button">终局 · 执行</button>
-            </div>
-            <output id="skill-fx-gallery-status-text" class="skill-fx-gallery-status-text">READY</output>
-          </form>
-          <div id="skill-fx-gallery-stage" class="skill-fx-gallery-stage" aria-label="技能特效预览舞台" data-i18n-attr="aria-label:modal.galleryStageAria">
-            <div class="skill-fx-gallery-grid" aria-hidden="true"></div>
-            <div data-fx-gallery-anchor="stageCenter" class="skill-fx-gallery-stage-center" aria-hidden="true"></div>
-            <div id="skill-fx-gallery-target-marker" class="skill-fx-gallery-target-marker" aria-hidden="true"></div>
-            <div data-fx-gallery-anchor="opponent" class="skill-fx-gallery-player gallery-opponent">
-              <span>OPPONENT</span><strong>950</strong>
-              <span data-fx-gallery-anchor="opponentEnergy" class="skill-fx-gallery-energy">EN <b>4/8</b></span>
-              <div data-fx-gallery-anchor="opponentCards" class="skill-fx-gallery-cards"><i></i><i></i></div>
-            </div>
-            <div data-fx-gallery-anchor="community" class="skill-fx-gallery-board-row">
-              <i data-fx-gallery-board-index="0"></i><i data-fx-gallery-board-index="1"></i>
-              <i data-fx-gallery-board-index="2"></i><i data-fx-gallery-board-index="3"></i>
-              <i data-fx-gallery-board-index="4" data-fx-gallery-anchor="river"></i>
-            </div>
-            <div data-fx-gallery-anchor="pot" class="skill-fx-gallery-pot"><span>POT</span><strong>275</strong></div>
-            <div data-fx-gallery-anchor="self" class="skill-fx-gallery-player gallery-self">
-              <div data-fx-gallery-anchor="selfCards" class="skill-fx-gallery-cards"><i></i><i></i></div>
-              <span>SELF</span><strong>775</strong><span data-fx-gallery-anchor="energy" class="skill-fx-gallery-energy">EN <b>4/8</b></span>
-            </div>
-            <div data-fx-gallery-anchor="settlement" class="skill-fx-gallery-settlement">SHOWDOWN RESULT</div>
-            <div id="skill-fx-gallery-effect-layer" class="skill-effect-layer skill-fx-gallery-effect-layer" aria-hidden="true"></div>
-            <div id="skill-fx-gallery-state-layer" class="skill-state-layer skill-fx-gallery-state-layer" aria-hidden="true"></div>
-            <div id="skill-fx-gallery-public" class="skill-fx skill-fx-public skill-fx-gallery-broadcast hidden" aria-hidden="true">
-              <div class="skfx-dim"></div><div class="skfx-vignette"></div>
-              <div class="skfx-slash slash-a"></div><div class="skfx-slash slash-b"></div><div class="skfx-spark"></div>
-              <div class="skfx-lockup"><span class="skfx-who"></span><strong class="skfx-name"></strong><em class="skfx-tag"></em></div>
-            </div>
-            <div id="skill-fx-gallery-private" class="skill-fx skill-fx-secret skill-fx-gallery-private hidden" aria-hidden="true">
-              <span class="skfx-secret-kicker">SELF ONLY</span><strong class="skfx-secret-name"></strong><span class="skfx-secret-msg"></span>
-            </div>
-          </div>
+    <!-- Review gallery: only its shell ships; the list is built by skill-fx-gallery.js behind ?skillfx. -->
+    <aside id="skill-fx-gallery" class="skill-fx-gallery hidden" aria-labelledby="skill-fx-gallery-title">
+      <header class="skill-fx-gallery-head">
+        <h2 id="skill-fx-gallery-title" data-i18n="modal.fxGallery">技能动画</h2>
+        <button id="btn-fold-skill-fx-gallery" type="button" aria-label="收起" data-i18n-attr="aria-label:modal.galleryFold">–</button>
+        <button id="btn-close-skill-fx-gallery" type="button" aria-label="关闭技能动画画廊" data-i18n-attr="aria-label:modal.closeGallery">×</button>
+      </header>
+      <ul id="skill-fx-gallery-list" class="skill-fx-gallery-list"></ul>
+      <div class="skill-fx-gallery-controls">
+        <div id="skill-fx-gallery-branches" class="skill-fx-gallery-branches" role="group" aria-label="分支" data-i18n-attr="aria-label:modal.galleryVariant"></div>
+        <div class="skill-fx-gallery-row">
+          <label><span data-i18n="modal.galleryPerspective">发动方</span><select id="skill-fx-gallery-side">
+            <option value="self" data-i18n="modal.gallerySelf">我方</option><option value="opponent" data-i18n="modal.galleryOppView">对手</option>
+          </select></label>
+          <label><span data-i18n="modal.galleryQuality">质量</span><select id="skill-fx-gallery-quality">
+            <option value="high" data-i18n="settings.high">高</option><option value="low" data-i18n="settings.low">低</option>
+          </select></label>
         </div>
-      </section>
-    </div>
+        <div class="skill-fx-gallery-row">
+          <button id="btn-replay-skill-fx" class="is-primary" type="button" data-i18n="modal.galleryReplay">重播</button>
+          <button id="btn-playall-skill-fx" type="button" data-i18n="modal.galleryPlayAll">连播</button>
+          <button id="btn-stop-skill-fx" type="button" data-i18n="modal.galleryStop">停止</button>
+        </div>
+        <output id="skill-fx-gallery-status" class="skill-fx-gallery-status"></output>
+      </div>
+    </aside>
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="./i18n/i18n.js"></script>
@@ -1526,6 +1407,9 @@
     <script src="./i18n/rulebook-en-US.js"></script>
     <script src="./skill-fx-profiles.js"></script>
     <script src="./skill-fx-art.js"></script>
+    <script src="./skill-fx-engine.js"></script>
+    <script src="./skill-fx-scenes.js"></script>
+    <script src="./skill-fx-audio.js"></script>
     <script src="./skill-fx-manager.js"></script>
     <script src="./skill-fx-gallery.js"></script>
     <script src="./lobby-feedback.js"></script>

@@ -94,7 +94,11 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("requestfailed", (request) => {
-        if (request.url().startsWith(BASE)) errors.push(request.url() + " " + request.failure()?.errorText);
+        if (!request.url().startsWith(BASE)) return;
+        const errorText = request.failure()?.errorText || "";
+        // 字体按需加载；下方 page.reload() 会中止仍在下载的字体请求，这属于正常导航行为，不是资源错误。
+        if (request.resourceType() === "font" && errorText === "net::ERR_ABORTED") return;
+        errors.push(request.url() + " " + errorText);
       });
       await page.goto(BASE, { waitUntil: "networkidle" });
       await page.locator("#btn-settings").click();
