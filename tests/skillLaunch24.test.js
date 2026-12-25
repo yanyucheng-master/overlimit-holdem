@@ -239,7 +239,7 @@ describe("系统贷款与偷取", () => {
     }
   });
 
-  test.each([1, 100, 101])("对手余 %i 筹码时，只有实际取光才斩杀", (remaining) => {
+  test.each([1, 75, 76])("对手余 %i 筹码时，只有实际取光才斩杀", (remaining) => {
     const { engine, room, a, b } = setupRoom({ loadoutA: ["STEAL"] });
     try {
       if (room.players[room.currentPlayerIndex] === a) {
@@ -248,15 +248,15 @@ describe("系统贷款与偷取", () => {
       expect(engine.handlePlayerAction(room, room.currentPlayerIndex, "raise", b.chips + b.streetBet - remaining).ok).toBe(true);
       const chips = a.chips, pot = room.pot;
       expect(use(engine, room, a, "STEAL", {}, "take").status).toBe("SUCCESS");
-      expect(b.chips).toBe(Math.max(0, remaining - 100));
+      expect(b.chips).toBe(Math.max(0, remaining - 75));
       expect(a.skillRuntime.loanDebts).toHaveLength(0);
-      if (remaining <= 100) {
+      if (remaining <= 75) {
         expect(room.lastHandResult).toMatchObject({ reason: "steal_kill", pot, winner: a.playerId });
         expect(b.status).toBe("out");
         expect(a.chips).toBe(chips + remaining + pot);
       } else {
         expect(room.phase).toBe("pre_flop");
-        expect(a.chips).toBe(chips + 100);
+        expect(a.chips).toBe(chips + 75);
         expect(room.pot).toBe(pot);
         a.skillRuntime.abyssEnergy = 8;
         expect(use(engine, room, a, "STEAL").ok).toBe(false);

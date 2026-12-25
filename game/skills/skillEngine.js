@@ -1071,7 +1071,7 @@ class SkillEngine {
         room.skillState.noFoldActive = true;
         room.skillState.contributionCap = SKILL_CONFIG.FEAR_CONTRIBUTION_CAP;
         confirmPublicSkill(player, "INTIMIDATION");
-        return { publicSummary: `${player.name} 发动「恐吓」：本手禁止弃牌，投入上限 500`, persistent: true };
+        return { publicSummary: `${player.name} 发动「恐吓」：本手禁止弃牌，投入上限 500，输赢封顶 ${SKILL_CONFIG.FEAR_SETTLEMENT_CAP}`, persistent: true };
       case "BLOOD_BATTLE":
         runtime.bloodBattleActive = true;
         confirmPublicSkill(player, "BLOOD_BATTLE");
@@ -1859,6 +1859,7 @@ class SkillEngine {
       handRankBonusTableVersion: HAND_RANK_BONUS_TABLE_VERSION,
       winningHandCategory: null,
       winningHandName: "",
+      preFearCapTransfer: null,
       preCapStandardTransfer: 0,
       lossCapApplied: false,
       handRankBonusCappedAmount: 0,
@@ -1987,8 +1988,13 @@ class SkillEngine {
       });
     }
 
-    const preCapStandardTransfer = desiredTransfer;
-    const adjustment = desiredTransfer - currentRealized;
+    // While Intimidation is in force a hand settles at no more than this, whatever the
+    // multipliers. Direct transfers (Steal, Endgame confiscation) are not part of it.
+    const fearCapped = skillsOn && room.skillState?.contributionCap != null
+      && desiredTransfer > SKILL_CONFIG.FEAR_SETTLEMENT_CAP;
+    if (fearCapped) details.preFearCapTransfer = desiredTransfer;
+    const preCapStandardTransfer = fearCapped ? SKILL_CONFIG.FEAR_SETTLEMENT_CAP : desiredTransfer;
+    const adjustment = preCapStandardTransfer - currentRealized;
     if (adjustment > 0) {
       transferChips(room, loser, winner, adjustment, CHIP_REASON.STANDARD_SETTLEMENT);
     } else if (adjustment < 0) {

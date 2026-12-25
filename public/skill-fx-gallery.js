@@ -228,7 +228,7 @@
     ],
     RESTART: [["cast", { own: true }, () => resolve("RESTART", { by: ME, secret: true, detail: { message: "重启完成：SA H7 → CQ DT", from: table.hole.map(card), to: ["CQ", "DT"].map(card) }, then: () => newHole(["CQ", "DT"]) })]],
     STEAL: [
-      ["cast", {}, (by) => resolve("STEAL", { by, then: () => move(other(by), by, 100) })],
+      ["cast", {}, (by) => resolve("STEAL", { by, then: () => move(other(by), by, 75) })],
       ["takeAll", { poorFoe: true }, (by) => resolve("STEAL", { by, then: () => move(other(by), by, table.chips[other(by)]) })],
     ],
     LOAN: [

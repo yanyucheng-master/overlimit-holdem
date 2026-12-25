@@ -367,7 +367,7 @@ def build():
         add_bullet(doc, t)
     add_callout(
         doc,
-        "正式结算顺序：standardPokerNet + handRankBonus + 其他基础加值（例如 Probe）→ 自身合法技能倍率 → 对手产生的合法倍率 → Defense → Stack Cap → 唯一整数筹码转移",
+        "正式结算顺序：standardPokerNet + handRankBonus + 其他基础加值（例如 Probe）→ 自身合法技能倍率 → 对手产生的合法倍率 → Defense → 恐吓封顶 800（仅恐吓生效时）→ Stack Cap → 唯一整数筹码转移",
     )
 
     add_heading_styled(doc, "1.1 构筑", 2)
@@ -544,7 +544,7 @@ def build():
             "前提：双方当前累计标准投入均未超过 500。",
             "本手禁止 Fold；每人累计标准投入最多 500；Bet/Raise 必须让对手仍可合法 Call。",
             "仍允许点 ALL IN，但标准投入最多加到累计 500，并记 allInAction=true；若筹码未全部投入则 stackCommitted=false。",
-            "500 上限不管技能倍率造成的最终额外转移。",
+            "500 上限只限制投入。倍率、牌型奖励与防守都算完后，本手标准结算最多转移 800；偷取、终局没收等直接转移另算。",
             "恐吓下撤退状态可以存在，但不能撤退 Fold。",
             "恐吓下绝路仍可发动，但 Fold ×3 不会发生。",
         ],
@@ -890,7 +890,7 @@ def build():
         add_bullet(doc, t)
 
     add_heading_styled(doc, "25  偷取  /  Steal", 2)
-    add_body(doc, "主动、公开，可被反制。负载 4，消耗 4 能量，每手最多一次。仅在自己的合法下注回合选择仍有筹码且未全下的对手。直接取得其剩余筹码与 100 中的较小值。取走最后一枚时立即获得底池并赢得比赛。对手已全下或无可取筹码时，发动请求不消耗能量或次数。")
+    add_body(doc, "主动、公开，可被反制。负载 4，消耗 4 能量，每手最多一次。仅在自己的合法下注回合选择仍有筹码且未全下的对手。直接取得其剩余筹码与 75 中的较小值。取走最后一枚时立即获得底池并赢得比赛。对手已全下或无可取筹码时，发动请求不消耗能量或次数。")
 
     # 4
     add_heading_styled(doc, "4. 协议（9）", 1)

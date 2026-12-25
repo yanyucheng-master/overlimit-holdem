@@ -458,6 +458,7 @@ class GameEngine {
       otherBaseAdditive: null,
       handRankBonusValue: null,
       handRankBonusCappedAmount: null,
+      preFearCapTransfer: null,
       preCapStandardTransfer: null,
       directGain: null,
       finalStandardTransfer: null,

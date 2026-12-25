@@ -20,9 +20,9 @@
       },
       INTIMIDATION: {
         name: "Intimidation",
-        catalogSummary: "No Fold; both players capped at 500 invested this hand",
-        shortDescription: "Nobody may Fold this hand, and each player's standard investment this hand is capped at 500 total.",
-        expertDescription: "Active / Public. Load 3, cost 4, at most once per hand, on any of your legal betting action turns. Prerequisite: both players' current cumulative standard betting investment must be ≤ 500. After success until the hand ends: both players cannot Fold; each player's cumulative standard investment is capped at 500; Bet/Raise must leave the opponent a legal Call. ALL IN may still be clicked, but standard investment only rises to a cumulative 500, still recorded as a legal ALL IN action (allInAction=true; stackCommitted=false if chips remain) so ALL IN-dependent skills can trigger. The 500 cap only limits standard betting investment, not extra chip transfers from skill multipliers."
+        catalogSummary: "No Fold; 500 invested at most, 800 won or lost at most",
+        shortDescription: "Nobody may Fold this hand, and each player's standard investment this hand is capped at 500 total. Whatever the multipliers, at most 800 is won or lost.",
+        expertDescription: "Active / Public. Load 3, cost 4, at most once per hand, on any of your legal betting action turns. Prerequisite: both players' current cumulative standard betting investment must be ≤ 500. After success until the hand ends: both players cannot Fold; each player's cumulative standard investment is capped at 500; Bet/Raise must leave the opponent a legal Call. ALL IN may still be clicked, but standard investment only rises to a cumulative 500, still recorded as a legal ALL IN action (allInAction=true; stackCommitted=false if chips remain) so ALL IN-dependent skills can trigger. The 500 cap only limits standard betting investment. After multipliers, Hand Rank Bonus, and Defense, this hand's standard settlement transfers at most 800; direct transfers such as Steal and Endgame confiscation are separate."
       },
       DESPERATION: {
         name: "Desperation",
@@ -153,8 +153,8 @@
       STEAL: {
         name: "Steal",
         catalogSummary: "Take uncommitted chips for a possible knockout",
-        shortDescription: "Once per hand on your betting turn, take up to 100 uncommitted chips. Taking the last chip wins the match. An all-in opponent is ineligible.",
-        expertDescription: "Public active skill. Load 4, cost 4 Energy, once per hand on your legal betting turn. Transfer up to 100 uncommitted chips from the opponent. Taking their last chip awards you the pot and the match. An all-in or empty-stack opponent is ineligible. Rejection spends no Energy or use. Counter can stop Steal."
+        shortDescription: "Once per hand on your betting turn, take up to 75 uncommitted chips. Taking the last chip wins the match. An all-in opponent is ineligible.",
+        expertDescription: "Public active skill. Load 4, cost 4 Energy, once per hand on your legal betting turn. Transfer up to 75 uncommitted chips from the opponent. Taking their last chip awards you the pot and the match. An all-in or empty-stack opponent is ineligible. Rejection spends no Energy or use. Counter can stop Steal."
       },
       PROTOCOL_HIGH_CARD: {
         name: "High Card Protocol",

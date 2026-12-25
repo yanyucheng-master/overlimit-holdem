@@ -347,6 +347,7 @@ const SECTIONS = {
           <li>Apply legal skill multipliers produced by the winner;</li>
           <li>Apply legal multipliers produced by the opponent;</li>
           <li>Apply final standard-loss modifiers such as Defense;</li>
+          <li>While Intimidation is active, cap this hand's settlement at 800;</li>
           <li>Cap at the loser's actually payable chips;</li>
           <li>Complete the final integer chip transfer.</li>
         </ol>
