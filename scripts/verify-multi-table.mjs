@@ -1,0 +1,266 @@
+/**
+ * Multiplayer tables in a real browser: layout on every screen size, language and seat count,
+ * then two pages playing a match through the real server. Starts its own server with a fake AI
+ * provider, so it needs no key and spends nothing. Pictures go to MULTI_DIR when it is set.
+ */
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+
+const require = createRequire(import.meta.url);
+const { chromiumLaunchOptions } = require("./playwright-runtime.js");
+const { createAppServer } = require("../server/server.js");
+const { AiService } = require("../game/ai/aiService.js");
+const { readAiConfig } = require("../game/ai/config.js");
+const { createDeck } = require("../utils/deck.js");
+
+const OUT = process.env.MULTI_DIR || "";
+if (OUT) mkdirSync(OUT, { recursive: true });
+const quiet = { info() {}, warn() {}, error: (...args) => { throw new Error(`server error: ${JSON.stringify(args)}`); } };
+const ai = new AiService({
+  logger: quiet,
+  config: readAiConfig({ GAME_AI_API_KEY: "fake" }),
+  fetchImpl: async (_url, { body }) => {
+    const { legal, toCall } = JSON.parse(JSON.parse(body).messages[1].content);
+    const action = toCall ? (toCall > 200 && legal.includes("fold") ? "fold" : legal.includes("call") ? "call" : "allin") : "check";
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ action, say: "这池子越来越有意思了，你们都不走？" }) } }] }) };
+  },
+});
+
+let checks = 0;
+const failures = [];
+function check(condition, what) {
+  checks += 1;
+  if (!condition) failures.push(what);
+}
+
+const cards = Object.fromEntries(createDeck().map((card) => [card.code, card]));
+const hand = (...codes) => codes.map((code) => cards[code]);
+
+/** A busy moment: everyone has bet, long names, big numbers, all the marks. */
+function makeState(count, moment) {
+  const names = ["一二三四五六七八", "WWWWWWWWWWWWWWWW", "小满", "机器人", "阿炸", "沉舟"];
+  const kinds = ["human", "human", "ai", "bot", "ai", "human"];
+  const personas = [null, null, "sunny", null, "nightjar", null];
+  const holes = [["SA", "HA"], ["SK", "DT"], ["CQ", "D8"], ["C3", "C4"], ["H9", "S9"], ["D2", "H7"]];
+  const show = moment === "showdown";
+  const seats = Array.from({ length: count }, (_v, i) => ({
+    playerId: `S${i}`, name: names[i], kind: kinds[i], persona: personas[i], botNo: kinds[i] === "bot" ? 3 : 0,
+    aiLive: kinds[i] === "ai" ? i !== 4 : null, takenOver: false, online: i !== 5, away: false, left: false,
+    chips: 12345 - i * 1111, place: 0, status: show && i === 1 ? "folded" : i === 2 ? "allin" : "active",
+    streetBet: show ? 0 : 1250, totalBet: show ? 0 : 2500,
+    lastAction: { action: ["raise", "fold", "allin", "call", "check", "call"][i], to: 1250, paid: 1250 },
+    hasCards: true, cards: i === 0 || (show && i !== 1) ? hand(...holes[i]) : [],
+  }));
+  const id = "layout:1";
+  return {
+    roomId: "LAYOUT", seq: 1, serverNow: Date.now(), event: null, gameMode: "overdrive", phase: show ? "hand_end" : "river",
+    maxSeats: count, hasPassword: false, hostId: "S0", aiAvailable: true, you: 0, handNo: 27, handId: "layout",
+    blinds: { level: 4, small: 100, big: 200, handsLeft: 5, next: { level: 5, small: 150, big: 300 } },
+    button: 1, smallBlind: 2 % count, bigBlind: count - 1, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
+    pot: 15000, pots: [{ amount: 9000, eligible: [0, 2] }, { amount: 4000, eligible: [0] }, { amount: 2000, eligible: [0] }], currentBet: 1250,
+    revealed: show, paused: false, commitment: null,
+    turn: show ? null : { seat: 0, id, startedAt: Date.now(), deadline: Date.now() + 30000, legal: { actions: ["fold", "call", "raise", "allin"], toCall: 1250, minRaiseTo: 2500, maxRaiseTo: 12345, allInTo: 13595 } },
+    result: show ? {
+      handNo: 27, handId: "layout", reason: "showdown", pot: 15000, refund: null, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
+      pots: [{ amount: 11000, eligible: [0, 2], winners: [{ seat: 2, amount: 11000 }] }, { amount: 4000, eligible: [0], winners: [{ seat: 0, amount: 4000 }] }],
+      hands: [{ seat: 0, handName: "葫芦", category: 7, bestFive: ["SQ", "HQ", "DQ", "SA", "HA"] }, { seat: 2, handName: "四条", category: 8, bestFive: ["SQ", "HQ", "DQ", "CQ", "CT"] }],
+      net: seats.map((_seat, i) => (i === 2 ? 8500 : -2500)), out: [],
+    } : null,
+    hint: { handName: "葫芦", category: 7 }, seats,
+  };
+}
+
+/** Everything that must stay readable: inside its area, not under something else, text not cut off. */
+function auditLayout() {
+  const problems = [];
+  const box = (node) => node.getBoundingClientRect();
+  const seen = (node) => node && box(node).width > 0 && getComputedStyle(node).visibility !== "hidden";
+  const name = (node) => node.id || node.className || node.tagName;
+  const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+  const page = document.documentElement;
+  if (page.scrollWidth > innerWidth || page.scrollHeight > innerHeight + 1) problems.push(`page scrolls ${page.scrollWidth}x${page.scrollHeight}`);
+  const felt = box(document.getElementById("mt-felt"));
+  const parts = [
+    ...[...document.querySelectorAll(".mt-seat")].map((seat) => [seat, [seat.querySelector(".mt-plate"), seat.querySelector(".mt-act"), seat.querySelector(".mt-bet"), ...seat.querySelectorAll(".mt-pod-cards .card")]]),
+    [document.querySelector(".mt-center"), [...document.querySelectorAll("#mt-board .card, #mt-pot, #mt-side-pots, #mt-result p")]],
+  ].map(([owner, nodes]) => ({ owner, nodes: nodes.filter(seen) }));
+  parts.forEach(({ owner, nodes }, at) => {
+    nodes.forEach((node) => {
+      const own = box(node);
+      if (own.left < felt.left - 1 || own.right > felt.right + 1 || own.top < felt.top - 1 || own.bottom > felt.bottom + 1) problems.push(`${name(node)} of ${owner.dataset.pos || "center"} leaves the table`);
+      parts.slice(at + 1).forEach((other) => other.nodes.forEach((theirs) => {
+        if (overlap(own, box(theirs))) problems.push(`${name(node)} of ${owner.dataset.pos || "center"} covers ${name(theirs)} of ${other.owner.dataset.pos || "center"}`);
+      }));
+    });
+  });
+  document.querySelectorAll(".mt-chips, .mt-act, .mt-bet, .mt-pot strong, .mt-action b, .mt-action small, .mt-self-hand, .mt-status, .mt-blinds, .mt-raise-row button, .mt-top-button").forEach((node) => {
+    if (seen(node) && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline") problems.push(`text cut off in ${name(node)}: ${node.textContent}`);
+    if (seen(node) && parseFloat(getComputedStyle(node).fontSize) < 11) problems.push(`text too small in ${name(node)}`);
+  });
+  document.querySelectorAll(".mt-dock button, .mt-topbar button").forEach((node) => {
+    if (!seen(node)) return;
+    const own = box(node);
+    if (own.height < 36) problems.push(`${name(node)} is only ${own.height}px high`);
+    const top = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2);
+    if (!node.disabled && !node.contains(top)) problems.push(`${name(node)} is covered by ${top && name(top)}`);
+  });
+  return problems;
+}
+
+const server = createAppServer({ matchmakingAutoStart: false, ai, tableTiming: { BOT_THINK_MS: 60, DEAL_MS: 60, STREET_MS: 60, RUNOUT_START_MS: 120, RUNOUT_STREET_MS: 60, FOLD_RESULT_MS: 250, SHOWDOWN_RESULT_MS: 500, SPECTATOR_THINK_MS: 5, SPECTATOR_RESULT_MS: 20 } });
+await new Promise((resolve) => server.httpServer.listen(0, "127.0.0.1", resolve));
+const BASE = `http://127.0.0.1:${server.httpServer.address().port}`;
+const browser = await chromium.launch(chromiumLaunchOptions({ headless: true }));
+
+async function open(name, { width = 1280, height = 720, locale = "zh-CN", animation = "high" } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, locale: "zh-CN", hasTouch: width < 700, isMobile: width < 700 });
+  await context.addInitScript(([locale, animation, name]) => {
+    localStorage.setItem("abyss_ui_settings_v2", JSON.stringify({ language: locale, languageChosen: true, animation, sfx: 0, music: 0 }));
+    if (!sessionStorage.getItem("abyss_player_name")) sessionStorage.setItem("abyss_player_name", name);
+  }, [locale, animation, name]);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => failures.push(`${name}: page error ${error.message}`));
+  await page.goto(BASE);
+  await page.waitForFunction(() => socket.connected);
+  return page;
+}
+const shoot = (page, name) => (OUT ? page.screenshot({ path: path.join(OUT, `${name}.png`) }) : null);
+
+async function layouts() {
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [1280, 800], [1024, 768], [768, 1024], [390, 844], [320, 700]]) {
+    for (const locale of ["zh-CN", "en-US"]) {
+      const page = await open("layout", { width, height, locale, animation: "low" });
+      for (const count of [2, 3, 4, 5, 6]) {
+        for (const moment of ["turn", "showdown"]) {
+          await page.evaluate((next) => {
+            sessionStorage.setItem("overlimit_table_session_v1", JSON.stringify({ roomId: "LAYOUT", playerId: "S0", token: "x" }));
+            state.playerId = "S0";
+            window.OverlimitMultiTable.adoptSession();
+            showScreen("multi");
+            next.serverNow = Date.now();
+            socket.listeners("table:state").forEach((listener) => listener(next));
+            window.OverlimitMultiTable.relocalize();
+          }, makeState(count, moment));
+          // Judge the resting layout, not a card that is still sliding in.
+          await page.evaluate(() => document.getAnimations().forEach((animation) => {
+            if (animation.effect.getComputedTiming().iterations !== Infinity) animation.finish();
+          }));
+          const problems = await page.evaluate(auditLayout);
+          check(!problems.length, `${width}x${height} ${locale} ${count} seats ${moment}: ${[...new Set(problems)].slice(0, 4).join("; ")}`);
+          if (count === 6 || count === 4) await shoot(page, `layout-${width}-${locale}-${count}-${moment}`);
+        }
+      }
+      await page.context().close();
+    }
+  }
+}
+
+async function flow() {
+  const host = await open("Host");
+  const guest = await open("Guest", { width: 390, height: 844 });
+  await host.click("#btn-open-multi");
+  await host.click('[data-mt-seats="4"]');
+  await host.click('[data-mt-mode="overdrive"]');
+  await shoot(host, "flow-create");
+  await host.click("#btn-mt-create");
+  await host.locator("#mt-waiting").waitFor();
+  const code = await host.locator("#mt-room-id").textContent();
+  check(/^[A-Z2-9]{6}$/.test(code), `room code ${code}`);
+  check(await host.locator("#btn-mt-start").isDisabled(), "cannot start alone");
+
+  // The ordinary "join with a code" box also takes multiplayer codes.
+  await guest.click("#btn-open-join");
+  await guest.fill("#input-room", code);
+  await guest.click("#btn-join");
+  await guest.locator("#mt-waiting").waitFor();
+  check(await guest.locator("#mt-guest-note").isVisible() && !await guest.locator("#btn-mt-start").isVisible(), "guests wait for the host");
+  await host.locator(".mt-add", { hasText: "邀请 AI" }).first().click();
+  await host.locator(".mt-row.is-ai").waitFor();
+  await host.locator(".mt-add", { hasText: "加机器人" }).first().click();
+  await host.locator(".mt-row.is-bot").waitFor();
+  check(await host.locator(".mt-row.is-empty").count() === 0, "all four seats are taken");
+  await shoot(host, "flow-waiting");
+  await shoot(guest, "flow-waiting-guest");
+  await host.click("#btn-mt-start");
+  await Promise.all([host, guest].map((page) => page.locator("#mt-self-cards .card").nth(1).waitFor()));
+
+  // Both people check or call when it is their turn, until the AI has said something.
+  const autoplay = (page) => page.evaluate(() => {
+    window.__auto = setInterval(() => {
+      const call = document.querySelector('[data-mt-action="call"]');
+      if (!call.disabled) call.click();
+    }, 50);
+  });
+  await host.evaluate(() => { window.__results = []; socket.on("table:state", (next) => { if (next.event?.type === "result") window.__results.push([...document.querySelectorAll("#mt-result p")].map((line) => line.textContent)); }); });
+  await autoplay(host);
+  await autoplay(guest);
+  await host.locator(".mt-say:not(.hidden)").first().waitFor({ timeout: 20000 });
+  await shoot(host, "flow-say");
+  await host.waitForFunction(() => window.__results.length > 0, null, { timeout: 20000 });
+  check((await host.evaluate(() => window.__results))[0].every((line) => /赢得|平分|主池|边池/.test(line)), "the result names the winner and the amount");
+
+  // A reload brings the guest back to the same seat.
+  const before = await guest.evaluate(() => sessionStorage.getItem("overlimit_table_session_v1"));
+  await guest.reload();
+  await guest.waitForFunction(() => document.body.dataset.screen === "multi", null, { timeout: 8000 });
+  check(await guest.evaluate(() => sessionStorage.getItem("overlimit_table_session_v1")) === before, "same seat after a reload");
+  await autoplay(guest);
+
+  // Leaving asks first, hands the seat to a bot, and does not come back.
+  await guest.click("#btn-mt-back");
+  const asked = await guest.locator("#mt-leave-modal:not(.hidden)").isVisible();
+  if (asked) await guest.click("#btn-mt-leave");
+  await guest.waitForFunction(() => document.body.dataset.screen === "auth");
+  await guest.reload();
+  await guest.waitForFunction(() => socket.connected);
+  await guest.waitForTimeout(300);
+  check(await guest.evaluate(() => document.body.dataset.screen || "auth") === "auth", "a player who left stays in the lobby");
+
+  await host.locator("#mt-over-modal:not(.hidden)").waitFor({ timeout: 90000 });
+  await host.waitForFunction(() => /核对/.test(document.getElementById("mt-fairness").textContent) && !/正在/.test(document.getElementById("mt-fairness").textContent));
+  const places = await host.locator("#mt-ranking li b").allTextContents();
+  check(places.length === 4 && places[0] === "1" && !places.includes("0"), `final places ${places}`);
+  check(await host.locator("#mt-fairness.is-bad").count() === 0, "every deck passes the check");
+  await host.waitForTimeout(OUT ? 2200 : 0);
+  await shoot(host, "flow-over");
+  await host.click("#btn-mt-again");
+  await host.locator("#mt-waiting:not(.hidden)").waitFor();
+  check(await host.locator(".mt-row:not(.is-empty)").count() === 3, "the seat of the player who left is free again");
+  await host.context().close();
+  await guest.context().close();
+}
+
+async function duel() {
+  const page = await open("Duel");
+  await page.click('[data-room-action="create"]');
+  await page.locator("#btn-invite-ai").waitFor();
+  await shoot(page, "duel-waiting");
+  await page.click("#btn-invite-ai");
+  await page.waitForFunction(() => document.body.dataset.screen === "game" && state.handNo === 1);
+  await page.evaluate(() => setInterval(() => {
+    const button = document.querySelector('#screen-game [data-action="check"]:not(.hidden):not(:disabled), #screen-game [data-action="call"]:not(.hidden):not(:disabled)');
+    button?.click();
+  }, 60));
+  await page.locator("#opponent-say:not(.hidden)").waitFor({ timeout: 15000 });
+  check(["沉舟", "阿炸", "算盘", "小满", "夜鸦"].includes(await page.locator("#opponent-name").textContent()), "the AI opponent shows its own name");
+  await shoot(page, "duel-say");
+  await page.context().close();
+}
+
+try {
+  await layouts();
+  await flow();
+  await duel();
+} catch (error) {
+  failures.push(error.stack || String(error));
+} finally {
+  await browser.close();
+  [...server.tables.tables.values()].forEach((table) => server.tables.destroy(table));
+  server.matchmaking.queue.stop();
+  server.io.close();
+}
+console.log(`multi-table: ${checks} checks, ${failures.length} failed`);
+failures.forEach((failure) => console.log(` - ${failure}`));
+process.exit(failures.length ? 1 : 0);

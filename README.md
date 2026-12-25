@@ -1,6 +1,6 @@
 # 超限德州（OVERLIMIT: HOLD'EM）
 
-网页端双人实时联机 Texas Hold'em 游戏。项目采用服务端权威架构，支持标准局、高爆局、人机测试、断线重连、行动倒计时、再来一局和牌堆承诺验证。
+网页端实时联机 Texas Hold'em 游戏：双人对局，以及 3–6 人的多人牌桌。项目采用服务端权威架构，支持标准局、高爆局、技能局（双人）、人机练习、AI 玩家、断线重连、行动倒计时、再来一局和牌堆承诺验证。
 
 仓库：https://github.com/yanyucheng-master/overlimit-holdem
 
@@ -22,6 +22,7 @@ npm test
 npm run verify:ui
 npm run verify:interactions
 npm run verify:online
+npm run verify:multi-table
 npm run simulate:overdrive
 npm run simulate:skills
 npm run simulate:chip-economy
@@ -107,6 +108,33 @@ npm run simulate:chip-economy
 - 本人始终看到自己的真实当前能量，包括负数和 9/10。
 - 灵视读取服务器真实当前能量，可以看到负数、9/10 与手内实时变化；这只出现在私有结果中，不会改写对手信息条上的公开冻结值。
 - 普通客户端不得通过任何其他字段区分真实 0 与被遮蔽的负数 0，也不得区分真实 8 与 Destiny 被封顶后的 8。
+
+## 多人牌桌（3–6 人）
+
+- 可选标准或高爆，第一版没有技能，也不发牌型奖励。
+- 每人 1000 筹码，打到只剩一人。盲注从 25/50 开始，每 8 手涨一级。
+- 用房间号加入，空位由房主加机器人或 AI。开赛后不能加入，出局后可以旁观。
+- 边池、未被跟注的退回、不足额全下不重开加注、奇数筹码归庄家左手起第一位赢家。
+- 弃牌者的底牌不公开；每手开始发送牌堆承诺，整场结束后公开全部牌堆和 nonce。
+- 轮到离线玩家时自动过牌或弃牌，5 分钟未返回由机器人接手；没有真人在线时，当前这手结束后暂停。
+
+规则与代码结构见 `docs/MULTIPLAYER_AI_PLAN.md`。多人引擎在 `game/multi/`，与双人引擎互不影响。
+
+## 机器人与 AI 玩家
+
+- 本地机器人（`game/bots/cardAwareBot.js`）根据自己的底牌、公共牌和估算胜率下注，用于人机练习和多人补位，不调用外部接口。
+- AI 玩家（`game/ai/`）由语言模型决策并说话，可以邀请到双人经典模式的好友房和多人牌桌。它只收到自己座位能看到的信息，只能从服务器给出的合法操作里选；超时、出错或超出当日次数时由本地机器人代打。
+- 接口兼容 OpenAI 格式。密钥只从服务器环境变量读取，不要写进仓库。没有密钥时页面不显示 AI 入口。
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `GAME_AI_API_KEY` | 无 | 不填就不开放 AI |
+| `GAME_AI_BASE_URL` | `https://api.deepseek.com` | 接口地址 |
+| `GAME_AI_MODEL` | `deepseek-flash` | 模型名 |
+| `GAME_AI_THINKING` | `low` | `off` 关闭思考 |
+| `GAME_AI_TIMEOUT_MS` | `8000` | 单次决策的时限 |
+| `GAME_AI_DAILY_LIMIT` | `2000` | 全站 24 小时内的决策次数，服务重启后重新计数 |
+| `GAME_AI_MAX_CONCURRENT` | `8` | 同时进行的请求数 |
 
 ## 高爆评分
 

@@ -66,6 +66,7 @@
     "牌局状态异常，请等待同步后重试": "server.badState",
     "重连凭证错误": "server.reconnectToken",
     "密码错误": "server.passwordWrong",
+    "现在不能邀请 AI": "toast.noAiNow",
     "房间密码错误": "server.roomPasswordWrong",
     "房间不存在": "server.roomMissing",
     "房间已满": "server.roomFull",

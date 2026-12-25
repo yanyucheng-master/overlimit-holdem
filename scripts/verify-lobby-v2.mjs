@@ -138,7 +138,7 @@ try {
     await scenario(`layout-${viewport.width}-${locale}-${quality}`, { viewport, locale, quality, loadout: MAX_LOADOUT }, async (page) => {
       const initial = await page.evaluate(() => ({
         gameMode: state.gameMode, skillMode: state.skillMode,
-        cards: document.querySelectorAll('[role="radiogroup"] [role="radio"]').length,
+        cards: document.querySelectorAll('#screen-auth [role="radiogroup"] [role="radio"]').length,
         actions: document.querySelectorAll("#screen-auth [data-room-action]").length,
         reservedLoadout: document.getElementById("lobby-loadout").getBoundingClientRect().height > 0,
         hiddenLoadout: getComputedStyle(document.getElementById("lobby-loadout")).visibility === "hidden",

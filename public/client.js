@@ -136,8 +136,10 @@ function listJoin(items, kind) {
 }
 
 function displayPlayerName(playerOrName, fallback) {
-  const player = playerOrName && typeof playerOrName === "object" ? playerOrName : null;
-  const name = player ? player.name : playerOrName;
+  const name = playerOrName && typeof playerOrName === "object" ? playerOrName.name : playerOrName;
+  const player = name === playerOrName ? state.players.find((entry) => entry.isBot && entry.name === name) : playerOrName;
+  // An AI player has a character with its own name; the preset practice bot does not.
+  if (player && player.persona) return t("persona." + player.persona + ".name");
   if ((player && player.isBot) || name === "超限AI") return t("game.botName");
   return (name && String(name).trim()) || fallback || "";
 }
@@ -357,6 +359,7 @@ const state = {
   rematchHumanCount: 0,
   matchInviteRaf: 0,
   matchSource: null,
+  aiAvailable: false,
   quickStartPage: 1,
   quickStartSeen: safeStorageGet("localStorage", STORAGE.quickStart) === "seen",
 };
@@ -369,6 +372,7 @@ const el = {
   auth: byId("screen-auth"),
   wait: byId("screen-wait"),
   game: byId("screen-game"),
+  multi: byId("screen-multi"),
   skillLab: byId("screen-skill-lab"),
   connectionBanner: byId("connection-banner"),
   connectionBannerText: byId("connection-banner-text"),
@@ -531,6 +535,8 @@ const el = {
   btnCopyRoom: byId("btn-copy-room"),
   waitHostName: byId("wait-host-name"),
   waitHostState: byId("wait-host-state"),
+  waitAiInvite: byId("wait-ai-invite"),
+  btnInviteAi: byId("btn-invite-ai"),
   waitGuestName: byId("wait-guest-name"),
   waitGuestState: byId("wait-guest-state"),
   waitModeBadge: byId("wait-mode-badge"),
@@ -569,6 +575,7 @@ const el = {
   opponentState: byId("opponent-state"),
   opponentFairnessLock: byId("opponent-fairness-lock"),
   opponentCards: byId("opponent-cards"),
+  opponentSay: byId("opponent-say"),
   phaseText: byId("phase-text"),
   actionLog: byId("action-log"),
   community: byId("community-cards"),
@@ -953,12 +960,15 @@ function updateAmbientAudio() {
   // An in-progress table briefly uses the waiting screen while reconnecting.
   // Keep its paused cue so ENDGAME never replays its declaration on return.
   const reconnectingTable = screen === "wait" && state.reconnecting && state.handNo > 0;
-  const cue = window.OverlimitTableMusic.cueForScreen(screen, tableMusicCue, { reconnectingTable });
+  // The multiplayer screen is a waiting room first and a table once cards are dealt.
+  const multiTable = screen === "multi" && Boolean(window.OverlimitMultiTable?.playing);
+  const cue = multiTable ? { scene: "daily", key: "daily", playOpening: false }
+    : window.OverlimitTableMusic.cueForScreen(screen === "multi" ? "wait" : screen, tableMusicCue, { reconnectingTable });
   tableMusicPlayer.setEnvironment({
-    atTable: screen === "game" || reconnectingTable,
+    atTable: screen === "game" || reconnectingTable || multiTable,
     atLobby: cue?.scene === "lobby",
     visible: !document.hidden,
-    connected: Boolean(socket.connected && musicSnapshotReady),
+    connected: Boolean(socket.connected && (musicSnapshotReady || multiTable)),
     volume: state.settings.music,
   }, cue);
 }
@@ -1095,6 +1105,7 @@ function applyLanguage() {
   if (previewingSkill) showSkillPreview(previewingSkill, skillPreviewReturnFocus);
   if (typeof socket !== "undefined") setConnectionUI(socket.connected, null, { relocalize: true });
   renderMusicStatus();
+  window.OverlimitMultiTable?.relocalize();
 }
 
 function applyTutorialImages() {
@@ -1134,7 +1145,7 @@ function showScreen(name) {
   const target = el[name];
   if (target?.classList.contains("active") && document.body.dataset.screen === name) return;
   const previous = document.querySelector(".screen.active");
-  [el.auth, el.wait, el.game, el.skillLab].forEach((screen) => {
+  [el.auth, el.wait, el.game, el.skillLab, el.multi].forEach((screen) => {
     if (screen) screen.classList.remove("active");
   });
   if (target) target.classList.add("active");
@@ -1144,7 +1155,7 @@ function showScreen(name) {
   document.body.dataset.screen = name;
   updateAmbientAudio();
   window.OverlimitUIFeedback?.enterScreen(target, previous);
-  if (name === "game") el.toastRegion.textContent = "";
+  if (name === "game" || name === "multi") el.toastRegion.textContent = "";
 }
 
 function modeInfo(mode) {
@@ -1465,7 +1476,7 @@ function renderPlayers() {
   el.opponentConnection.innerHTML = "";
   const opponentDot = document.createElement("i");
   opponentDot.className = "status-dot " + (opponent?.isConnected || opponent?.isBot ? "online" : "");
-  const connectionText = opponent?.isBot ? t("game.bot") : opponent?.isConnected ? t("game.online") : t("game.disconnected");
+  const connectionText = opponent?.persona ? t("multi.ai") : opponent?.isBot ? t("game.bot") : opponent?.isConnected ? t("game.online") : t("game.disconnected");
   const opponentConnectionLabel = document.createElement("span");
   opponentConnectionLabel.className = "mini-status-label";
   opponentConnectionLabel.textContent = connectionText;
@@ -1781,6 +1792,10 @@ function renderWaitingRoom() {
       ["waiting", "drafting"].includes(state.phase || "waiting");
     el.waitPasswordPanel.classList.toggle("hidden", !canSetPassword);
   }
+  // Classic rooms only: AI players do not know the skills.
+  const canInviteAi = state.aiAvailable && isHost && !guest && !state.matchSource
+    && state.skillMode !== "abyss" && state.phase === "waiting" && !state.handNo;
+  el.waitAiInvite.classList.toggle("hidden", !canInviteAi);
 }
 
 function renderFairness() {
@@ -4655,6 +4670,7 @@ function startRoomAction(type, gameMode, skillMode) {
     reconnectToken: state.reconnectToken || undefined,
     gameMode: state.gameMode,
     skillMode: state.skillMode,
+    locale: currentLocale(),
   });
 }
 
@@ -4833,6 +4849,10 @@ el.btnCopyRoom.addEventListener("click", async () => {
     el.btnCopyRoom.disabled = false;
   }
 });
+el.btnInviteAi.addEventListener("click", () => {
+  if (canSendRealtime()) socket.emit("room:invite_ai");
+});
+
 el.btnBackWait.addEventListener("click", returnToLobby);
 el.btnBackGame.addEventListener("click", returnToLobby);
 el.btnBackLobby.addEventListener("click", returnToLobby);
@@ -5902,7 +5922,8 @@ function closeRulesHandbook() {
 }
 
 el.btnSettings.addEventListener("click", () => {
-  el.settingsNavigation?.classList.toggle("hidden", el.auth.classList.contains("active"));
+  // The multiplayer screen has its own way out, with its own warning.
+  el.settingsNavigation?.classList.toggle("hidden", ["auth", "multi"].includes(document.body.dataset.screen || "auth"));
   setModalVisible(el.settingsModal, true);
   el.btnCloseSettings.focus();
 });
@@ -6200,6 +6221,7 @@ function applyRoomJoinedPayload(payload, { fromLobby = false } = {}) {
   if (Object.prototype.hasOwnProperty.call(payload, "matchSource")) {
     state.matchSource = payload.matchSource || null;
   }
+  state.aiAvailable = Boolean(payload.aiAvailable);
   if (Array.isArray(payload.players)) state.players = payload.players;
   if (getMe()?.name) setPlayerName(getMe().name);
   if (Object.prototype.hasOwnProperty.call(payload, "presentationBarrier")) {
@@ -6606,6 +6628,11 @@ socket.on("left_room", (payload) => {
   }
 });
 socket.on("join_error", (payload) => {
+  if (payload?.code === "MULTI_TABLE") {
+    const password = (el.modalJoinPassword?.value || "").trim();
+    window.OverlimitMultiTable.join(payload.roomId, password);
+    return;
+  }
   endUiRequest("room");
   const wasReconnect = state.reconnecting;
   state.reconnecting = false;
@@ -6631,6 +6658,14 @@ socket.on("join_error", (payload) => {
     openLobbyJoin();
   }
   showToast(localizeIncoming(payload.message) || t("toast.joinFail"), "error");
+});
+let opponentSayTimer = 0;
+socket.on("bot_say", (payload) => {
+  if (shouldIgnoreSyncEvent(payload)) return;
+  el.opponentSay.textContent = payload.text;
+  el.opponentSay.classList.remove("hidden");
+  clearTimeout(opponentSayTimer);
+  opponentSayTimer = setTimeout(() => el.opponentSay.classList.add("hidden"), 4500);
 });
 socket.on("room:password_updated", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;

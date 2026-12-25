@@ -6,6 +6,7 @@ const { GAME_MODE, normalizeGameMode } = require("./gameModes");
 const { normalizeSkillMode, isSkillEnabled } = require("./skillModes");
 const { generateOverdriveDeal } = require("./overdriveGenerator");
 const { createDeckCommitment } = require("./deckCommitment");
+const { decideLocally } = require("./bots/cardAwareBot");
 const {
   SkillEngine,
   beginHandSkills,
@@ -87,6 +88,7 @@ class GameEngine {
     overdriveGenerator = generateOverdriveDeal,
     deckFactory = createShuffledDeck,
     commitmentFactory = createDeckCommitment,
+    ai = null,
   }) {
     this.io = io;
     this.roomManager = roomManager;
@@ -95,6 +97,7 @@ class GameEngine {
     this.overdriveGenerator = overdriveGenerator;
     this.deckFactory = deckFactory;
     this.commitmentFactory = commitmentFactory;
+    this.ai = ai;
     this.skillEngine = new SkillEngine({ gameEngine: this });
   }
 
@@ -1971,30 +1974,73 @@ class GameEngine {
     if (typeof room.nextHandTimer.unref === "function") room.nextHandTimer.unref();
   }
 
-  chooseBotAction(room, botIndex, turn) {
+  /** What the bot's own seat can see, in the form the local bot and the AI player read. */
+  botView(room, botIndex, turn) {
     const bot = room.players[botIndex];
-    const toCall = turn.toCall;
-    const can = (x) => turn.validActions.includes(x);
+    const rivalIndex = otherIndex(botIndex);
+    const rival = room.players[rivalIndex];
+    const handStart = room.history.findLastIndex((entry) => entry.type === "hand_start");
+    const log = room.history.slice(handStart + 1)
+      .filter((entry) => entry.type === "action")
+      .map((entry) => ({
+        street: entry.street,
+        seat: room.players.findIndex((player) => player.playerId === entry.playerId),
+        action: entry.action,
+        raised: entry.raised,
+        to: entry.to,
+      }));
+    return {
+      seat: botIndex,
+      hole: bot.cards,
+      board: room.communityCards,
+      street: room.phase,
+      overdrive: room.gameMode === GAME_MODE.OVERDRIVE,
+      legal: {
+        actions: turn.validActions,
+        toCall: Math.min(turn.toCall, bot.chips),
+        minRaiseTo: turn.minRaiseTo ?? turn.minRaise,
+        maxRaiseTo: turn.maxTotalBet ?? turn.maxBet,
+      },
+      pot: room.pot,
+      currentBet: room.currentBet,
+      streetBet: bot.streetBet,
+      chips: bot.chips,
+      bigBlind: room.bigBlind,
+      button: room.dealerIndex,
+      handNo: room.handNo,
+      opponents: [{
+        seat: rivalIndex,
+        chips: rival.chips,
+        streetBet: rival.streetBet,
+        totalBet: rival.totalBet,
+        raises: log.filter((entry) => entry.seat === rivalIndex && entry.raised).length,
+        allIn: Boolean(rival.isAllIn),
+      }],
+      log,
+    };
+  }
 
-    if (toCall === 0) {
-      if (can("raise") && Math.random() < 0.25) {
-        const min = turn.minRaiseTo ?? turn.minRaise;
-        const max = Math.max(min, turn.maxTotalBet ?? turn.maxBet);
-        const target = Math.min(max, min + Math.floor(Math.random() * 3) * room.bigBlind);
-        return { action: "raise", amount: target };
-      }
-      return { action: "check" };
+  chooseBotAction(room, botIndex, turn) {
+    return decideLocally(this.botView(room, botIndex, turn));
+  }
+
+  async askAiPlayer(room, botIndex) {
+    const { handId, turnId } = room;
+    const bot = room.players[botIndex];
+    try {
+      const decision = await this.ai.decide(this.botView(room, botIndex, getValidActions(room, botIndex)), {
+        persona: bot.persona,
+        locale: room.locale,
+        live: room.players.some((player) => !player.isBot && player.socketId),
+      });
+      if (this.roomManager.getRoom(room.roomId) !== room) return;
+      if (room.handId !== handId || room.turnId !== turnId || room.currentPlayerIndex !== botIndex) return;
+      if (decision.say) this.emitToRoom(room, "bot_say", { playerId: bot.playerId, text: decision.say });
+      if (this.handlePlayerAction(room, botIndex, decision.action, decision.amount).ok) return;
+      this.handlePlayerAction(room, botIndex, pickTimeoutAction(getValidActions(room, botIndex).validActions));
+    } catch (error) {
+      this.logger.error("AI", "AI 行动处理异常", { roomId: room.roomId, error: error?.message || String(error) });
     }
-
-    const pressure = toCall / Math.max(1, bot.chips + bot.streetBet);
-    if (pressure > 0.75 && can("fold") && Math.random() < 0.65) return { action: "fold" };
-    if (pressure > 0.45 && can("allin") && Math.random() < 0.25) return { action: "allin" };
-    if (can("call")) return { action: "call" };
-    if (can("allin")) return { action: "allin" };
-    if (can("fold")) return { action: "fold" };
-    if (can("check")) return { action: "check" };
-    const fallback = pickAutoAction(turn.validActions);
-    return { action: fallback || "check" };
   }
 
   scheduleBotAction(room, botIndex) {
@@ -2010,6 +2056,10 @@ class GameEngine {
       if (room.currentPlayerIndex !== botIndex) return;
       const bot = room.players[botIndex];
       if (!bot || bot.playerId !== botId || !bot.isBot || bot.status !== "active" || bot.isAllIn) return;
+      if (bot.persona && this.ai) {
+        this.askAiPlayer(room, botIndex);
+        return;
+      }
       if (isSkillEnabled(room.skillMode)) this.skillEngine.tryBotTurnSkill(room, bot);
       // Off-turn Loan repayment can change both stacks while this timer is pending.
       const turn = getValidActions(room, botIndex);
@@ -2270,6 +2320,9 @@ class GameEngine {
       amount: appliedAmount,
       playerId: player.playerId,
       origin: foldOrigin,
+      street: room.phase,
+      raised: player.streetBet > oldCurrentBet,
+      to: player.streetBet,
       at: actionAt,
     });
     room.lastActionAt = actionAt;

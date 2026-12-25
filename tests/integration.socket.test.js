@@ -276,9 +276,10 @@ describe("Loan final-window waiting reconnect over real sockets", () => {
       expect(player.skillRuntime.abyssEnergy).toBe(1);
       expect(engine.getRoomSnapshot(room, opponent).players.find((p) => p.playerId === player.playerId).skills.abyssEnergy).toBe(7);
     } else {
-      expect([player.chips, opponent.chips]).toEqual([beforeChips[0] - 150, beforeChips[1] + 150]);
+      // The system lends and collects; the opponent's chips do not move.
+      expect([player.chips, opponent.chips]).toEqual([beforeChips[0] - 150, beforeChips[1]]);
     }
-    expect(room.pot + player.chips + opponent.chips).toBe(2000);
+    expect(room.pot + player.chips + opponent.chips + (room.systemChipBalance ?? 0)).toBe(2000);
     const nextP = waitFor(observer, "room_state", (p) => p.handNo === 4 && p.phase === "pre_flop");
     expect(engine.startHand(room)).toBe(false);
     const next = await nextP; // The resumed timer, not the client, opens N+3.

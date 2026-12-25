@@ -50,6 +50,7 @@ jobs:
             exit 1
           fi
 
+          npm run verify:multi-table
           npm run verify:skill-fx
           npm run verify:visual-quality
           npm run verify:lobby-feedback

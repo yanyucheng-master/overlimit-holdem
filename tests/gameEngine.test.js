@@ -669,11 +669,17 @@ describe("gameEngine", () => {
     room.players.forEach((player) => {
       player.streetBet = 0;
     });
-    const random = jest.spyOn(Math, "random").mockReturnValue(0.1);
-    const picked = engine.chooseBotAction(room, 0, getValidActions(room, 0));
-    expect(picked.action).toBe("raise");
-    expect(Number.isFinite(picked.amount)).toBe(true);
-    random.mockRestore();
+    const act = (codes) => {
+      room.players[0].cards = codes.map((code) => createDeck().find((card) => card.code === code));
+      return Array.from({ length: 40 }, () => engine.chooseBotAction(room, 0, getValidActions(room, 0)));
+    };
+    const aces = act(["SA", "HA"]);
+    expect(aces.every((pick) => ["check", "raise"].includes(pick.action))).toBe(true);
+    const raises = aces.filter((pick) => pick.action === "raise");
+    expect(raises.length).toBeGreaterThan(10);
+    expect(raises.every((pick) => Number.isInteger(pick.amount))).toBe(true);
+    // The old bot raised one hand in four whatever it held.
+    expect(act(["S7", "H2"]).filter((pick) => pick.action === "raise").length).toBeLessThan(raises.length / 2);
   });
 
   test("机器人高压力可能 fold", () => {

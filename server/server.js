@@ -4,6 +4,9 @@ const path = require("path");
 const { Server } = require("socket.io");
 const { RoomManager } = require("../game/roomManager");
 const { GameEngine } = require("../game/gameEngine");
+const { TableManager } = require("../game/multi/tableManager");
+const { TableEngine } = require("../game/multi/tableEngine");
+const { AiService } = require("../game/ai/aiService");
 const { createMatchmakingService } = require("../socket/matchmakingHandlers");
 const { registerSocketHandlers } = require("../socket/socketHandlers");
 const logger = require("../utils/logger");
@@ -38,8 +41,12 @@ function createAppServer(options = {}) {
     logger,
     eventBus,
     reconnectTtlMs: options.reconnectTtlMs,
+    isCodeTaken: (code) => tables.has(code),
   });
-  const gameEngine = new GameEngine({ io, roomManager, logger, eventBus });
+  const tables = new TableManager({ logger, isCodeTaken: (code) => roomManager.rooms.has(code) });
+  const ai = options.ai || new AiService({ logger });
+  const gameEngine = new GameEngine({ io, roomManager, logger, eventBus, ai });
+  const tableEngine = new TableEngine({ io, tables, logger, ai, timing: options.tableTiming });
   const matchmaking = createMatchmakingService({
     io,
     roomManager,
@@ -49,12 +56,12 @@ function createAppServer(options = {}) {
   });
   httpServer.once("close", () => matchmaking.queue.stop());
 
-  registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaking });
+  registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaking, tables, tableEngine, ai });
 
   eventBus.on("game:action", (payload) => logger.info("EVENT", "动作事件", payload));
   eventBus.on("game:showdown", (payload) => logger.info("EVENT", "摊牌事件", payload));
 
-  return { app, httpServer, io, roomManager, gameEngine, matchmaking };
+  return { app, httpServer, io, roomManager, gameEngine, matchmaking, tables, tableEngine, ai };
 }
 
 function startServer(port = process.env.PORT || 3002, options = {}) {

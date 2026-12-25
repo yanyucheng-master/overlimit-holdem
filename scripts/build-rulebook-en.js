@@ -112,7 +112,7 @@ const SECTIONS = {
         <table class="rules-table">
           <caption>Base parameters</caption>
           <tbody>
-            <tr><th scope="row">Players</th><td>2</td></tr>
+            <tr><th scope="row">Players</th><td>2, or 3–6 at a multiplayer table</td></tr>
             <tr><th scope="row">Starting stack</th><td>1000 each</td></tr>
             <tr><th scope="row">Small Blind / Big Blind</th><td>25 / 50</td></tr>
             <tr><th scope="row">Starting Energy / ordinary cap</th><td>4 / 8</td></tr>
@@ -127,7 +127,7 @@ const SECTIONS = {
   "rule-modes": {
     title: "Game Modes",
     shortTitle: "Modes",
-    keywords: "Standard Overdrive deck skills on off",
+    keywords: "Standard Overdrive deck skills on off multiplayer table side pot blind levels elimination",
     content: `
       <p>Dealing mode and skill mode are independent. Pick a deck type and whether skills are on.</p>
       <section id="rule-mode-standard" data-rule-entry data-rule-entry-title="Standard">
@@ -142,6 +142,19 @@ const SECTIONS = {
         <h4>Skills on and off</h4>
         <p><strong>Skills off:</strong> no Skill Loadout, Energy spend, or skill effects. Hand Rank Bonus still applies.</p>
         <p><strong>Skills on:</strong> finish a Loadout before the match, then use skills, Energy, and special settlement on top of standard Hold'em.</p>
+      </section>
+      <section id="rule-mode-multi" data-rule-entry data-rule-entry-title="Multiplayer tables">
+        <h4>Multiplayer tables (3–6 players)</h4>
+        <p>Pick Standard or Overdrive. Skills are not available yet, and Hand Rank Bonus is not paid. The other chapters of this rulebook describe the two-player game.</p>
+        <ul>
+          <li><strong>Format:</strong> everyone starts with 1000 chips. Lose them all and you are out; the last player left wins. No one can join after the start, and players who are out can keep watching.</li>
+          <li><strong>Blinds:</strong> start at 25 / 50 and go up every 8 hands.</li>
+          <li><strong>Side pots:</strong> a player who is All In with fewer chips can win only the part they could match. The rest goes to a side pot for the remaining players.</li>
+          <li><strong>Short All In:</strong> an All In that raises by less than the minimum does not let players who already acted raise again.</li>
+          <li><strong>Split pots:</strong> chips that cannot be divided go to the first winner to the dealer's left.</li>
+          <li><strong>Showdown:</strong> players still in the hand show their cards; folded cards stay hidden. The full decks are published after the match so they can be checked.</li>
+          <li><strong>Offline:</strong> an offline player checks or folds automatically. After 5 minutes a bot takes the seat. If a player leaves, a bot takes over at once.</li>
+        </ul>
       </section>
     `,
   },

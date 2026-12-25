@@ -6,3 +6,7 @@ services:
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /healthz
+    envVars:
+      # AI players stay hidden until this is set. Enter it in the Render dashboard, never here.
+      - key: GAME_AI_API_KEY
+        sync: false

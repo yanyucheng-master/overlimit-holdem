@@ -37,6 +37,11 @@
 
 Render 会自动注入 PORT，代码已支持 process.env.PORT。
 
+AI 玩家（可选）：
+  在 Render 的 Environment 页面添加 GAME_AI_API_KEY（默认对接 DeepSeek）。
+  不填则页面不显示 AI 入口，其他功能照常。密钥不要写进仓库。
+  其余可调项见 README 的“机器人与 AI 玩家”。
+
 ========================================
 二、手动上传包（render-upload / zip）
 ========================================

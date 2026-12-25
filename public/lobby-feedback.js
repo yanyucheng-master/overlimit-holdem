@@ -5,7 +5,7 @@
   if (!doc) return;
   const modalIds = [
     "settings-modal", "rules-handbook-modal", "quickstart-modal", "quickstart-image-modal",
-    "skill-preview-modal", "match-queue-modal", "match-continue-modal", "match-invite-modal", "join-password-modal", "nickname-modal", "lobby-join-modal",
+    "skill-preview-modal", "match-queue-modal", "match-continue-modal", "match-invite-modal", "join-password-modal", "nickname-modal", "lobby-join-modal", "mt-create-modal",
   ];
   const scopes = ["screen-auth", "screen-skill-lab", "btn-settings", ...modalIds]
     .map((id) => doc.getElementById(id)).filter(Boolean);

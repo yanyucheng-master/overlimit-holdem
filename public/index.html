@@ -29,12 +29,12 @@
     </script>
     <meta
       name="description"
-      content="超限德州：双人实时联机德州扑克，可选高爆发牌与超限技能。"
+      content="超限德州：2–6 人实时联机德州扑克，可选高爆发牌与超限技能。"
       data-i18n-attr="content:meta.description"
     />
     <meta name="application-name" content="OVERLIMIT: HOLD'EM" />
     <meta property="og:title" content="OVERLIMIT: HOLD'EM" />
-    <meta property="og:description" content="超限德州：双人实时联机德州扑克，可选高爆发牌与超限技能。" data-i18n-attr="content:meta.description" />
+    <meta property="og:description" content="超限德州：2–6 人实时联机德州扑克，可选高爆发牌与超限技能。" data-i18n-attr="content:meta.description" />
     <meta property="og:image" content="./assets/overlimit-holdem-icon.png" />
     <title data-i18n="meta.title">超限德州</title>
     <link rel="icon" href="./favicon.ico" sizes="any" />
@@ -53,6 +53,7 @@
     <link rel="stylesheet" href="./skill-fx-art.css" />
     <link rel="stylesheet" href="./lobby-feedback.css" />
     <link rel="stylesheet" href="./lobby-v2.css" />
+    <link rel="stylesheet" href="./multi-table.css" />
     <link rel="stylesheet" href="./desktop.css" />
   </head>
   <body class="salon-ui">
@@ -758,6 +759,68 @@
       </section>
     </div>
 
+    <div id="mt-create-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-create-title">
+      <section class="modal-panel lobby-small-panel mt-create-panel glass-panel" tabindex="-1">
+        <header class="modal-header"><h2 id="mt-create-title" data-i18n="multi.title">多人牌桌</h2><button id="btn-mt-create-close" class="icon-button" type="button" aria-label="关闭" data-i18n-attr="aria-label:common.close">×</button></header>
+        <div class="mt-field">
+          <span id="mt-mode-label" data-i18n="multi.deal">发牌</span>
+          <div class="mt-segment" role="radiogroup" aria-labelledby="mt-mode-label">
+            <button type="button" role="radio" aria-checked="true" data-mt-mode="standard" data-i18n="multi.standard">标准</button>
+            <button type="button" role="radio" aria-checked="false" data-mt-mode="overdrive" data-i18n="multi.overdrive">高爆</button>
+          </div>
+          <small id="mt-mode-hint" data-i18n="multi.standardHint">完整随机洗牌</small>
+        </div>
+        <div class="mt-field">
+          <span id="mt-seats-label" data-i18n="multi.seats">座位</span>
+          <div class="mt-segment" role="radiogroup" aria-labelledby="mt-seats-label">
+            <button type="button" role="radio" aria-checked="false" data-mt-seats="3">3</button>
+            <button type="button" role="radio" aria-checked="false" data-mt-seats="4">4</button>
+            <button type="button" role="radio" aria-checked="false" data-mt-seats="5">5</button>
+            <button type="button" role="radio" aria-checked="true" data-mt-seats="6">6</button>
+          </div>
+        </div>
+        <p class="mt-rule-note" data-i18n="multi.rules">每人 1000 筹码，打到只剩一人。盲注每 8 手上涨。没有技能和牌型奖励。</p>
+        <div class="modal-actions mt-create-actions">
+          <button id="btn-mt-create" class="button button-primary" type="button" data-i18n="multi.createRoom">创建房间</button>
+          <button id="btn-mt-practice" class="button button-secondary" type="button" data-i18n="multi.practice">单人练习</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="mt-leave-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-leave-title">
+      <section class="modal-panel confirm-panel danger-panel glass-panel" tabindex="-1">
+        <h2 id="mt-leave-title" data-i18n="modal.leaveTitle">确认离开牌桌？</h2>
+        <p data-i18n="multi.leaveBody">离开后不能回到这一场，机器人会替你打完剩下的筹码。</p>
+        <div class="modal-actions">
+          <button id="btn-mt-stay" class="button button-ghost" type="button" data-i18n="modal.keepPlaying">继续对局</button>
+          <button id="btn-mt-leave" class="button button-danger" type="button" data-i18n="modal.leaveConfirm">确认离开</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="mt-history-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-history-title">
+      <section class="modal-panel glass-panel history-panel" tabindex="-1">
+        <div class="settle-header">
+          <h2 id="mt-history-title" data-i18n="multi.history">本场记录</h2>
+          <button id="btn-mt-history-close" class="button button-ghost" type="button" data-i18n="common.close">关闭</button>
+        </div>
+        <ol id="mt-history-list" class="mt-history-list"></ol>
+      </section>
+    </div>
+
+    <div id="mt-over-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-over-title">
+      <section class="modal-panel glass-panel mt-over-panel" tabindex="-1">
+        <h2 id="mt-over-title"></h2>
+        <ol id="mt-ranking" class="mt-ranking"></ol>
+        <p id="mt-fairness" class="mt-fairness" role="status"></p>
+        <p id="mt-over-wait" class="mt-over-wait" data-i18n="multi.waitHostAgain">等房主再开一场</p>
+        <div class="modal-actions">
+          <button id="btn-mt-over-leave" class="button button-ghost" type="button" data-i18n="settings.backLobby">返回大厅</button>
+          <button id="btn-mt-again" class="button button-primary" type="button" data-i18n="multi.again">再来一场</button>
+        </div>
+      </section>
+    </div>
+
     <div id="opponent-energy-pop" class="opponent-energy-pop hidden" role="dialog" aria-labelledby="opponent-energy-pop-title">
       <div class="opponent-energy-pop-card glass-panel">
         <h3 id="opponent-energy-pop-title" data-i18n="table.energyPop">对手能量</h3>
@@ -851,6 +914,7 @@
             <div class="lobby-secondary-actions">
               <button type="button" class="button button-ghost" data-room-action="solo" data-i18n="lobby.practice">人机练习</button>
               <button type="button" class="button button-ghost" data-room-action="create" data-i18n="lobby.friendMatch">好友对局</button>
+              <button id="btn-open-multi" type="button" class="button button-ghost lobby-multi-entry" aria-haspopup="dialog" aria-controls="mt-create-modal"><span data-i18n="lobby.multi">多人牌桌</span><small data-i18n="lobby.multiSize">3–6 人</small></button>
             </div>
           </div>
 
@@ -925,6 +989,11 @@
                 <span id="wait-password-status" class="wait-password-chip" data-i18n="wait.pwdOff">未设置</span>
               </div>
             </section>
+
+            <div id="wait-ai-invite" class="wait-ai-invite hidden">
+              <button id="btn-invite-ai" class="button button-secondary" type="button" data-i18n="wait.inviteAi">邀请 AI 对手</button>
+              <small data-i18n="wait.inviteAiHint">不想等人？和有性格的 AI 打一场。</small>
+            </div>
 
             <div class="wait-player-slots">
               <div id="wait-host-slot" class="wait-player-slot ready">
@@ -1061,6 +1130,7 @@
               </span>
               <div id="opponent-state" class="player-state" data-i18n="table.waiting">等待</div>
             </div>
+            <p id="opponent-say" class="opponent-say hidden" role="status"></p>
             <div id="opponent-cards" class="cards-row opponent-cards" aria-label="对手底牌" data-i18n-attr="aria-label:game.holeOpp"></div>
             <div class="opponent-intel-cluster">
               <button
@@ -1298,6 +1368,69 @@
         aria-controls="skill-fx-gallery"
         data-i18n="modal.fxGallery"
       >技能动画</button>
+      <section id="screen-multi" class="screen multi-screen" aria-labelledby="mt-screen-title">
+        <header class="mt-topbar">
+          <button id="btn-mt-back" type="button" class="mt-top-button"><span aria-hidden="true">←</span><span data-i18n="game.leave">离开</span></button>
+          <button id="btn-mt-history" type="button" class="mt-top-button" data-i18n="game.history">历史</button>
+          <p id="mt-blinds" class="mt-blinds" aria-live="polite"></p>
+          <h1 id="mt-screen-title" class="sr-only" data-i18n="multi.title">多人牌桌</h1>
+        </header>
+
+        <div id="mt-waiting" class="mt-waiting">
+          <section class="mt-waiting-panel glass-panel">
+            <div class="mt-room-line">
+              <div><small data-i18n="wait.room">房间号</small><strong id="mt-room-id">——</strong></div>
+              <button id="btn-mt-copy" class="button button-primary" type="button" data-i18n="wait.copy">复制</button>
+            </div>
+            <p id="mt-waiting-note" class="mt-waiting-note"></p>
+            <ul id="mt-waiting-seats" class="mt-waiting-seats"></ul>
+            <div id="mt-host-tools" class="mt-host-tools">
+              <div class="mt-password">
+                <input id="mt-password" type="password" maxlength="16" autocomplete="new-password" enterkeyhint="done" placeholder="可选密码" data-i18n-placeholder="wait.passwordPh" data-i18n-attr="aria-label:modal.roomPassword" aria-label="房间密码" />
+                <button id="btn-mt-password" class="button button-secondary" type="button" data-i18n="wait.setPassword">设密码</button>
+              </div>
+              <button id="btn-mt-start" class="button button-primary" type="button" data-i18n="multi.start">开始对局</button>
+            </div>
+            <p id="mt-guest-note" class="mt-guest-note" role="status" data-i18n="multi.waitHost">等房主开始</p>
+          </section>
+        </div>
+
+        <div id="mt-play" class="mt-play hidden">
+          <div id="mt-felt" class="mt-felt" data-count="6">
+            <div id="mt-seats" class="mt-seats"></div>
+            <div class="mt-center">
+              <div id="mt-pot" class="mt-pot"><small data-i18n="game.pot">底池</small><strong id="mt-pot-value">0</strong></div>
+              <div id="mt-side-pots" class="mt-side-pots"></div>
+              <div id="mt-board" class="mt-board" aria-label="公共牌" data-i18n-attr="aria-label:game.community"></div>
+              <div id="mt-result" class="mt-result" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+          <section id="mt-self" class="mt-self" aria-label="你的状态" data-i18n-attr="aria-label:table.selfState">
+            <div id="mt-self-cards" class="mt-self-cards" aria-label="你的底牌" data-i18n-attr="aria-label:game.holeSelf"></div>
+            <div class="mt-self-main">
+              <strong id="mt-self-name"></strong>
+              <span class="mt-self-chips"><small data-i18n="common.chips">筹码</small> <b id="mt-self-chips">—</b><em id="mt-self-net"></em></span>
+              <span id="mt-self-hand" class="mt-self-hand"></span>
+            </div>
+            <div class="mt-self-side"><span id="mt-self-marks" class="mt-marks"></span><span id="mt-self-bet" class="mt-self-bet"></span></div>
+          </section>
+          <section id="mt-dock" class="mt-dock" aria-label="玩家操作" data-i18n-attr="aria-label:game.actionsAria">
+            <div id="mt-dock-result" class="mt-dock-result" aria-hidden="true"></div>
+            <div class="mt-status-line"><p id="mt-status" class="mt-status" role="status" aria-live="polite"></p><button id="btn-mt-here" class="button button-primary hidden" type="button" data-i18n="multi.back">我回来了</button><span id="mt-clock" class="mt-clock" role="timer" aria-label="剩余行动时间" data-i18n-attr="aria-label:table.turnTime"></span></div>
+            <div class="mt-raise-row">
+              <button type="button" data-mt-preset="half" data-i18n="action.halfPot">半池</button>
+              <button type="button" data-mt-preset="pot" data-i18n="action.pot">满池</button>
+              <input id="mt-raise" type="range" min="0" max="0" value="0" aria-label="加注到" data-i18n-attr="aria-label:action.raiseInput" />
+            </div>
+            <div class="mt-buttons">
+              <button type="button" class="mt-action fold" data-mt-action="fold" aria-keyshortcuts="F"><b data-i18n="action.fold">弃牌</b></button>
+              <button type="button" class="mt-action call" data-mt-action="call" aria-keyshortcuts="C"><b id="mt-call-label" data-i18n="action.check">过牌</b><small id="mt-call-amount"></small></button>
+              <button type="button" class="mt-action raise" data-mt-action="raise" aria-keyshortcuts="R"><b data-i18n="action.raiseTo">加注至</b><small id="mt-raise-value">—</small></button>
+              <button type="button" class="mt-action allin" data-mt-action="allin" aria-keyshortcuts="A"><b data-i18n="multi.allin">全押</b><small id="mt-allin-value"></small></button>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
 
     <div id="loan-debt-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="loan-debt-title">
@@ -1415,5 +1548,6 @@
     <script src="./lobby-feedback.js"></script>
     <script src="./table-music.js"></script>
     <script src="./client.js"></script>
+    <script src="./multi-table.js"></script>
   </body>
 </html>

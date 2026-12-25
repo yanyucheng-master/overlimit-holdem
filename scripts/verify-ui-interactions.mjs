@@ -2208,6 +2208,11 @@ async function main() {
     });
   }
 
+  // The size audits above can outlast a turn, and the bot now folds bad hands: wait for the next own turn.
+  await page.waitForFunction(() => ["check", "call", "fold"].some((action) => {
+    const button = document.querySelector(`button[data-action="${action}"]`);
+    return button && !button.disabled && !button.classList.contains("hidden");
+  }), null, { timeout: 60000 }).catch(() => null);
   report.game.actionGate = await page.evaluate(() => {
     const order = ["check", "call", "fold"];
     const button = order

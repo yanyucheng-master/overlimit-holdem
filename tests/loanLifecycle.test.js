@@ -279,8 +279,9 @@ describe("V1.0 voluntary Loan lifecycle", () => {
     const originalTurn = getValidActions(c.room, 1);
     expect(originalTurn.maxTotalBet).toBe(250);
     jest.useFakeTimers();
-    const random = jest.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.99).mockReturnValue(0.99);
-    const choose = jest.spyOn(c.engine, "chooseBotAction");
+    // Whatever the bot thinks of its cards: here it raises as much as the current turn allows.
+    const choose = jest.spyOn(c.engine, "chooseBotAction")
+      .mockImplementation((_room, _index, turn) => ({ action: "raise", amount: turn.maxTotalBet }));
     try {
       c.room.actionDeadline = Date.now() + 20000;
       const deadline = c.room.actionDeadline;
@@ -303,7 +304,6 @@ describe("V1.0 voluntary Loan lifecycle", () => {
       c.engine.abortPendingRoomWork(c.room);
       jest.clearAllTimers();
       jest.useRealTimers();
-      random.mockRestore();
       choose.mockRestore();
     }
   });

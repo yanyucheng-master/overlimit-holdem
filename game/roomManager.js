@@ -63,6 +63,7 @@ function toPublicPlayer(player) {
     totalBet: player.totalBet,
     isConnected: Boolean(player.socketId),
     isBot: Boolean(player.isBot),
+    persona: player.persona || null,
     isReady: Boolean(player.isReady),
     isAllIn: Boolean(player.isAllIn),
   };
@@ -73,8 +74,9 @@ function toPublicPlayer(player) {
 }
 
 class RoomManager {
-  constructor({ logger, eventBus, reconnectTtlMs = RECONNECT_TTL_MS }) {
+  constructor({ logger, eventBus, reconnectTtlMs = RECONNECT_TTL_MS, isCodeTaken = () => false }) {
     this.rooms = new Map();
+    this.isCodeTaken = isCodeTaken;
     this.logger = logger;
     this.eventBus = eventBus;
     this.reconnectTtlMs = reconnectTtlMs;
@@ -82,12 +84,13 @@ class RoomManager {
 
   createRoom(password, gameMode = GAME_MODE.STANDARD, skillMode = SKILL_MODE.OFF, options = {}) {
     let roomId = generateCode();
-    while (this.rooms.has(roomId)) roomId = generateCode();
+    while (this.rooms.has(roomId) || this.isCodeTaken(roomId)) roomId = generateCode();
     const room = {
       roomId,
       password: password || null,
       ownerPlayerId: null,
       matchSource: options.matchSource || null,
+      locale: options.locale || "zh-CN",
       players: [],
       phase: "waiting",
       dealerIndex: 0,
@@ -241,7 +244,7 @@ class RoomManager {
     return { ok: true, room, player, reconnected: false };
   }
 
-  addBotPlayer(room, botName = "超限AI") {
+  addBotPlayer(room, botName = "超限AI", persona = null) {
     if (!room || room.players.length >= 2) {
       return { ok: false, error: "房间已满或不存在" };
     }
@@ -252,6 +255,8 @@ class RoomManager {
       name: botName,
     });
     bot.isBot = true;
+    // Set for an AI player; the preset practice bot has none.
+    bot.persona = persona;
     bot.isReady = true;
     initPlayerForSkillMode(bot, room.skillMode);
     room.players.push(bot);

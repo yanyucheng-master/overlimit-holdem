@@ -19,7 +19,7 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
           <table class="rules-table">
             <caption>基础参数</caption>
             <tbody>
-              <tr><th scope="row">对局人数</th><td>2 人</td></tr>
+              <tr><th scope="row">对局人数</th><td>2 人；多人牌桌 3～6 人</td></tr>
               <tr><th scope="row">初始筹码</th><td>每人 1000</td></tr>
               <tr><th scope="row">小盲注 / 大盲注</th><td>25 / 50</td></tr>
               <tr><th scope="row">初始能量 / 普通上限</th><td>4 / 8</td></tr>
@@ -36,7 +36,7 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
       number: "02",
       title: "游戏模式",
       shortTitle: "游戏模式",
-      keywords: "标准局 高爆局 标准牌堆 强牌 河牌反超 技能关闭 技能开启 standard overdrive skill",
+      keywords: "标准局 高爆局 标准牌堆 强牌 河牌反超 技能关闭 技能开启 多人牌桌 边池 盲注升级 淘汰赛 standard overdrive skill multiplayer side pot",
       content: `
         <p>发牌模式与技能模式相互独立。玩家可分别选择牌堆类型与是否启用技能。</p>
         <section id="rule-mode-standard" data-rule-entry data-rule-entry-title="标准局">
@@ -51,6 +51,19 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
           <h4>技能开启与关闭</h4>
           <p><strong>技能关闭：</strong>不启用技能构筑、能量消耗及技能效果。牌型基础奖励仍然生效。</p>
           <p><strong>技能开启：</strong>玩家在比赛开始前完成构筑，并在标准牌局基础上使用技能、能量与特殊结算规则。</p>
+        </section>
+        <section id="rule-mode-multi" data-rule-entry data-rule-entry-title="多人牌桌">
+          <h4>多人牌桌（3～6 人）</h4>
+          <p>可选标准或高爆，暂不支持技能，也不发放牌型基础奖励。手册其余章节介绍的是双人对局。</p>
+          <ul>
+            <li><strong>赛制：</strong>每人 1000 筹码，输光即出局，打到只剩一人；开赛后不能加入，出局后可以旁观。</li>
+            <li><strong>盲注：</strong>从 25 / 50 开始，每 8 手涨一级。</li>
+            <li><strong>边池：</strong>筹码较少的玩家全下后，只能赢取自己跟得起的部分，其余进入边池，由剩下的玩家争夺。</li>
+            <li><strong>不足额全下：</strong>加注额不到最小加注的全下，不会让已经行动过的玩家重新获得加注权。</li>
+            <li><strong>平分：</strong>分不尽的筹码给庄家左手起第一位赢家。</li>
+            <li><strong>亮牌：</strong>打到摊牌的玩家亮牌，弃牌的玩家不亮；完整牌堆在整场结束后公开，供核对。</li>
+            <li><strong>离线：</strong>轮到离线玩家时自动过牌或弃牌，5 分钟未返回由机器人接手；主动离开则立即由机器人接手。</li>
+          </ul>
         </section>
       `,
     },

@@ -147,7 +147,7 @@ html[data-animation="low"] .fairness-lock-badge {
 .skill-fx-gallery-launcher.hidden { display: none; }
 
 /* The launcher never joins the live table's hit surface. */
-body[data-screen="game"] .skill-fx-gallery-launcher {
+body:is([data-screen="game"], [data-screen="multi"]) .skill-fx-gallery-launcher {
   visibility: hidden;
   pointer-events: none;
 }

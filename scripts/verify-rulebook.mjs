@@ -185,7 +185,12 @@ async function main() {
       bodyFontSize: parseFloat(getComputedStyle(article).fontSize),
     };
   });
-  await page.click("#rules-toc-backdrop");
+  // The open drawer covers the middle of the screen, so tap the strip beside it.
+  const backdropTap = await page.evaluate(() => {
+    const backdrop = document.getElementById("rules-toc-backdrop").getBoundingClientRect();
+    return { x: backdrop.width - 12, y: backdrop.height / 2 };
+  });
+  await page.click("#rules-toc-backdrop", { position: { x: backdropTap.x, y: backdropTap.y } });
 
   await page.click("#btn-close-rules");
   await page.waitForSelector("#rules-handbook-modal", { state: "hidden" });

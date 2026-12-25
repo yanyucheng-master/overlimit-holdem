@@ -1,0 +1,168 @@
+const { io: Client } = require("socket.io-client");
+const { createAppServer } = require("../server/server");
+const { AiService } = require("../game/ai/aiService");
+const { readAiConfig } = require("../game/ai/config");
+const logger = require("../utils/logger");
+
+const FAST = { ACTION_MS: 4000, BOT_THINK_MS: 5, SPECTATOR_THINK_MS: 2, DEAL_MS: 5, STREET_MS: 5, RUNOUT_START_MS: 5, RUNOUT_STREET_MS: 5, FOLD_RESULT_MS: 5, SHOWDOWN_RESULT_MS: 5, SPECTATOR_RESULT_MS: 2 };
+
+describe("多人牌桌的联机流程", () => {
+  let app;
+  let url;
+  const clients = [];
+  const ai = new AiService({
+    logger,
+    config: readAiConfig({ GAME_AI_API_KEY: "sk-test" }),
+    fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"action":"call","say":"跟。"}' } }] }) }),
+  });
+
+  beforeAll(async () => {
+    app = createAppServer({ matchmakingAutoStart: false, tableTiming: FAST, ai });
+    await new Promise((resolve) => app.httpServer.listen(0, resolve));
+    url = `http://127.0.0.1:${app.httpServer.address().port}`;
+  });
+  afterEach(() => { clients.splice(0).forEach((client) => client.close()); });
+  afterAll(async () => {
+    [...app.tables.tables.values()].forEach((table) => app.tables.destroy(table));
+    app.matchmaking.queue.stop();
+    app.io.close();
+    await new Promise((resolve) => app.httpServer.close(resolve));
+  });
+
+  async function connect(playerId) {
+    const client = new Client(url, { transports: ["websocket"], forceNew: true });
+    clients.push(client);
+    client.playerId = playerId;
+    client.on("table:state", (state) => { client.state = state; });
+    await new Promise((resolve) => client.once("connect", resolve));
+    client.ask = (event, payload = {}) => client.timeout(2000).emitWithAck(event, { playerName: playerId, playerId, ...payload });
+    return client;
+  }
+  const until = async (check, what = "condition") => {
+    for (let i = 0; i < 400; i += 1) {
+      if (check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+
+  test("建桌、用房间号加入、密码、加机器人和 AI、开局", async () => {
+    const [host, guest] = [await connect("HOST"), await connect("GUEST")];
+    const made = await host.ask("table:create", { maxSeats: 4, gameMode: "standard", password: "88" });
+    expect(made).toMatchObject({ ok: true, roomId: expect.stringMatching(/^[A-Z2-9]{6}$/), token: expect.any(String) });
+    expect(await guest.ask("table:join", { roomId: "ZZZZZZ" })).toEqual({ ok: false, error: "no_table" });
+    expect(await guest.ask("table:join", { roomId: made.roomId })).toEqual({ ok: false, error: "password" });
+    expect(await guest.ask("table:join", { roomId: made.roomId, password: "77" })).toEqual({ ok: false, error: "wrong_password" });
+    expect(await guest.ask("table:join", { roomId: made.roomId.toLowerCase(), password: "88" })).toMatchObject({ ok: true });
+    expect(await guest.ask("table:start")).toEqual({ ok: false, error: "not_host" });
+    expect(await guest.ask("table:add", { kind: "bot" })).toEqual({ ok: false, error: "not_host" });
+    expect(await host.ask("table:start")).toEqual({ ok: false, error: "need_players" });
+    expect(await host.ask("table:add", { kind: "bot" })).toEqual({ ok: true });
+    expect(await host.ask("table:add", { kind: "ai" })).toEqual({ ok: true });
+    expect(await host.ask("table:add", { kind: "bot" })).toEqual({ ok: false, error: "full" });
+    await until(() => guest.state?.seats.length === 4, "four seats");
+    expect(guest.state.seats.map((seat) => seat.kind)).toEqual(["human", "human", "bot", "ai"]);
+    expect(guest.state).toMatchObject({ aiAvailable: true, hasPassword: true, hostId: "HOST", you: 1 });
+    expect(await host.ask("table:remove", { playerId: "GUEST" })).toEqual({ ok: false, error: "bad_request" });
+
+    const lines = [];
+    guest.on("table:say", (line) => lines.push(line));
+    expect(await host.ask("table:start")).toEqual({ ok: true });
+    await until(() => [host, guest].some((client) => client.state.turn?.legal), "a human turn");
+    const late = await connect("LATE");
+    expect(await late.ask("table:join", { roomId: made.roomId, password: "88" })).toEqual({ ok: false, error: "started" });
+
+    // Both humans keep checking or calling until the AI has spoken.
+    const autoplay = (client) => client.on("table:state", (state) => {
+      if (!state.turn?.legal) return;
+      const { actions } = state.turn.legal;
+      client.emit("table:action", { action: actions.includes("check") ? "check" : "call", turnId: state.turn.id }, () => {});
+    });
+    [host, guest].forEach((client) => {
+      autoplay(client);
+      client.listeners("table:state").at(-1)(client.state);
+    });
+    await until(() => lines.length > 0, "an AI line");
+    expect(lines[0]).toMatchObject({ roomId: made.roomId, text: "跟。" });
+  }, 15000);
+
+  test("刷新页面凭令牌回到座位；没有令牌的人冒充不了；旧页面收到通知", async () => {
+    const host = await connect("OWNER");
+    const { roomId, token } = await host.ask("table:create", { maxSeats: 3, practice: true });
+    await until(() => host.state?.handNo >= 1, "the first hand");
+    const thief = await connect("OWNER");
+    expect(await thief.ask("table:join", { roomId })).toEqual({ ok: false, error: "reconnect" });
+    expect(await thief.ask("table:join", { roomId, reconnectToken: "nope", resume: true })).toEqual({ ok: false, error: "reconnect" });
+    const closed = new Promise((resolve) => host.once("table:closed", resolve));
+    const back = await connect("OWNER");
+    expect(await back.ask("table:join", { roomId, reconnectToken: token, resume: true })).toMatchObject({ ok: true, playerId: "OWNER" });
+    expect(await closed).toEqual({ roomId, reason: "replaced" });
+    await until(() => back.state?.you === 0, "the seat");
+    const seat = app.tables.get(roomId).seats[0];
+    host.close();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(seat.socketId).toBe(back.id);
+  });
+
+  test("同一个人只能在一处：进 1v1 会离开多人桌，进多人桌会离开 1v1 和匹配队列", async () => {
+    const player = await connect("SOLO");
+    const { roomId } = await player.ask("table:create", { maxSeats: 3 });
+    const joined = new Promise((resolve) => player.once("room_joined", resolve));
+    player.emit("create_room", { playerName: "SOLO", playerId: "SOLO", gameMode: "standard", skillMode: "off" });
+    const room = await joined;
+    expect(app.tables.get(roomId)).toBeNull();
+    expect(app.roomManager.getRoom(room.roomId)).toBeDefined();
+
+    await player.ask("table:create", { maxSeats: 3 });
+    expect(app.roomManager.getRoom(room.roomId)).toBeUndefined();
+
+    const queued = new Promise((resolve) => player.once("match:queued", resolve));
+    player.emit("match:queue", { playerName: "SOLO", playerId: "SOLO", gameMode: "standard", skillMode: "off" });
+    await queued;
+    expect(app.matchmaking.queue.isQueued("SOLO")).toBe(true);
+    await player.ask("table:create", { maxSeats: 3 });
+    expect(app.matchmaking.queue.isQueued("SOLO")).toBe(false);
+  });
+
+  test("在原来的加入框里输入多人桌房间号，会得到多人桌的提示码", async () => {
+    const [host, guest] = [await connect("H2"), await connect("G2")];
+    const { roomId } = await host.ask("table:create", { maxSeats: 3 });
+    const error = new Promise((resolve) => guest.once("join_error", resolve));
+    guest.emit("join_room", { roomId, playerName: "G2", playerId: "G2" });
+    expect(await error).toMatchObject({ code: "MULTI_TABLE", roomId });
+  });
+
+  test("畸形请求不会让服务器出错", async () => {
+    const client = await connect("BAD");
+    for (const payload of [null, 7, [], { maxSeats: "x" }, { maxSeats: 99 }, { maxSeats: 3.5 }, { maxSeats: 3, gameMode: "??" }]) {
+      expect(await client.timeout(2000).emitWithAck("table:create", payload)).toEqual({ ok: false, error: "bad_request" });
+    }
+    client.emit("table:action");
+    client.emit("table:action", { action: "constructor" });
+    expect(await client.ask("table:action", { action: "constructor" })).toEqual({ ok: false, error: "no_table" });
+    const { roomId } = await client.ask("table:create", { maxSeats: 3, practice: true });
+    expect(await client.ask("table:action", { action: "constructor" })).toEqual({ ok: false, error: "illegal" });
+    expect(app.tables.get(roomId)).not.toBeNull();
+  });
+
+  test("1v1 好友房可以邀请 AI，AI 会行动并说话；技能房不行", async () => {
+    const host = await connect("DUEL");
+    const joined = new Promise((resolve) => host.once("room_joined", resolve));
+    host.emit("create_room", { playerName: "DUEL", playerId: "DUEL", gameMode: "standard", skillMode: "off" });
+    expect(await joined).toMatchObject({ aiAvailable: true });
+    const spoke = new Promise((resolve) => host.once("bot_say", resolve));
+    host.on("player_turn", (turn) => {
+      if (turn.playerId !== "DUEL") return;
+      host.emit("player_action", { action: turn.validActions.includes("check") ? "check" : "call", handId: turn.handId, turnId: turn.turnId });
+    });
+    host.emit("room:invite_ai");
+    expect(await spoke).toMatchObject({ text: "跟。" });
+
+    const skills = new Promise((resolve) => host.once("room_joined", resolve));
+    host.emit("create_room", { playerName: "DUEL", playerId: "DUEL", gameMode: "standard", skillMode: "abyss" });
+    await skills;
+    const refused = new Promise((resolve) => host.once("action_error", resolve));
+    host.emit("room:invite_ai");
+    expect(await refused).toEqual({ message: "现在不能邀请 AI" });
+  }, 15000);
+});

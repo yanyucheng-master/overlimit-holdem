@@ -1,17 +1,7 @@
-const { GAME_MODE, isGameMode, normalizeGameMode } = require("../game/gameModes");
-const { SKILL_MODE, isSkillMode, normalizeSkillMode } = require("../game/skillModes");
 const { listSkillDefinitions } = require("../game/skills/definitions");
 const { getSelfSkillSummary } = require("../game/skills/skillState");
-
-const INPUT_LIMITS = Object.freeze({
-  roomId: 8,
-  playerName: 16,
-  password: 16,
-  playerId: 64,
-  reconnectToken: 128,
-  skillId: 64,
-  requestId: 64,
-});
+const { INPUT_LIMITS, readText, readGameMode, readSkillMode, safePayload, parseIdentity } = require("./input");
+const { registerTableHandlers } = require("./tableHandlers");
 
 const RATE_LIMITS = Object.freeze({
   room: { limit: 12, windowMs: 10_000 },
@@ -20,43 +10,7 @@ const RATE_LIMITS = Object.freeze({
   skill: { limit: 60, windowMs: 10_000 },
 });
 
-function readText(value, { label, max, required = false, uppercase = false } = {}) {
-  if (value === undefined || value === null) {
-    return required ? { ok: false, error: `${label}不能为空` } : { ok: true, value: "" };
-  }
-  if (typeof value !== "string") return { ok: false, error: `${label}格式错误` };
-  const text = value.trim();
-  if (required && !text) return { ok: false, error: `${label}不能为空` };
-  if (text.length > max) return { ok: false, error: `${label}长度不能超过 ${max}` };
-  if (/[\u0000-\u001f\u007f]/.test(text)) return { ok: false, error: `${label}包含非法字符` };
-  return { ok: true, value: uppercase ? text.toUpperCase() : text };
-}
-
-function readGameMode(value) {
-  if (value === undefined || value === null || value === "") {
-    return { ok: true, value: GAME_MODE.STANDARD };
-  }
-  if (typeof value !== "string") return { ok: false, error: "游戏模式格式错误" };
-  const normalized = value.trim().toLowerCase();
-  if (!isGameMode(normalized)) return { ok: false, error: "不支持的游戏模式" };
-  return { ok: true, value: normalizeGameMode(normalized) };
-}
-
-function readSkillMode(value) {
-  if (value === undefined || value === null || value === "") {
-    return { ok: true, value: SKILL_MODE.OFF };
-  }
-  if (typeof value !== "string") return { ok: false, error: "技能模式格式错误" };
-  const normalized = value.trim().toLowerCase();
-  if (!isSkillMode(normalized)) return { ok: false, error: "不支持的技能模式" };
-  return { ok: true, value: normalizeSkillMode(normalized) };
-}
-
-function safePayload(payload) {
-  return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
-}
-
-function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaking }) {
+function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaking, tables, tableEngine, ai }) {
   io.on("connection", (socket) => {
     function allowRate(bucketName, errorEvent = "action_error") {
       const config = RATE_LIMITS[bucketName];
@@ -69,39 +23,12 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       }
       bucket.count += 1;
       if (bucket.count <= config.limit) return true;
-      socket.emit(errorEvent, { message: "请求过于频繁，请稍后再试" });
+      if (errorEvent) socket.emit(errorEvent, { message: "请求过于频繁，请稍后再试" });
       return false;
     }
 
     function emitJoinError(error, extra = {}) {
       socket.emit("join_error", { message: error, ...extra });
-    }
-
-    function parseIdentity(payload) {
-      const playerName = readText(payload.playerName, {
-        label: "昵称",
-        max: INPUT_LIMITS.playerName,
-      });
-      if (!playerName.ok) return playerName;
-      const playerId = readText(payload.playerId, {
-        label: "玩家标识",
-        max: INPUT_LIMITS.playerId,
-      });
-      if (!playerId.ok) return playerId;
-      if (playerId.value && !/^[A-Za-z0-9_-]+$/.test(playerId.value)) {
-        return { ok: false, error: "玩家标识格式错误" };
-      }
-      const reconnectToken = readText(payload.reconnectToken, {
-        label: "重连凭证",
-        max: INPUT_LIMITS.reconnectToken,
-      });
-      if (!reconnectToken.ok) return reconnectToken;
-      return {
-        ok: true,
-        playerName: playerName.value,
-        playerId: playerId.value || undefined,
-        reconnectToken: reconnectToken.value || undefined,
-      };
     }
 
     function removeSocketFromRooms({ exceptRoomId, exceptPlayerId } = {}) {
@@ -156,6 +83,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
         handNo: room.handNo,
         hasPassword: Boolean(room.password),
         matchSource: room.matchSource,
+        aiAvailable: Boolean(ai?.available),
         playerId: player.playerId,
         reconnectToken: player.reconnectToken,
         players: roomManager.getPublicPlayers(room),
@@ -221,7 +149,21 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       matchmaking.cancelForSocket(socket.id);
     }
 
+    // One connection sits in one place: a 1v1 room, the matchmaking queue or a multiplayer table.
+    const multiTable = tables && registerTableHandlers({
+      socket,
+      tables,
+      engine: tableEngine,
+      ai,
+      allowRate,
+      leaveOtherRooms: () => {
+        cancelMatchmaking();
+        removeSocketFromRooms();
+      },
+    });
+
     function leaveRoomsBeforeMatch() {
+      multiTable?.leaveTable();
       removeSocketFromRooms();
     }
 
@@ -345,8 +287,10 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       const skillMode = readSkillMode(payload.skillMode);
       if (!skillMode.ok) return emitJoinError(skillMode.error);
 
-      removeSocketFromRooms();
-      const room = roomManager.createRoom(password.value || null, gameMode.value, skillMode.value);
+      leaveRoomsBeforeMatch();
+      const room = roomManager.createRoom(password.value || null, gameMode.value, skillMode.value, {
+        locale: payload.locale === "en-US" ? "en-US" : "zh-CN",
+      });
       const joined = roomManager.joinRoom({
         roomId: room.roomId,
         password: password.value || null,
@@ -378,7 +322,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       const skillMode = readSkillMode(payload.skillMode);
       if (!skillMode.ok) return emitJoinError(skillMode.error);
 
-      removeSocketFromRooms();
+      leaveRoomsBeforeMatch();
       const room = roomManager.createRoom(null, gameMode.value, skillMode.value);
       const joined = roomManager.joinRoom({
         roomId: room.roomId,
@@ -401,6 +345,26 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       io.to(room.roomId).emit("player_joined", {
         roomId: room.roomId,
         playerId: joined.player.playerId,
+        players: roomManager.getPublicPlayers(room),
+      });
+      gameEngine.broadcastRoomState(room);
+      gameEngine.tryStartGame(room);
+    });
+
+    // Instead of waiting for a friend, the host can play an AI player. Classic rooms only: it does not know the skills.
+    socket.on("room:invite_ai", () => {
+      if (!allowRate("room")) return;
+      const found = roomManager.getRoomBySocket(socket.id);
+      if (!found) return socket.emit("action_error", { message: "当前未加入房间" });
+      const { room } = found;
+      const allowed = ai?.available && room.skillMode === "off" && !room.matchSource
+        && room.phase === "waiting" && room.handNo === 0 && room.ownerPlayerId === room.players[found.playerIndex].playerId;
+      const persona = allowed ? ai.pickPersona([]) : null;
+      const added = persona ? roomManager.addBotPlayer(room, persona.name, persona.id) : { ok: false };
+      if (!added.ok) return socket.emit("action_error", { message: "现在不能邀请 AI" });
+      io.to(room.roomId).emit("player_joined", {
+        roomId: room.roomId,
+        playerId: added.bot.playerId,
         players: roomManager.getPublicPlayers(room),
       });
       gameEngine.broadcastRoomState(room);
@@ -456,6 +420,8 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       const identity = parseIdentity(payload);
       if (!identity.ok) return emitJoinError(identity.error);
 
+      // The code belongs to a multiplayer table: the page joins that one instead.
+      if (tables?.has(roomId.value)) return emitJoinError("这是多人牌桌", { code: "MULTI_TABLE", roomId: roomId.value });
       const targetRoom = roomManager.getRoom(roomId.value);
       if (!targetRoom) return emitJoinError("房间不存在");
       const reconnectPlayer = targetRoom.players.find((p) => p.playerId === identity.playerId);
@@ -490,6 +456,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
           : targetRoom.players;
       if (!reconnectPlayer && effectivePlayers.length >= 2) return emitJoinError("房间已满");
 
+      multiTable?.leaveTable();
       removeSocketFromRooms({
         exceptRoomId: targetRoom.roomId,
         exceptPlayerId: identity.playerId,

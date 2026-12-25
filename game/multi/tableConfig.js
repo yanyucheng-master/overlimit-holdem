@@ -1,0 +1,45 @@
+"use strict";
+
+const TABLE_CONFIG = Object.freeze({
+  MIN_SEATS: 3,
+  MAX_SEATS: 6,
+  STARTING_STACK: 1000,
+  HANDS_PER_LEVEL: 8,
+  /** [small blind, big blind]. After the last entry both double every level. */
+  BLIND_LEVELS: Object.freeze([
+    [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000],
+  ]),
+  MAX_TABLES: 200,
+});
+
+const TABLE_TIMING = Object.freeze({
+  ACTION_MS: 30_000,
+  /** First turn after a connection drops: long enough for a page to come back. */
+  OFFLINE_FIRST_TURN_MS: 10_000,
+  /** Later turns of a player who is offline or away. */
+  ABSENT_TURN_MS: 1_200,
+  BOT_THINK_MS: 1_100,
+  /** Nobody human is still playing: finish the match quickly. */
+  SPECTATOR_THINK_MS: 350,
+  DEAL_MS: 900,
+  STREET_MS: 900,
+  /** Hands turn up under the all-in effect; leave time to look at them before the next card. */
+  RUNOUT_START_MS: 2_800,
+  RUNOUT_STREET_MS: 1_500,
+  FOLD_RESULT_MS: 2_800,
+  SHOWDOWN_RESULT_MS: 7_000,
+  SPECTATOR_RESULT_MS: 2_200,
+  RECONNECT_TTL_MS: 5 * 60 * 1000,
+  WAITING_RECONNECT_TTL_MS: 60 * 1000,
+});
+
+function blindsForHand(handNo) {
+  const levels = TABLE_CONFIG.BLIND_LEVELS;
+  const level = Math.floor((Math.max(1, handNo) - 1) / TABLE_CONFIG.HANDS_PER_LEVEL);
+  const last = levels[levels.length - 1];
+  const [small, big] = levels[level]
+    || last.map((value) => value * 2 ** Math.min(20, level - levels.length + 1));
+  return { level: level + 1, small, big };
+}
+
+module.exports = { TABLE_CONFIG, TABLE_TIMING, blindsForHand };
