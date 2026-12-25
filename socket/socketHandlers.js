@@ -155,11 +155,65 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
         phase: room.phase,
         handNo: room.handNo,
         hasPassword: Boolean(room.password),
+        matchSource: room.matchSource,
         playerId: player.playerId,
         reconnectToken: player.reconnectToken,
         players: roomManager.getPublicPlayers(room),
         skillCatalog: room.skillMode === "abyss" ? listSkillDefinitions() : [],
       });
+    }
+
+    // Takes a socket that roomManager.joinRoom has just seated to its table.
+    function enterJoinedRoom(joined, previousSocketId = null) {
+      if (previousSocketId && previousSocketId !== socket.id) {
+        const previousSocket = io.sockets.sockets.get(previousSocketId);
+        previousSocket?.leave(joined.room.roomId);
+        previousSocket?.emit("left_room", { ok: true, reason: "session_replaced" });
+      }
+      socket.join(joined.room.roomId);
+      emitRoomJoined(joined.room, joined.player);
+      io.to(joined.room.roomId).emit(joined.reconnected ? "player_reconnected" : "player_joined", {
+        roomId: joined.room.roomId,
+        playerId: joined.player.playerId,
+        players: roomManager.getPublicPlayers(joined.room),
+      });
+      gameEngine.broadcastRoomState(joined.room);
+      const resumedFinalWindow = gameEngine.resumeFinalLoanRepaymentWindow(joined.room);
+      // END and private debt state have been restored; never synchronously
+      // enter a new hand after granting the one-shot repayment opportunity.
+      if (resumedFinalWindow) return;
+      if (joined.room.phase !== "waiting" && joined.room.phase !== "drafting") {
+        if (typeof gameEngine.restorePlayerState === "function") {
+          gameEngine.restorePlayerState(joined.room, joined.player);
+        } else {
+          socket.emit("your_cards", { cards: joined.player.cards });
+          gameEngine.emitTurn(joined.room);
+        }
+      } else {
+        gameEngine.tryStartGame(joined.room);
+      }
+    }
+
+    // The match was made while this player's page was offline: take them to that table.
+    function returnToMatchedSeat(playerId, entryId) {
+      const seat = matchmaking.findSeat(playerId, entryId);
+      if (!seat) return false;
+      const previousSocketId = seat.player.socketId;
+      const joined = roomManager.joinRoom({
+        roomId: seat.room.roomId,
+        playerId,
+        reconnectToken: seat.player.reconnectToken,
+        socketId: socket.id,
+      });
+      if (!joined.ok) return false;
+      socket.data.abyssPlayerId = playerId;
+      socket.emit("match:found", {
+        roomId: joined.room.roomId,
+        gameMode: joined.room.gameMode,
+        skillMode: joined.room.skillMode,
+      });
+      enterJoinedRoom(joined, previousSocketId);
+      return true;
     }
 
     function cancelMatchmaking() {
@@ -192,6 +246,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
 
       cancelMatchmaking();
       leaveRoomsBeforeMatch();
+      if (returnToMatchedSeat(identity.playerId, payload.resumeEntryId)) return;
 
       const playerId =
         identity.playerId ||
@@ -447,34 +502,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
         socketId: socket.id,
       });
       if (!joined.ok) return emitJoinError(joined.error);
-
-      if (previousSocketId && previousSocketId !== socket.id) {
-        const previousSocket = io.sockets.sockets.get(previousSocketId);
-        previousSocket?.leave(joined.room.roomId);
-        previousSocket?.emit("left_room", { ok: true, reason: "session_replaced" });
-      }
-      socket.join(joined.room.roomId);
-      emitRoomJoined(joined.room, joined.player);
-      io.to(joined.room.roomId).emit(joined.reconnected ? "player_reconnected" : "player_joined", {
-        roomId: joined.room.roomId,
-        playerId: joined.player.playerId,
-        players: roomManager.getPublicPlayers(joined.room),
-      });
-      gameEngine.broadcastRoomState(joined.room);
-      const resumedFinalWindow = gameEngine.resumeFinalLoanRepaymentWindow(joined.room);
-      // END and private debt state have been restored; never synchronously
-      // enter a new hand after granting the one-shot repayment opportunity.
-      if (resumedFinalWindow) return;
-      if (joined.room.phase !== "waiting" && joined.room.phase !== "drafting") {
-        if (typeof gameEngine.restorePlayerState === "function") {
-          gameEngine.restorePlayerState(joined.room, joined.player);
-        } else {
-          socket.emit("your_cards", { cards: joined.player.cards });
-          gameEngine.emitTurn(joined.room);
-        }
-      } else {
-        gameEngine.tryStartGame(joined.room);
-      }
+      enterJoinedRoom(joined, previousSocketId);
     });
 
     socket.on("player_action", (rawPayload = {}) => {

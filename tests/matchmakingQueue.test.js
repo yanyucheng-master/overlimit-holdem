@@ -57,6 +57,41 @@ describe("matchmakingQueue", () => {
     queue.stop();
   });
 
+  test("成局失败被放回队列的人，留到下一次扫描再试，不会让一次扫描停不下来", () => {
+    const { queue } = makeQueue();
+    const tried = [];
+    queue.onMatch = (a, b) => {
+      tried.push([a.playerId, b.playerId]);
+      if (tried.length > 50) throw new Error("一次扫描没有停下来");
+      queue.reinsertEntry(a);
+      queue.reinsertEntry(b);
+    };
+
+    ["P1", "P2", "P3"].forEach((playerId) => enqueuePlayer(queue, { playerId, socketId: `S_${playerId}` }));
+    queue.scan();
+    const firstScan = tried.length;
+    expect(firstScan).toBeGreaterThan(0);
+    expect(firstScan).toBeLessThanOrEqual(3);
+    ["P1", "P2", "P3"].forEach((playerId) => expect(queue.isQueued(playerId)).toBe(true));
+
+    queue.scan();
+    expect(tried.length).toBeGreaterThan(firstScan);
+    queue.stop();
+  });
+
+  test("一次扫描能把同赛道的人全部两两配完", () => {
+    const { queue } = makeQueue();
+    const matches = [];
+    queue.onMatch = (a, b) => matches.push([a.playerId, b.playerId]);
+
+    ["P1", "P2", "P3", "P4", "P5"].forEach((playerId) => enqueuePlayer(queue, { playerId, socketId: `S_${playerId}` }));
+    queue.scan();
+
+    expect(matches).toEqual([["P1", "P2"], ["P3", "P4"]]);
+    expect(queue.isQueued("P5")).toBe(true);
+    queue.stop();
+  });
+
   test("cancel 后不会再被配进房", () => {
     const { queue } = makeQueue();
     const matches = [];

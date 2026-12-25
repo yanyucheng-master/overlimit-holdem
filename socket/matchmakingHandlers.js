@@ -3,7 +3,6 @@ const { listSkillDefinitions } = require("../game/skills/definitions");
 
 function createMatchmakingService({ io, roomManager, gameEngine, logger, autoStart = true }) {
   const queue = new MatchmakingQueue();
-  const acceptedInvites = new Set();
 
   function emitMatchError(entry, message) {
     if (!entry?.socketId) return;
@@ -11,32 +10,24 @@ function createMatchmakingService({ io, roomManager, gameEngine, logger, autoSta
     if (socket) socket.emit("match:error", { message });
   }
 
-  function rollbackMatch(entryA, entryB, matchKey) {
-    if (matchKey) acceptedInvites.delete(matchKey);
+  function rollbackMatch(entryA, entryB) {
     queue.reinsertEntry(entryA);
     queue.reinsertEntry(entryB);
   }
 
+  // 队列交过来的一对只会交一次（两人都已出队），这里又一口气执行完，所以不需要给这对玩家上锁。
+  // 以前的锁成局后还留 30 秒，这期间两个人再一起排队只会反复失败。
   queue.onMatch = (entryA, entryB, lane) => {
-    const matchKey = [entryA.playerId, entryB.playerId].sort().join("\x1f");
-    if (acceptedInvites.has(matchKey)) {
-      rollbackMatch(entryA, entryB, null);
-      emitMatchError(entryA, "匹配冲突，已重新排队");
-      emitMatchError(entryB, "匹配冲突，已重新排队");
-      return;
-    }
-    acceptedInvites.add(matchKey);
-    const acceptedInviteCleanup = setTimeout(() => acceptedInvites.delete(matchKey), 30_000);
-    if (typeof acceptedInviteCleanup.unref === "function") acceptedInviteCleanup.unref();
-
     const sockets = [];
     for (const entry of [entryA, entryB]) {
       const socket = io.sockets.sockets.get(entry.socketId);
       if (socket) sockets.push({ socket, entry });
     }
     if (sockets.length !== 2) {
-      logger.warn("MATCH", "配对后玩家 socket 不可用", { matchKey });
-      rollbackMatch(entryA, entryB, matchKey);
+      logger.warn("MATCH", "配对后玩家 socket 不可用", {
+        players: [entryA.playerId, entryB.playerId],
+      });
+      rollbackMatch(entryA, entryB);
       emitMatchError(entryA, "对手已离线，已重新进入匹配");
       emitMatchError(entryB, "对手已离线，已重新进入匹配");
       return;
@@ -91,11 +82,13 @@ function createMatchmakingService({ io, roomManager, gameEngine, logger, autoSta
         for (const item of joined) {
           item.socket.leave(room.roomId);
         }
-        rollbackMatch(entryA, entryB, matchKey);
+        rollbackMatch(entryA, entryB);
         emitMatchError(entryA, "匹配建房失败，已重新进入匹配");
         emitMatchError(entryB, "匹配建房失败，已重新进入匹配");
         return;
       }
+      // 排队编号只有排队的那个页面知道：它断线回来时凭这个认领座位，见 findSeat。
+      result.player.matchEntryId = entry.entryId;
       joined.push({ socket, entry, player: result.player });
       socket.join(room.roomId);
     }
@@ -195,12 +188,28 @@ function createMatchmakingService({ io, roomManager, gameEngine, logger, autoSta
     queue.cancelBySocketId(socketId, { reason: "disconnect" });
   }
 
+  // 玩家掉线后，服务器最久要 40 秒才发现，这期间仍可能给他配好对手，而他收不到通知。
+  // 他重连时凭排队编号找回那个座位；对局已结束或对手已经不在，就当没有，重新排队。
+  function findSeat(playerId, entryId) {
+    if (!playerId || !entryId) return null;
+    for (const room of roomManager.rooms.values()) {
+      const player = room.players.find((candidate) => (
+        candidate.playerId === playerId && candidate.matchEntryId === entryId
+      ));
+      if (!player) continue;
+      const opponentHere = room.players.some((other) => other !== player && other.socketId);
+      return room.phase !== "game_over" && opponentHere ? { room, player } : null;
+    }
+    return null;
+  }
+
   return {
     queue,
     cancelForSocket,
     cancelForPlayer,
     isQueued,
     handleDisconnect,
+    findSeat,
   };
 }
 

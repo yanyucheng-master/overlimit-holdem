@@ -347,6 +347,9 @@ const state = {
   },
   matching: false,
   matchQueuedAt: 0,
+  matchEntryId: "",
+  matchSocketId: "",
+  matchSessionEndsAt: 0,
   matchQueueGameMode: GAME_MODE.STANDARD,
   matchQueueSkillMode: "off",
   matchWaitRaf: 0,
@@ -494,6 +497,7 @@ const el = {
   joinPasswordModal: byId("join-password-modal"),
   matchQueueModal: byId("match-queue-modal"),
   matchQueueLane: byId("match-queue-lane"),
+  matchQueueHint: document.querySelector(".match-queue-hint"),
   matchWaitSeconds: byId("match-wait-seconds"),
   btnMatchCancel: byId("btn-match-cancel"),
   matchContinueModal: byId("match-continue-modal"),
@@ -1889,6 +1893,8 @@ function setConnectionUI(connected, _message, options = {}) {
     node.classList.toggle("offline", !connected);
   });
   if (el.connectionBannerText) el.connectionBannerText.textContent = connectionBannerCopy(connected);
+  // The queue dialog covers the banner, so it says so itself.
+  if (el.matchQueueHint) el.matchQueueHint.textContent = t(connected ? "modal.matchHint" : "modal.matchHintOffline");
   if (relocalize) return;
   if (connected) {
     el.connectionBanner.classList.remove("offline");
@@ -2913,8 +2919,10 @@ function triggerStreetEffect(phase) {
 
 function shouldIgnoreSyncEvent(payload, { allowPendingJoin = false } = {}) {
   if (state.atLobby && state.deliberateLeave) return true;
+  // room_joined is the server saying which room we are in now: it replaces a room we still remember.
+  if (allowPendingJoin) return false;
   // Leaving/creating clears roomId; drop late events except room_joined.
-  if (!allowPendingJoin && state.deliberateLeave && !state.roomId) return true;
+  if (state.deliberateLeave && !state.roomId) return true;
   if (payload?.roomId && state.roomId && payload.roomId !== state.roomId) return true;
   return false;
 }
@@ -3059,6 +3067,12 @@ function prepareManualRoomRequest() {
   resetLocalRoom();
 }
 
+// The server moved us out of a room we did not leave ourselves.
+function forgetCurrentRoom() {
+  endUiRequest("loadout");
+  prepareManualRoomRequest();
+}
+
 function completeReturnToLobby() {
   state.deliberateLeave = true;
   endAllUiRequests();
@@ -3174,6 +3188,13 @@ function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = fals
       steps.push(t("settle.defensePath", {
         before: formatChipAmount(settlement.lossBeforeDefense),
         after: formatChipAmount(settlement.desiredTransfer),
+      }));
+    }
+    if (!hideAmounts && settlement.preFearCapTransfer != null) {
+      steps.push(t("settle.fearCap", {
+        skill: skillCopy("INTIMIDATION", "name"),
+        before: formatChipAmount(settlement.preFearCapTransfer),
+        cap: formatChipAmount(settlement.preCapStandardTransfer),
       }));
     }
     if (!hideAmounts && settlement.lossCapApplied && settlement.preCapStandardTransfer != null) {
@@ -4494,6 +4515,9 @@ function openMatchQueueUi(gameMode, skillMode) {
 function closeMatchQueueUi() {
   state.matching = false;
   state.matchQueuedAt = 0;
+  state.matchEntryId = "";
+  state.matchSocketId = "";
+  state.matchSessionEndsAt = 0;
   stopMatchWaitTimer();
   setModalVisible(el.matchQueueModal, false);
   setModalVisible(el.matchContinueModal, false);
@@ -4561,6 +4585,35 @@ function cancelMatchmaking({ silent = false } = {}) {
     if (!silent) showToast(t("toast.matchCancel"), "success");
 }
 
+function askToKeepMatching() {
+  stopMatchWaitTimer();
+  closeMatchInviteModal();
+  setModalVisible(el.matchQueueModal, false);
+  setModalVisible(el.matchContinueModal, true);
+  syncModalIsolation();
+}
+
+function sendMatchQueue(gameMode, skillMode) {
+  socket.emit("match:queue", {
+    playerName: getEffectivePlayerName(),
+    playerId: state.playerId,
+    reconnectToken: state.reconnectToken || undefined,
+    gameMode,
+    skillMode,
+    // 跨邀进技能局需要双方有效构筑；与当前所选赛道无关
+    hasSkillLoadout: isLoadoutConfigured(),
+    // 重连后再排队时带上原来的编号：断线期间已经配好对手的话，服务器直接送我们回那一桌
+    resumeEntryId: state.matchEntryId || undefined,
+  });
+}
+
+// 服务器在断线时就把我们移出了队列。连接恢复后接着排，等待时间照算；
+// 这一轮 60 秒已经过完的话，先问人还在不在，和一直在线时一样。
+function resumeMatchQueue() {
+  if (Date.now() >= state.matchSessionEndsAt) askToKeepMatching();
+  else sendMatchQueue(state.matchQueueGameMode, state.matchQueueSkillMode);
+}
+
 function startMatchAction(gameMode, skillMode) {
   setMode(gameMode);
   setSkillMode(skillMode);
@@ -4571,16 +4624,7 @@ function startMatchAction(gameMode, skillMode) {
   state.autoLoadoutSubmitted = false;
   setPlayerName(getEffectivePlayerName());
   // 入队成功后再离开大厅态，避免入队失败时卡在非大厅状态
-
-  socket.emit("match:queue", {
-    playerName: getEffectivePlayerName(),
-    playerId: state.playerId,
-    reconnectToken: state.reconnectToken || undefined,
-    gameMode: state.gameMode,
-    skillMode: state.skillMode,
-    // 跨邀进技能局需要双方有效构筑；与当前所选赛道无关
-    hasSkillLoadout: isLoadoutConfigured(),
-  });
+  sendMatchQueue(state.gameMode, state.skillMode);
 }
 
 function startRoomAction(type, gameMode, skillMode) {
@@ -4702,7 +4746,10 @@ el.btnMatchCancel?.addEventListener("click", () => cancelMatchmaking());
 el.btnMatchContinue?.addEventListener("click", () => {
   if (!beginRealtimeRequest("match", 7000)) return;
   setModalVisible(el.matchContinueModal, false);
-  socket.emit("match:continue");
+  state.matchSessionEndsAt = 0;
+  // 断线重连过的话，服务器的队列里已经没有我们，要重新排
+  if (state.matchSocketId === socket.id) socket.emit("match:continue");
+  else sendMatchQueue(state.matchQueueGameMode, state.matchQueueSkillMode);
 });
 el.btnMatchStop?.addEventListener("click", () => cancelMatchmaking());
 el.btnMatchAccept?.addEventListener("click", () => {
@@ -6050,12 +6097,15 @@ socket.on("connect", () => {
     state.reconnecting = true;
     showScreen("wait");
     emitJoin(savedRoom);
+  } else if (state.matching) {
+    resumeMatchQueue();
   }
 });
 socket.on("disconnect", () => {
   musicSnapshotReady = false;
   updateAmbientAudio();
   endAllUiRequests();
+  closeMatchInviteModal();
   setConnectionUI(false, null, { messageKey: "connection.lost" });
   playTone("disconnect");
   state.players = state.players.map((player) =>
@@ -6069,8 +6119,16 @@ socket.io.on("reconnect_failed", () => showToast(t("connection.reconnectFailed")
 
 socket.on("match:queued", (payload) => {
   endUiRequest("match");
+  if (state.roomId) {
+    // Queued means the server has taken us out of every room; drop the one we still show.
+    forgetCurrentRoom();
+    showScreen("auth");
+  }
   state.atLobby = false;
-  state.matchQueuedAt = Number(payload.queuedAt || Date.now());
+  state.matchQueuedAt ||= Number(payload.queuedAt || Date.now());
+  state.matchEntryId = payload.entryId || "";
+  state.matchSocketId = socket.id;
+  state.matchSessionEndsAt ||= Date.now() + payload.sessionEndsAt - payload.sessionStartedAt;
   if (payload.playerId) {
     state.playerId = payload.playerId;
     safeStorageSet("sessionStorage", STORAGE.playerId, state.playerId);
@@ -6097,12 +6155,7 @@ socket.on("match:timeout", () => {
   closeMatchInviteModal();
 });
 
-socket.on("match:prompt_continue", () => {
-  closeMatchInviteModal();
-  setModalVisible(el.matchQueueModal, false);
-  setModalVisible(el.matchContinueModal, true);
-  syncModalIsolation();
-});
+socket.on("match:prompt_continue", askToKeepMatching);
 
 socket.on("match:invite", (payload) => {
   openMatchInviteModal(payload);
@@ -6184,6 +6237,8 @@ socket.on("room_joined", (payload) => {
   if (shouldIgnoreSyncEvent(payload, { allowPendingJoin: true })) return;
   endUiRequest("room");
   const enteringFromLobby = state.atLobby || !state.roomId || state.roomId !== payload.roomId;
+  // Nothing of a previous room may leak in, least of all its "loadout already sent" mark.
+  if (state.roomId && state.roomId !== payload.roomId) forgetCurrentRoom();
   if (enteringFromLobby) invalidateSkillChoiceIfStale({ force: true, includeDossier: true });
   state.atLobby = false;
   state.reconnecting = false;

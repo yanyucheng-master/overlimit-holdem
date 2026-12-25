@@ -314,7 +314,11 @@ class MatchmakingQueue {
 
   trySameLaneMatches() {
     for (const [key, laneEntryIds] of [...this.lanes.entries()]) {
-      while (laneEntryIds.length >= 2 && !this.pendingInvite) {
+      // 成局失败的两个人会被放回这条赛道。每次扫描最多处理一遍现有的人，
+      // 剩下的留给下一次扫描，否则反复失败的几个人会让这个循环停不下来。
+      let turns = laneEntryIds.length;
+      while (turns > 0 && laneEntryIds.length >= 2 && !this.pendingInvite) {
+        turns -= 1;
         const firstId = laneEntryIds[0];
         const secondId = laneEntryIds[1];
         const first = this.getEntry(firstId);

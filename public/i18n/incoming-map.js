@@ -141,7 +141,6 @@
     "当前不可再来一局": "server.noRematch",
     "离线玩家不能确认再来一局": "server.offlineRematch",
     "本轮匹配已结束，是否继续匹配？": "server.matchRoundEnded",
-    "匹配冲突，已重新排队": "server.matchConflict",
     "对手已离线，已重新进入匹配": "server.oppOfflineRematch",
     "邀请不存在或已失效": "server.inviteMissing",
     "邀请已失效": "server.inviteExpired",
@@ -212,7 +211,7 @@
 
     let m;
     if ((m = raw.match(/^(.+) 发动「(.+)」$/))) return t("feed.launched", { name: m[1], skill: localizeQuotedSkills("「" + m[2] + "」", t) });
-    if ((m = raw.match(/^(.+) 发动「恐吓」：本手禁止弃牌，投入上限 500$/))) return t("feed.intimidation", { name: m[1] });
+    if ((m = raw.match(/^(.+) 发动「恐吓」：本手禁止弃牌，投入上限 500，输赢封顶 (\d+)$/))) return t("feed.intimidation", { name: m[1], cap: m[2] });
     if ((m = raw.match(/^(.+) 发动「贷款」：取得 (.+) 筹码$/))) return t("feed.loanChips", { name: m[1], amount: m[2] });
     if ((m = raw.match(/^(.+) 发动「贷款」并完成斩杀$/))) return t("feed.loanKill", { name: m[1] });
     if ((m = raw.match(/^(.+) 宣告「血战」$/))) return t("feed.bloodBattle", { name: m[1] });

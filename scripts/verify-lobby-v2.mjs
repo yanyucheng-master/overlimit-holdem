@@ -411,6 +411,96 @@ try {
       });
     } finally { host.disconnect(); }
   }
+
+  // One page queues, a second player joins the queue on cue, and both have to end up at one table.
+  async function matchScenario(name, run) {
+    const rival = io(BASE, { transports: ["websocket"], forceNew: true });
+    const conflicts = [];
+    rival.on("match:error", (payload) => conflicts.push(payload.message));
+    const rivalQueues = () => rival.emit("match:queue", { playerName: "V2 Rival", playerId: "V2RIVAL", gameMode: "standard", skillMode: "abyss", hasSkillLoadout: true });
+    const pairUp = async () => {
+      const joined = once(rival, "room_joined");
+      rivalQueues();
+      return (await joined).roomId;
+    };
+    try {
+      await once(rival, "connect");
+      await scenario(name, {}, async (page, context) => {
+        await page.evaluate(() => {
+          window.__matchErrors = [];
+          socket.on("match:error", (payload) => window.__matchErrors.push(payload.message));
+        });
+        await lobby.startLobbyAction(page, "standard", "abyss", "match");
+        await waitAction(page, "match");
+        await page.waitForFunction(() => state.matching);
+        const roomId = await run({ page, context, rival, rivalQueues, pairUp });
+        rival.emit("skill:loadout:set", { skillIds: VALID });
+        await page.waitForFunction((roomId) => state.roomId === roomId && document.body.dataset.screen === "game" && state.handNo === 1, roomId, { timeout: 10000 });
+        check([...conflicts, ...await page.evaluate(() => window.__matchErrors)], [], "the two players pair up without errors");
+        check(await page.evaluate(() => state.matching), false, "queue is closed once seated");
+      });
+    } finally { rival.disconnect(); }
+  }
+
+  // The room the server assigns always wins over one the page still remembers.
+  await matchScenario("match-requeued-between-found-and-joined", async ({ page, rival, pairUp }) => {
+    await page.evaluate(() => socket.once("match:found", () => document.querySelector('[data-room-action="match"]').click()));
+    // The second request takes the player out of the room that was just made.
+    const left = once(rival, "player_left");
+    await pairUp();
+    await left;
+    await page.waitForFunction(() => state.matching && !state.roomId && document.body.dataset.screen === "auth");
+    return pairUp();
+  });
+  await matchScenario("match-remembers-a-dead-room", async ({ page, pairUp }) => {
+    await page.evaluate(() => { state.roomId = "GONE01"; state.autoLoadoutSubmitted = true; state.handNo = 7; });
+    return pairUp();
+  });
+
+  // A dropped connection takes the player out of the server's queue; the page has to queue again by itself.
+  const dropAndRestore = async (page, context) => {
+    const hint = () => page.locator("#match-queue-modal .match-queue-hint").textContent();
+    const online = await hint();
+    await context.setOffline(true);
+    await page.waitForFunction(() => !socket.connected);
+    check(await hint(), "连接中断，恢复后自动继续匹配", "the queue dialog says the connection is down");
+    await context.setOffline(false);
+    await page.waitForFunction(() => socket.connected, null, { timeout: 15000 });
+    check(await hint(), online, "and goes back to normal afterwards");
+  };
+  await matchScenario("match-drop-while-queueing", async ({ page, context, pairUp }) => {
+    const queuedAt = await page.evaluate(() => state.matchQueuedAt);
+    await dropAndRestore(page, context);
+    await page.waitForFunction(() => state.matching && state.matchSocketId === socket.id, null, { timeout: 5000 });
+    check(await page.evaluate(() => state.matchQueuedAt), queuedAt, "waiting time keeps counting across the drop");
+    return pairUp();
+  });
+  // The server may need 40 seconds to notice a dead connection, and can still make a match for it meanwhile.
+  await matchScenario("match-made-while-offline", async ({ page, pairUp }) => {
+    await page.evaluate(() => {
+      socket.io.reconnectionDelay(2500);
+      socket.io.reconnectionDelayMax(2500);
+      const { transport } = socket.io.engine;
+      transport.ws.close = () => {}; // Nobody tells the server.
+      transport.onClose();
+    });
+    await page.waitForFunction(() => !socket.connected);
+    const roomId = await pairUp();
+    check(await page.evaluate(() => socket.connected), false, "the match is made before the page is back");
+    return roomId;
+  });
+  // Away for longer than one 60-second round: ask first, like the server does for a player who stayed online.
+  await matchScenario("match-drop-past-the-round", async ({ page, context, rival, rivalQueues }) => {
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61000; });
+    await dropAndRestore(page, context);
+    await page.locator("#match-continue-modal:not(.hidden)").waitFor();
+    rivalQueues();
+    await page.waitForTimeout(1200);
+    check(await page.evaluate(() => state.roomId), "", "nobody is matched before they confirm");
+    const joined = once(rival, "room_joined");
+    await page.locator("#btn-match-continue").click();
+    return (await joined).roomId;
+  });
 } finally {
   await browser.close();
   report.ok = report.failures.length === 0;
