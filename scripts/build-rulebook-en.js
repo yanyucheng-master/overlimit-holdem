@@ -148,11 +148,12 @@ const SECTIONS = {
         <p>Pick Standard or Overdrive. Skills are not available yet, and Hand Rank Bonus is not paid. The other chapters of this rulebook describe the two-player game.</p>
         <ul>
           <li><strong>Format:</strong> everyone starts with 1000 chips. Lose them all and you are out; the last player left wins. No one can join after the start, and players who are out can keep watching.</li>
+          <li><strong>Watching:</strong> from the hand after you are out, you see every player's cards, folded ones included. The host can turn this off before the start; then the cards stay hidden until no people are left in the match. Once only bots and AI players remain, the match goes on at the usual speed, or you can skip to the end.</li>
           <li><strong>Blinds:</strong> start at 25 / 50 and go up every 8 hands.</li>
           <li><strong>Side pots:</strong> a player who is All In with fewer chips can win only the part they could match. The rest goes to a side pot for the remaining players.</li>
           <li><strong>Short All In:</strong> an All In that raises by less than the minimum does not let players who already acted raise again.</li>
           <li><strong>Split pots:</strong> chips that cannot be divided go to the first winner to the dealer's left.</li>
-          <li><strong>Showdown:</strong> players still in the hand show their cards; folded cards stay hidden. The full decks are published after the match so they can be checked.</li>
+          <li><strong>Showdown:</strong> players still in the hand show their cards; folded cards stay hidden, except from spectators. The full decks are published after the match so they can be checked.</li>
           <li><strong>Offline:</strong> an offline player checks or folds automatically. After 5 minutes a bot takes the seat. If a player leaves, a bot takes over at once.</li>
         </ul>
       </section>

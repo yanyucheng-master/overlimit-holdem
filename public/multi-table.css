@@ -64,6 +64,16 @@ body.salon-ui:has(#screen-multi.active) .app-shell { width: 100%; max-width: non
 .mt-invite > small { color: #a4adc6; font-size: 13px; }
 .mt-invite-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .mt-remove { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: #b6bfd8; font-size: 20px; cursor: pointer; }
+.mt-switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 52px; margin-top: 14px; padding: 8px 12px; border: 0; border-radius: 12px; background: rgba(16, 22, 44, .72); color: #e9eeff; font: inherit; text-align: left; cursor: pointer; }
+.mt-switch:disabled { cursor: default; }
+.mt-switch span { display: grid; gap: 2px; min-width: 0; }
+.mt-switch b { font-size: 15px; font-weight: 700; }
+.mt-switch small { color: #a4adc6; font-size: 13px; line-height: 1.45; }
+.mt-switch i { position: relative; flex: none; width: 44px; height: 26px; border-radius: 99px; background: #3a4262; transition: background .18s; }
+.mt-switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #e9eeff; transition: transform .18s; }
+.mt-switch[aria-checked="true"] i { background: #1c8c9c; }
+.mt-switch[aria-checked="true"] i::after { transform: translateX(18px); }
+.mt-switch:disabled i { opacity: .6; }
 .mt-host-tools { display: grid; gap: 12px; margin-top: 18px; }
 .mt-password { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .mt-password input { min-width: 0; min-height: 44px; font-size: 16px; }
@@ -184,11 +194,12 @@ body.salon-ui:has(#screen-multi.active) .app-shell { width: 100%; max-width: non
 .mt-status-line { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; min-height: 24px; }
 .mt-status { grid-column: 2; margin: 0; color: #b6c0da; font-size: 14px; font-weight: 600; line-height: 1.35; text-align: center; }
 .mt-status.is-mine { color: #ffe08a; font-weight: 800; }
-.mt-status-line:has(#btn-mt-here:not(.hidden)) { grid-template-columns: minmax(0, 1fr) auto; }
-.mt-status-line:has(#btn-mt-here:not(.hidden)) .mt-status { grid-column: 1; }
-.salon-ui #btn-mt-here { min-height: 40px; padding: 6px 16px; }
+.mt-status-line:has(> .button:not(.hidden)) { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.mt-status-line:has(> .button:not(.hidden)) .mt-status { grid-column: 1; }
+.salon-ui .mt-status-line > .button { min-height: 40px; padding: 6px 16px; font-size: 14px; white-space: nowrap; }
+.mt-status-line > .button.hidden { display: none; }
 .mt-clock { grid-column: 3; justify-self: end; padding-right: 6px; color: #dfe6ff; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.mt-status-line:has(#btn-mt-here:not(.hidden)) .mt-clock { display: none; }
+.mt-status-line:has(> .button:not(.hidden)) .mt-clock { display: none; }
 .is-urgent .mt-clock { color: #ff8b9c; }
 .mt-raise-row { display: grid; grid-template-columns: 64px 64px minmax(0, 1fr); align-items: center; gap: 8px; }
 .mt-raise-row button { min-height: 36px; border: 1px solid rgba(151, 109, 232, .42); border-radius: 9px; background: rgba(28, 15, 55, .5); color: #d6c8ff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -297,6 +308,9 @@ html[data-animation="low"] .is-thinking .mt-seat.is-turn :is(.mt-ring, .mt-avata
   .mt-dock-result { position: absolute; z-index: 1; inset: 6px 6px auto; display: grid; align-content: center; min-height: 70px; padding: 4px 8px; border-radius: 10px; background: #1b1506; color: #ffe5a3; font-size: 14px; font-weight: 700; line-height: 1.4; text-align: center; }
   .mt-dock-result:empty { display: none; }
   .mt-dock-result p { margin: 0; }
+  /* Spectators have no slider to cover: the result gets a line of its own, kept free so the table stays put. */
+  .mt-dock.is-watching .mt-dock-result { position: static; min-height: 46px; }
+  .mt-dock.is-watching .mt-dock-result:empty { display: grid; background: none; }
 }
 @media (max-width: 350px) {
   .mt-pod { width: 94px; }

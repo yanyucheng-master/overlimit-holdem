@@ -1388,6 +1388,10 @@
               <small id="mt-invite-title" data-i18n="multi.invite">邀请入座</small>
               <div id="mt-invite-list" class="mt-invite-list" role="group" aria-labelledby="mt-invite-title"></div>
             </div>
+            <button id="btn-mt-open-hands" class="mt-switch" type="button" role="switch" aria-checked="true" aria-labelledby="mt-open-hands-label" aria-describedby="mt-open-hands-note">
+              <span><b id="mt-open-hands-label" data-i18n="multi.openHands">出局后可看所有人的手牌</b><small id="mt-open-hands-note"></small></span>
+              <i aria-hidden="true"></i>
+            </button>
             <div id="mt-host-tools" class="mt-host-tools">
               <div class="mt-password">
                 <input id="mt-password" type="password" maxlength="16" autocomplete="new-password" enterkeyhint="done" placeholder="可选密码" data-i18n-placeholder="wait.passwordPh" data-i18n-attr="aria-label:modal.roomPassword" aria-label="房间密码" />
@@ -1420,7 +1424,7 @@
           </section>
           <section id="mt-dock" class="mt-dock" aria-label="玩家操作" data-i18n-attr="aria-label:game.actionsAria">
             <div id="mt-dock-result" class="mt-dock-result" aria-hidden="true"></div>
-            <div class="mt-status-line"><p id="mt-status" class="mt-status" role="status" aria-live="polite"></p><button id="btn-mt-here" class="button button-primary hidden" type="button" data-i18n="multi.back">我回来了</button><span id="mt-clock" class="mt-clock" role="timer" aria-label="剩余行动时间" data-i18n-attr="aria-label:table.turnTime"></span></div>
+            <div class="mt-status-line"><p id="mt-status" class="mt-status" role="status" aria-live="polite"></p><button id="btn-mt-here" class="button button-primary hidden" type="button" data-i18n="multi.back">我回来了</button><button id="btn-mt-skip" class="button button-secondary hidden" type="button"></button><span id="mt-clock" class="mt-clock" role="timer" aria-label="剩余行动时间" data-i18n-attr="aria-label:table.turnTime"></span></div>
             <div class="mt-raise-row">
               <button type="button" data-mt-preset="half" data-i18n="action.halfPot">半池</button>
               <button type="button" data-mt-preset="pot" data-i18n="action.pot">满池</button>

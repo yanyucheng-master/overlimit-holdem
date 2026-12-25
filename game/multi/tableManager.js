@@ -30,6 +30,7 @@ function makeSeat(fields) {
     aiLive: null,
     chips: TABLE_CONFIG.STARTING_STACK,
     place: 0,
+    skip: false, // out of the match and asking to skip to the end
     // Current hand
     cards: [],
     status: "active",
@@ -69,6 +70,8 @@ class TableManager {
       maxSeats,
       password,
       locale,
+      // Players who are out see every hand, even while other people are still playing.
+      openHands: true,
       hostId: null,
       phase: "waiting",
       seats: [],

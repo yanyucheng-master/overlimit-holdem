@@ -126,6 +126,13 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     return null;
   }));
 
+  on("table:open-hands", "response", (payload) => asHost((table) => {
+    if (typeof payload.on !== "boolean") return fail("bad_request");
+    table.openHands = payload.on;
+    engine.sendState(table);
+    return null;
+  }));
+
   on("table:start", "response", () => asHost((table, host) => engine.start(table, host.playerId)));
 
   on("table:action", "action", (payload) => {
@@ -141,6 +148,13 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     if (!found) return fail("no_table");
     engine.comeBack(found.table, found.seat);
     return null;
+  });
+
+  on("table:skip", "response", (payload) => {
+    const found = mine();
+    if (!found) return fail("no_table");
+    if (typeof payload.on !== "boolean") return fail("bad_request");
+    return engine.setSkip(found.table, found.seat, payload.on);
   });
 
   on("table:again", "response", () => {

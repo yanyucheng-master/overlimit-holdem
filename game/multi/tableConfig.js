@@ -19,8 +19,6 @@ const TABLE_TIMING = Object.freeze({
   /** Later turns of a player who is offline or away. */
   ABSENT_TURN_MS: 1_200,
   BOT_THINK_MS: 1_100,
-  /** Nobody human is still playing: finish the match quickly. */
-  SPECTATOR_THINK_MS: 350,
   DEAL_MS: 900,
   STREET_MS: 900,
   /** Hands turn up under the all-in effect; leave time to look at them before the next card. */
@@ -28,7 +26,9 @@ const TABLE_TIMING = Object.freeze({
   RUNOUT_STREET_MS: 1_500,
   FOLD_RESULT_MS: 2_800,
   SHOWDOWN_RESULT_MS: 7_000,
-  SPECTATOR_RESULT_MS: 2_200,
+  /** Everyone still watching asked to skip to the end: the longest any step or result stays up. */
+  SKIP_STEP_MS: 120,
+  SKIP_RESULT_MS: 600,
   RECONNECT_TTL_MS: 5 * 60 * 1000,
   WAITING_RECONNECT_TTL_MS: 60 * 1000,
 });

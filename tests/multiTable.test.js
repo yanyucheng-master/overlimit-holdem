@@ -108,6 +108,133 @@ describe("多人牌桌流程", () => {
     expect(engine.tables.get(table.roomId)).toBe(table);
   });
 
+  /** Three people; H2 loses everything to H0 in the first hand, H1 folds. */
+  function knockOut({ openHands = true } = {}) {
+    const first = stackedDeck([["SA", "HA"], ["S2", "D7"], ["SK", "HK"]], ["C3", "D4", "H9", "CJ", "CQ"]);
+    const second = stackedDeck([["C5", "D8"], ["H6", "ST"]], ["C3", "D4", "H9", "CJ", "CQ"]);
+    const game = makeTable({ decks: [first, second] });
+    game.table.openHands = openHands;
+    game.begin();
+    game.play("allin");
+    game.play("allin");
+    // All in: no chips, but not out.
+    expect(game.table.seats[2]).toMatchObject({ chips: 0, status: "allin" });
+    expect(game.state(2).seats[1].cards).toEqual([]);
+    game.play("fold");
+    jest.advanceTimersByTime(TABLE_TIMING.RUNOUT_START_MS + TABLE_TIMING.RUNOUT_STREET_MS * 3);
+    expect(game.table).toMatchObject({ phase: "hand_end" });
+    expect(game.table.seats[2]).toMatchObject({ chips: 0, place: 3 });
+    return game;
+  }
+  const codes = (seat) => seat.cards.map((card) => card.code);
+
+  test("出局的人从下一手起看到所有手牌，包括弃牌；还在打的人看不到", () => {
+    const { table, state, inbox, play } = knockOut();
+    // The hand that beat them still hides what the third player folded.
+    expect(state(2)).toMatchObject({ watching: false, skip: null });
+    expect(state(2).seats[1].cards).toEqual([]);
+    jest.advanceTimersByTime(TABLE_TIMING.SHOWDOWN_RESULT_MS + TABLE_TIMING.DEAL_MS);
+    expect(table.handNo).toBe(2);
+    const holes = table.seats.map(codes);
+    expect(state(2)).toMatchObject({ watching: true, skip: null });
+    expect(state(2).seats.map(codes)).toEqual([holes[0], holes[1], []]);
+    expect(state(0)).toMatchObject({ watching: false });
+    expect(state(0).seats.map(codes)).toEqual([holes[0], [], []]);
+
+    const folded = table.turn.index;
+    play("fold");
+    expect(codes(state(2).seats[folded])).toEqual(holes[folded]);
+    const winner = 1 - folded;
+    expect(state(winner).seats[folded].cards).toEqual([]);
+    const sent = JSON.stringify(inbox.get(`s${winner}`).filter((entry) => entry.payload.handNo === 2));
+    holes[folded].forEach((code) => expect(sent).not.toContain(`"${code}"`));
+  });
+
+  test("房主关掉后，还有真人（包括掉线的）就看不到；只剩机器人时才公开", () => {
+    const { engine, table, state } = knockOut({ openHands: false });
+    jest.advanceTimersByTime(TABLE_TIMING.SHOWDOWN_RESULT_MS + TABLE_TIMING.DEAL_MS);
+    expect(state(2)).toMatchObject({ openHands: false, watching: false });
+    expect(state(2).seats.map((seat) => seat.cards.length)).toEqual([0, 0, 0]);
+    engine.disconnect(table, table.seats[0]);
+    engine.leave(table, table.seats[1]);
+    expect(state(2)).toMatchObject({ watching: false, skip: null });
+    engine.leave(table, table.seats[0]);
+    expect(state(2)).toMatchObject({ watching: true, skip: { mine: false, votes: 0, needed: 1, on: false } });
+    expect(state(2).seats.map((seat) => seat.cards.length)).toEqual([2, 2, 0]);
+  });
+
+  /** Everybody human is out; two of them keep watching the bots. */
+  function onlyBotsLeft(ai = null) {
+    const game = makeTable({ humans: 2, bots: 3, ai });
+    game.begin();
+    const { table, engine } = game;
+    clearTimeout(table.timer);
+    table.turn = null;
+    [0, 0, 2000, 2000, 1000].forEach((chips, index) => {
+      Object.assign(table.seats[index], { chips, totalBet: 0, streetBet: 0, place: chips ? 0 : 5 });
+      if (ai && index > 1) Object.assign(table.seats[index], { kind: "ai", model: { id: "m", name: "M" } });
+    });
+    engine.beginHand(table);
+    return game;
+  }
+
+  test("真人全部出局后照常速度；所有旁观者都选快进才加快，可以取消", () => {
+    const { engine, table, state } = onlyBotsLeft();
+    expect(state(0)).toMatchObject({ watching: true, skip: { mine: false, votes: 0, needed: 2, on: false } });
+    jest.advanceTimersByTime(TABLE_TIMING.DEAL_MS);
+    const before = table.actionLog.length;
+    jest.advanceTimersByTime(TABLE_TIMING.BOT_THINK_MS * 0.6);
+    expect(table.actionLog).toHaveLength(before);
+
+    expect(engine.setSkip(table, table.seats[0], true)).toEqual({ ok: true });
+    expect(state(1).skip).toEqual({ mine: false, votes: 1, needed: 2, on: false });
+    expect(engine.setSkip(table, table.seats[1], true)).toEqual({ ok: true });
+    expect(state(0).skip).toEqual({ mine: true, votes: 2, needed: 2, on: true });
+    jest.advanceTimersByTime(TABLE_TIMING.SKIP_STEP_MS);
+    expect(table.actionLog.length).toBeGreaterThan(before);
+    engine.setSkip(table, table.seats[1], false);
+    expect(state(0).skip.on).toBe(false);
+    // The one who was holding it up leaves: it starts without asking again.
+    engine.leave(table, table.seats[1]);
+    expect(state(0).skip.on).toBe(true);
+    for (let i = 0; i < 3000 && table.phase !== "game_over"; i += 1) jest.advanceTimersByTime(100);
+    expect(table.phase).toBe("game_over");
+    expect(state(0)).toMatchObject({ watching: false, skip: null });
+    expect(engine.setSkip(table, table.seats[0], true)).toEqual({ ok: false, error: "illegal" });
+  });
+
+  test("还有真人在打时不能快进", () => {
+    const { engine, table } = knockOut();
+    jest.advanceTimersByTime(TABLE_TIMING.SHOWDOWN_RESULT_MS);
+    expect(engine.setSkip(table, table.seats[2], true)).toEqual({ ok: false, error: "illegal" });
+    expect(engine.setSkip(table, table.seats[0], true)).toEqual({ ok: false, error: "illegal" });
+  });
+
+  test("有人旁观就继续用真实模型；快进后立刻改用本地机器人，迟到的模型回答不算数", async () => {
+    const asked = [];
+    let answerLate = null;
+    const ai = { models: [], timeoutOf: () => 25_000, decide: (view, { live }) => {
+      asked.push(live);
+      const decision = { action: view.legal.actions.includes("check") ? "check" : "fold", say: "", source: live ? "ai" : "local" };
+      return live ? new Promise((resolve) => { answerLate = () => resolve(decision); }) : Promise.resolve(decision);
+    } };
+    const { engine, table } = onlyBotsLeft(ai);
+    await jest.advanceTimersByTimeAsync(TABLE_TIMING.DEAL_MS + TABLE_TIMING.BOT_THINK_MS * 1.5);
+    expect(asked).toEqual([true]);
+    const slowTurn = table.turn.id;
+    engine.setSkip(table, table.seats[0], true);
+    engine.setSkip(table, table.seats[1], true);
+    await jest.advanceTimersByTimeAsync(TABLE_TIMING.SKIP_STEP_MS);
+    expect(asked[1]).toBe(false);
+    expect(table.turn?.id).not.toBe(slowTurn);
+    const log = table.actionLog.length;
+    answerLate();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(table.actionLog).toHaveLength(log);
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(asked.filter(Boolean)).toHaveLength(1);
+  });
+
   test("没人连续付两次大盲，剩两人时庄家付小盲", () => {
     const { engine, table, begin } = makeTable({ humans: 4 });
     begin();

@@ -49,37 +49,43 @@ function check(condition, what) {
 const cards = Object.fromEntries(createDeck().map((card) => [card.code, card]));
 const hand = (...codes) => codes.map((code) => cards[code]);
 
-/** A busy moment: everyone has bet, long names, big numbers, all the marks. */
+/**
+ * A busy moment: everyone has bet, long names, big numbers, all the marks. "watching" and
+ * "watched" are the same two moments for somebody who is out and sees every hand.
+ */
 function makeState(count, moment) {
   const names = ["一二三四五六七八", "WWWWWWWWWWWWWWWW", "火星来的浪人", "机器人", "Midnight Raven", "沉舟"];
   const kinds = ["human", "human", "ai", "bot", "ai", "human"];
   const models = [null, null, ai.find("minimax"), null, ai.find("deepseek"), null];
   const holes = [["SA", "HA"], ["SK", "DT"], ["CQ", "D8"], ["C3", "C4"], ["H9", "S9"], ["D2", "H7"]];
-  const show = moment === "showdown";
+  const out = moment.startsWith("watch");
+  const show = moment === "showdown" || moment === "watched";
   const seats = Array.from({ length: count }, (_v, i) => ({
     playerId: `S${i}`, name: names[i], kind: kinds[i], model: models[i], naming: false, botNo: kinds[i] === "bot" ? 3 : 0,
     aiLive: kinds[i] === "ai" ? i !== 4 : null, takenOver: false, online: i !== 5, away: false, left: false,
-    chips: 12345 - i * 1111, place: 0, status: show && i === 1 ? "folded" : i === 2 ? "allin" : "active",
-    streetBet: show ? 0 : 1250, totalBet: show ? 0 : 2500,
+    chips: out && i === 0 ? 0 : 12345 - i * 1111, place: out && i === 0 ? count : 0,
+    status: out && i === 0 ? "out" : (show || out) && i === 1 ? "folded" : i === 2 ? "allin" : "active",
+    streetBet: show || (out && i === 0) ? 0 : 1250, totalBet: show ? 0 : 2500,
     lastAction: { action: ["raise", "fold", "allin", "call", "check", "call"][i], to: 1250, paid: 1250 },
-    hasCards: true, cards: i === 0 || (show && i !== 1) ? hand(...holes[i]) : [],
+    hasCards: !out || i !== 0, cards: (out ? i !== 0 : i === 0 || (show && i !== 1)) ? hand(...holes[i]) : [],
   }));
   const id = "layout:1";
   return {
     roomId: "LAYOUT", seq: 1, serverNow: Date.now(), event: null, gameMode: "overdrive", phase: show ? "hand_end" : "river",
+    openHands: true, watching: out, skip: out ? { mine: true, votes: 1, needed: 2, on: false } : null,
     maxSeats: count, hasPassword: false, hostId: "S0", aiModels: ai.models, you: 0, handNo: 27, handId: "layout",
     blinds: { level: 4, small: 100, big: 200, handsLeft: 5, next: { level: 5, small: 150, big: 300 } },
     button: 1, smallBlind: 2 % count, bigBlind: count - 1, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
     pot: 15000, pots: [{ amount: 9000, eligible: [0, 2] }, { amount: 4000, eligible: [0] }, { amount: 2000, eligible: [0] }], currentBet: 1250,
     revealed: show, paused: false, commitment: null,
-    turn: show ? null : { seat: 0, id, startedAt: Date.now(), deadline: Date.now() + 30000, legal: { actions: ["fold", "call", "raise", "allin"], toCall: 1250, minRaiseTo: 2500, maxRaiseTo: 12345, allInTo: 13595 } },
+    turn: show ? null : { seat: out ? count - 1 : 0, id, startedAt: Date.now(), deadline: Date.now() + 30000, legal: out ? null : { actions: ["fold", "call", "raise", "allin"], toCall: 1250, minRaiseTo: 2500, maxRaiseTo: 12345, allInTo: 13595 } },
     result: show ? {
       handNo: 27, handId: "layout", reason: "showdown", pot: 15000, refund: null, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
       pots: [{ amount: 11000, eligible: [0, 2], winners: [{ seat: 2, amount: 11000 }] }, { amount: 4000, eligible: [0], winners: [{ seat: 0, amount: 4000 }] }],
-      hands: [{ seat: 0, handName: "葫芦", category: 7, bestFive: ["SQ", "HQ", "DQ", "SA", "HA"] }, { seat: 2, handName: "四条", category: 8, bestFive: ["SQ", "HQ", "DQ", "CQ", "CT"] }],
+      hands: [{ seat: out && count > 2 ? 3 % count || 1 : 0, handName: "葫芦", category: 7, bestFive: ["SQ", "HQ", "DQ", "SA", "HA"] }, { seat: 2, handName: "四条", category: 8, bestFive: ["SQ", "HQ", "DQ", "CQ", "CT"] }],
       net: seats.map((_seat, i) => (i === 2 ? 8500 : -2500)), out: [],
     } : null,
-    hint: { handName: "葫芦", category: 7 }, seats,
+    hint: out ? null : { handName: "葫芦", category: 7 }, seats,
   };
 }
 
@@ -110,6 +116,11 @@ function auditLayout() {
     if (seen(node) && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline") problems.push(`text cut off in ${name(node)}: ${node.textContent}`);
     if (seen(node) && parseFloat(getComputedStyle(node).fontSize) < 11) problems.push(`text too small in ${name(node)}`);
   });
+  // What a spectator reads in the dock must not lie on top of itself.
+  const dock = [...document.querySelectorAll("#mt-status, .mt-status-line > .button, #mt-dock-result p")].filter(seen);
+  dock.forEach((node, at) => dock.slice(at + 1).forEach((other) => {
+    if (overlap(box(node), box(other))) problems.push(`${name(node)} covers ${name(other)} in the dock`);
+  }));
   document.querySelectorAll(".mt-dock button, .mt-topbar button").forEach((node) => {
     if (!seen(node)) return;
     const own = box(node);
@@ -120,7 +131,7 @@ function auditLayout() {
   return problems;
 }
 
-const server = createAppServer({ matchmakingAutoStart: false, ai, tableTiming: { BOT_THINK_MS: 60, DEAL_MS: 60, STREET_MS: 60, RUNOUT_START_MS: 120, RUNOUT_STREET_MS: 60, FOLD_RESULT_MS: 250, SHOWDOWN_RESULT_MS: 500, SPECTATOR_THINK_MS: 5, SPECTATOR_RESULT_MS: 20 } });
+const server = createAppServer({ matchmakingAutoStart: false, ai, tableTiming: { BOT_THINK_MS: 60, DEAL_MS: 60, STREET_MS: 60, RUNOUT_START_MS: 120, RUNOUT_STREET_MS: 60, FOLD_RESULT_MS: 250, SHOWDOWN_RESULT_MS: 500, SKIP_STEP_MS: 5, SKIP_RESULT_MS: 20 } });
 await new Promise((resolve) => server.httpServer.listen(0, "127.0.0.1", resolve));
 const BASE = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch(chromiumLaunchOptions({ headless: true }));
@@ -144,7 +155,8 @@ async function layouts() {
     for (const locale of ["zh-CN", "en-US"]) {
       const page = await open("layout", { width, height, locale, animation: "low" });
       for (const count of [2, 3, 4, 5, 6]) {
-        for (const moment of ["turn", "showdown"]) {
+        for (const moment of ["turn", "showdown", "watching", "watched"]) {
+          if (count === 2 && moment.startsWith("watch")) continue; // tables start with three seats
           await page.evaluate((next) => {
             sessionStorage.setItem("overlimit_table_session_v1", JSON.stringify({ roomId: "LAYOUT", playerId: "S0", token: "x" }));
             state.playerId = "S0";
@@ -250,6 +262,66 @@ async function flow() {
   await guest.context().close();
 }
 
+/** Out of the match: what a spectator sees with people still playing, and once only bots are left. */
+async function watching() {
+  const host = await open("Host");
+  const guest = await open("Guest", { width: 390, height: 844 });
+  await host.click("#btn-open-multi");
+  await host.click('[data-mt-seats="5"]');
+  await host.click("#btn-mt-create");
+  await host.locator("#mt-waiting").waitFor();
+  const code = await host.locator("#mt-room-id").textContent();
+  await guest.click("#btn-open-join");
+  await guest.fill("#input-room", code);
+  await guest.click("#btn-join");
+  await guest.locator("#mt-waiting").waitFor();
+  const theSwitch = (page) => page.locator("#btn-mt-open-hands");
+  check(await theSwitch(host).getAttribute("aria-checked") === "true", "open hands start switched on");
+  check(await theSwitch(guest).isDisabled(), "a guest sees the switch but cannot turn it");
+  await theSwitch(host).click();
+  await guest.waitForFunction(() => document.getElementById("btn-mt-open-hands").getAttribute("aria-checked") === "false");
+  if (OUT) await guest.waitForTimeout(400);
+  await shoot(guest, "watch-switch-off");
+  await theSwitch(host).click();
+  await guest.waitForFunction(() => document.getElementById("btn-mt-open-hands").getAttribute("aria-checked") === "true");
+  for (let bot = 0; bot < 3; bot += 1) await host.locator(".mt-add", { hasText: "机器人" }).click();
+  await host.locator(".mt-row.is-bot").nth(2).waitFor();
+  await host.click("#btn-mt-start");
+  await host.locator("#mt-self-cards .card").nth(1).waitFor();
+
+  // Take chips away between two hands instead of waiting for luck.
+  const table = server.tables.get(code);
+  const bust = (index) => {
+    const seat = table.seats[index];
+    clearTimeout(table.timer);
+    table.turn = null;
+    table.seats.forEach((other) => { other.chips += other.totalBet; other.totalBet = 0; other.streetBet = 0; });
+    table.seats[4].chips += seat.chips;
+    Object.assign(seat, { chips: 0, place: table.seats.filter((other) => other.chips > 0).length + 1 });
+    server.tableEngine.beginHand(table);
+  };
+  bust(1);
+  await guest.locator("#mt-dock.is-watching").waitFor();
+  await guest.waitForFunction(() => document.querySelectorAll(".mt-pod-cards.is-open").length === 4);
+  check(/能看到所有人的手牌/.test(await guest.locator("#mt-status").textContent()), "the spectator is told what is visible");
+  check(await guest.locator("#btn-mt-skip").isHidden(), "no skipping while a person still plays");
+  check(await host.locator(".mt-pod-cards.is-open").count() === 0, "the player still in sees nobody's cards");
+  await shoot(guest, "watch-with-people");
+
+  bust(0);
+  for (const page of [host, guest]) await page.locator("#btn-mt-skip:not(.hidden)").waitFor();
+  check(/0\/2/.test(await host.locator("#btn-mt-skip").textContent()), "the button counts the spectators");
+  await shoot(host, "watch-bots");
+  await shoot(guest, "watch-bots-phone");
+  await host.click("#btn-mt-skip");
+  await guest.waitForFunction(() => /1\/2/.test(document.getElementById("btn-mt-skip").textContent));
+  await guest.click("#btn-mt-skip");
+  await Promise.all([host, guest].map((page) => page.locator("#mt-over-modal:not(.hidden)").waitFor({ timeout: 60000 })));
+  check(await guest.locator("#mt-fairness.is-bad").count() === 0, "every deck passes the check after skipping");
+  await host.context().close();
+  await guest.context().close();
+}
+
 async function duel() {
   const page = await open("Duel");
   await page.click('[data-room-action="create"]');
@@ -273,6 +345,7 @@ async function duel() {
 try {
   await layouts();
   await flow();
+  await watching();
   await duel();
 } catch (error) {
   failures.push(error.stack || String(error));

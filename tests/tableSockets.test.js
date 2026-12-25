@@ -4,7 +4,7 @@ const { AiService } = require("../game/ai/aiService");
 const { readAiConfig } = require("../game/ai/config");
 const logger = require("../utils/logger");
 
-const FAST = { ACTION_MS: 4000, BOT_THINK_MS: 5, SPECTATOR_THINK_MS: 2, DEAL_MS: 5, STREET_MS: 5, RUNOUT_START_MS: 5, RUNOUT_STREET_MS: 5, FOLD_RESULT_MS: 5, SHOWDOWN_RESULT_MS: 5, SPECTATOR_RESULT_MS: 2 };
+const FAST = { ACTION_MS: 4000, BOT_THINK_MS: 5, SKIP_STEP_MS: 2, DEAL_MS: 5, STREET_MS: 5, RUNOUT_START_MS: 5, RUNOUT_STREET_MS: 5, FOLD_RESULT_MS: 5, SHOWDOWN_RESULT_MS: 5, SKIP_RESULT_MS: 2 };
 
 describe("多人牌桌的联机流程", () => {
   let app;
@@ -73,11 +73,18 @@ describe("多人牌桌的联机流程", () => {
     expect(guest.state.seats[3]).toMatchObject({ naming: false, model: { id: "deepseek", name: "DeepSeek V4.1 Flash" } });
     expect(JSON.stringify(guest.state)).not.toMatch(/点到为止|sk-test/);
     expect(await host.ask("table:remove", { playerId: "GUEST" })).toEqual({ ok: false, error: "bad_request" });
+    expect(guest.state.openHands).toBe(true);
+    expect(await guest.ask("table:open-hands", { on: false })).toEqual({ ok: false, error: "not_host" });
+    expect(await host.ask("table:open-hands", { on: "no" })).toEqual({ ok: false, error: "bad_request" });
+    expect(await host.ask("table:open-hands", { on: false })).toEqual({ ok: true });
+    await until(() => guest.state.openHands === false, "the switch");
 
     const lines = [];
     guest.on("table:say", (line) => lines.push(line));
     expect(await host.ask("table:start")).toEqual({ ok: true });
     await until(() => [host, guest].some((client) => client.state.turn?.legal), "a human turn");
+    expect(await host.ask("table:open-hands", { on: true })).toEqual({ ok: false, error: "started" });
+    expect(await host.ask("table:skip", { on: true })).toEqual({ ok: false, error: "illegal" });
     const late = await connect("LATE");
     expect(await late.ask("table:join", { roomId: made.roomId, password: "88" })).toEqual({ ok: false, error: "started" });
 

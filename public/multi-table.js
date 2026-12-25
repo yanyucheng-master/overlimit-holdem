@@ -17,7 +17,7 @@
     board: $("mt-board"), pot: $("mt-pot"), potValue: $("mt-pot-value"), sidePots: $("mt-side-pots"), result: $("mt-result"), dockResult: $("mt-dock-result"),
     blinds: $("mt-blinds"), self: $("mt-self"), selfCards: $("mt-self-cards"), selfName: $("mt-self-name"), selfChips: $("mt-self-chips"),
     selfNet: $("mt-self-net"), selfHand: $("mt-self-hand"), selfMarks: $("mt-self-marks"), selfBet: $("mt-self-bet"),
-    dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), clock: $("mt-clock"), raise: $("mt-raise"),
+    dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), skip: $("btn-mt-skip"), openHands: $("btn-mt-open-hands"), clock: $("mt-clock"), raise: $("mt-raise"),
     raiseValue: $("mt-raise-value"), callLabel: $("mt-call-label"), callAmount: $("mt-call-amount"), allInValue: $("mt-allin-value"),
     createModal: $("mt-create-modal"), leaveModal: $("mt-leave-modal"), historyModal: $("mt-history-modal"), overModal: $("mt-over-modal"),
     actions: [...document.querySelectorAll("[data-mt-action]")], presets: [...document.querySelectorAll("[data-mt-preset]")],
@@ -190,6 +190,11 @@
     $("btn-mt-start").disabled = !ready;
     $("btn-mt-start").textContent = ready ? t("multi.start") : t("multi.startNeed");
     $("btn-mt-password").textContent = table.hasPassword ? t("wait.pwdOn") : t("wait.setPassword");
+
+    // Everybody sees the switch, only the host can turn it.
+    ui.openHands.setAttribute("aria-checked", String(table.openHands));
+    ui.openHands.disabled = !host;
+    $("mt-open-hands-note").textContent = t(table.openHands ? "multi.openHandsOn" : "multi.openHandsOff");
 
     const list = $("mt-waiting-seats");
     list.textContent = "";
@@ -367,9 +372,11 @@
       pod.act.dataset.action = seat.lastAction?.action || "";
       pod.bet.textContent = seat.streetBet ? amount(seat.streetBet) : "";
       renderMarks(pod.marks, seat, index);
-      const showing = isLive(seat) && seat.hasCards;
-      pod.cards.classList.toggle("is-open", seat.cards.length > 0);
-      renderCards(pod.cards, seat.cards, { count: showing ? 2 : 0, back: true, best: seat.cards.length ? best : null });
+      // Players who are out may also be sent folded hands; those stay up, dimmed like the seat.
+      const open = seat.cards.length > 0;
+      const showing = open || (isLive(seat) && seat.hasCards);
+      pod.cards.classList.toggle("is-open", open);
+      renderCards(pod.cards, seat.cards, { count: showing ? 2 : 0, back: true, best: open && isLive(seat) ? best : null });
     });
     pods.forEach((pod, key) => {
       if (keep.has(key)) return;
@@ -432,7 +439,11 @@
   function statusText() {
     const me = mySeat();
     const { turn } = table;
-    if (me.place > 1) return t("multi.out", { place: me.place });
+    if (me.place > 1) {
+      const place = t("multi.out", { place: me.place });
+      if (me.status !== "out" || table.phase === "game_over") return place;
+      return `${place} · ${t(table.watching ? "multi.watchOpen" : "multi.watchClosed")}`;
+    }
     if (table.paused) return t("multi.paused");
     if (me.away) return t("multi.away");
     if (turn?.legal) return turn.legal.toCall ? t("multi.yourTurnCall", { amount: amount(turn.legal.toCall) }) : t("multi.yourTurn");
@@ -451,8 +462,16 @@
     ui.status.classList.toggle("is-mine", Boolean(legal));
     ui.here.classList.toggle("hidden", !me.away || me.place > 1);
     ui.dock.classList.toggle("is-mine", Boolean(legal));
-    // The dock shrinks for spectators, but not while the hand that beat them is still on show.
-    ui.dock.classList.toggle("is-watching", me.place > 1 && table.phase !== "hand_end");
+    // The dock shrinks for spectators from the next hand on: the one that beat them stays on show.
+    ui.dock.classList.toggle("is-watching", me.status === "out");
+    const { skip } = table;
+    ui.skip.classList.toggle("hidden", !skip);
+    if (skip) {
+      const waiting = skip.mine && !skip.on;
+      ui.skip.textContent = `${t(skip.mine ? "multi.skipStop" : "multi.skip")}${skip.needed > 1 ? ` ${skip.votes}/${skip.needed}` : ""}`;
+      ui.skip.title = waiting ? t("multi.skipWait") : "";
+      ui.skip.setAttribute("aria-pressed", String(skip.mine));
+    }
 
     const passive = can("check") ? "check" : "call";
     ui.actions.forEach((button) => {
@@ -542,7 +561,8 @@
     runClock();
     if (table.phase === "game_over") renderGameOver();
     else setModalVisible(ui.overModal, false);
-    if (event) playEvent(event);
+    // Skipping to the end goes by too fast for sounds and effects.
+    if (event && !table.skip?.on) playEvent(event);
     updateAmbientAudio();
   }
 
@@ -724,6 +744,8 @@
   $("btn-mt-again").addEventListener("click", () => ask("table:again"));
   $("btn-mt-start").addEventListener("click", () => ask("table:start"));
   $("btn-mt-here").addEventListener("click", () => ask("table:back"));
+  ui.skip.addEventListener("click", () => ask("table:skip", { on: !table?.skip?.mine }));
+  ui.openHands.addEventListener("click", () => ask("table:open-hands", { on: !table.openHands }));
   $("btn-mt-history").addEventListener("click", () => {
     renderHistory();
     setModalVisible(ui.historyModal, true);

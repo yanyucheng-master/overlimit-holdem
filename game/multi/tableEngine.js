@@ -21,7 +21,7 @@ const isOnline = (seat) => isHuman(seat) && Boolean(seat.socketId);
 
 /**
  * Runs a multiplayer table: deals, turns, timers, settlement and elimination. The server is
- * the only judge; each player is sent a snapshot that never holds another live hand.
+ * the only judge; a player still in the match is never sent another live hand.
  */
 class TableEngine {
   constructor({
@@ -68,6 +68,9 @@ class TableEngine {
       phase: table.phase,
       maxSeats: table.maxSeats,
       hasPassword: Boolean(table.password),
+      openHands: table.openHands,
+      watching: inHand && this.seesAllHands(table, viewer),
+      skip: this.skipState(table, viewer),
       hostId: table.hostId,
       aiModels: this.ai?.models || [],
       you,
@@ -116,15 +119,31 @@ class TableEngine {
         totalBet: seat.totalBet,
         lastAction: seat.lastAction,
         hasCards: seat.cards.length > 0,
-        cards: this.cardsFor(table, seat, index === you),
+        cards: this.cardsFor(table, seat, viewer),
       })),
     };
   }
 
-  /** A hand is shown to its owner, and to everyone once it is tabled. Folded hands never are. */
-  cardsFor(table, seat, own) {
-    if (own || (table.revealed && betting.isLive(seat))) return seat.cards;
+  /**
+   * A hand is shown to its owner, and to everyone once it is tabled. Folded hands are only ever
+   * shown to players who are out.
+   */
+  cardsFor(table, seat, viewer) {
+    if (seat === viewer || (table.revealed && betting.isLive(seat)) || this.seesAllHands(table, viewer)) return seat.cards;
     return [];
+  }
+
+  /**
+   * "out" starts with the hand after the one that beat them. Zero chips would not do as a test:
+   * a player who is all in has none either. While other people still play, the host decides.
+   */
+  seesAllHands(table, viewer) {
+    return viewer.status === "out" && (table.openHands || !this.peopleLeft(table));
+  }
+
+  /** Somebody human can still win this. A lost connection does not count as gone: they may return. */
+  peopleLeft(table) {
+    return table.seats.some((seat) => isHuman(seat) && !seat.place);
   }
 
   handHint(cards, board) {
@@ -156,9 +175,39 @@ class TableEngine {
     this.tables.destroy(table);
   }
 
-  /** Someone human still has chips and is here: only then are players worth waiting for. */
-  humanPlaying(table) {
-    return table.seats.some((seat) => isOnline(seat) && seat.chips + seat.totalBet > 0);
+  // —— Watching ——
+
+  /** Only bots and AI players are left, and everyone who is still here asked to skip to the end. */
+  isSkipping(table) {
+    const watchers = table.seats.filter(isOnline);
+    return watchers.length > 0 && !this.peopleLeft(table) && watchers.every((seat) => seat.skip);
+  }
+
+  /** What the skip button needs to know, or null while there is nothing to skip. */
+  skipState(table, viewer) {
+    if (["waiting", "game_over"].includes(table.phase) || viewer.status !== "out" || this.peopleLeft(table)) return null;
+    const watchers = table.seats.filter(isOnline);
+    return { mine: viewer.skip, votes: watchers.filter((seat) => seat.skip).length, needed: watchers.length, on: this.isSkipping(table) };
+  }
+
+  setSkip(table, seat, on) {
+    if (!this.skipState(table, seat)) return { ok: false, error: "illegal" };
+    seat.skip = on;
+    this.sendState(table);
+    this.hurryAlong(table);
+    return { ok: true };
+  }
+
+  /** Skipping has just begun: do not sit out the wait that is already running. */
+  hurryAlong(table) {
+    if (!this.isSkipping(table) || table.paused) return;
+    if (table.turn) this.armTurn(table);
+    else if (table.phase === "hand_end") this.later(table, this.timing.SKIP_RESULT_MS, () => this.beginHand(table));
+  }
+
+  /** How long one step takes: the usual time, or hardly any while skipping. */
+  step(table, ms) {
+    return this.isSkipping(table) ? Math.min(ms, this.timing.SKIP_STEP_MS) : ms;
   }
 
   // —— Match flow ——
@@ -171,6 +220,7 @@ class TableEngine {
     table.seats.forEach((seat) => {
       seat.chips = TABLE_CONFIG.STARTING_STACK;
       seat.place = 0;
+      seat.skip = false;
       seat.style = STYLES[seat.character?.style] || STYLES[BOT_STYLES[Math.floor(this.random() * BOT_STYLES.length)]];
     });
     table.startSeats = table.seats.length;
@@ -218,7 +268,7 @@ class TableEngine {
     table.lastRaise = big;
     this.logger.info("TABLE", "新一手", { roomId: table.roomId, handNo: table.handNo, players: alive.length });
     this.sendState(table, { type: "hand", levelUp: Boolean(before && before.level !== table.blinds.level) });
-    this.later(table, this.timing.DEAL_MS, () => this.advance(table, table.bigBlindIndex));
+    this.later(table, this.step(table, this.timing.DEAL_MS), () => this.advance(table, table.bigBlindIndex));
   }
 
   /** The big blind always moves on to the next player with chips, so nobody posts it twice in a row. */
@@ -283,10 +333,10 @@ class TableEngine {
       betting.returnUncalled(table);
       table.revealed = true;
       this.sendState(table, { type: "runout" });
-      this.later(table, this.timing.RUNOUT_START_MS, () => this.nextStreet(table));
+      this.later(table, this.step(table, this.timing.RUNOUT_START_MS), () => this.nextStreet(table));
       return;
     }
-    const wait = table.revealed ? this.timing.RUNOUT_STREET_MS : this.timing.STREET_MS;
+    const wait = this.step(table, table.revealed ? this.timing.RUNOUT_STREET_MS : this.timing.STREET_MS);
     this.sendState(table);
     this.later(table, wait, () => (table.phase === "river" ? this.settle(table, "showdown") : this.nextStreet(table)));
   }
@@ -337,7 +387,7 @@ class TableEngine {
     this.sendState(table, { type: "result" });
 
     let wait = showdown ? this.timing.SHOWDOWN_RESULT_MS : this.timing.FOLD_RESULT_MS;
-    if (!this.humanPlaying(table)) wait = Math.min(wait, this.timing.SPECTATOR_RESULT_MS);
+    if (this.isSkipping(table)) wait = Math.min(wait, this.timing.SKIP_RESULT_MS);
     this.later(table, wait, () => this.beginHand(table));
   }
 
@@ -382,7 +432,7 @@ class TableEngine {
     table.seats.forEach((seat) => {
       Object.assign(seat, {
         chips: TABLE_CONFIG.STARTING_STACK, place: 0, cards: [], status: "active", streetBet: 0, totalBet: 0,
-        lastAction: null, away: false, timeouts: 0, aiLive: null,
+        lastAction: null, away: false, timeouts: 0, aiLive: null, skip: false,
       });
     });
     Object.assign(table, {
@@ -426,8 +476,7 @@ class TableEngine {
   }
 
   botThinkMs(table) {
-    if (!this.humanPlaying(table)) return this.timing.SPECTATOR_THINK_MS;
-    return Math.round(this.timing.BOT_THINK_MS * (0.7 + this.random() * 0.6));
+    return this.step(table, Math.round(this.timing.BOT_THINK_MS * (0.7 + this.random() * 0.6)));
   }
 
   turnTimedOut(table, turnId) {
@@ -446,9 +495,9 @@ class TableEngine {
   async askAi(table, seat, turnId) {
     try {
       const view = this.viewFor(table, table.turn.index);
-      // The API is only for tables where somebody human is playing.
+      // The API is only for tables where somebody is here to play or watch.
       const decision = await this.ai.decide(view, {
-        model: seat.model?.id, character: seat.character, locale: table.locale, live: this.humanPlaying(table),
+        model: seat.model?.id, character: seat.character, locale: table.locale, live: table.seats.some(isOnline) && !this.isSkipping(table),
       });
       if (table.turn?.id !== turnId) return;
       seat.aiLive = decision.source === "ai";
@@ -607,6 +656,8 @@ class TableEngine {
     }
     this.refreshTurn(table, seat);
     this.sendState(table);
+    // The one who left may have been the only one not skipping.
+    this.hurryAlong(table);
   }
 }
 
