@@ -13,7 +13,11 @@ describe("多人牌桌的联机流程", () => {
   const ai = new AiService({
     logger,
     config: readAiConfig({ GAME_AI_API_KEY: "sk-test" }),
-    fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"action":"call","say":"跟。"}' } }] }) }),
+    fetchImpl: async (_url, { body }) => {
+      const naming = JSON.parse(body).messages.length === 1;
+      const content = naming ? '{"players":[{"name":"夜鸦","style":"tricky","voice":"点到为止"}]}' : '{"action":"call","say":"跟。"}';
+      return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
+    },
   });
 
   beforeAll(async () => {
@@ -58,11 +62,16 @@ describe("多人牌桌的联机流程", () => {
     expect(await guest.ask("table:add", { kind: "bot" })).toEqual({ ok: false, error: "not_host" });
     expect(await host.ask("table:start")).toEqual({ ok: false, error: "need_players" });
     expect(await host.ask("table:add", { kind: "bot" })).toEqual({ ok: true });
-    expect(await host.ask("table:add", { kind: "ai" })).toEqual({ ok: true });
+    expect(await host.ask("table:add", { kind: "ai", model: "grok" })).toEqual({ ok: false, error: "ai_off" });
+    expect(await host.ask("table:add", { kind: "ai" })).toEqual({ ok: false, error: "ai_off" });
+    expect(await host.ask("table:add", { kind: "ai", model: "deepseek" })).toEqual({ ok: true });
     expect(await host.ask("table:add", { kind: "bot" })).toEqual({ ok: false, error: "full" });
     await until(() => guest.state?.seats.length === 4, "four seats");
     expect(guest.state.seats.map((seat) => seat.kind)).toEqual(["human", "human", "bot", "ai"]);
-    expect(guest.state).toMatchObject({ aiAvailable: true, hasPassword: true, hostId: "HOST", you: 1 });
+    expect(guest.state).toMatchObject({ aiModels: [{ id: "deepseek", name: "DeepSeek V4.1 Flash" }], hasPassword: true, hostId: "HOST", you: 1 });
+    await until(() => guest.state.seats[3].name === "夜鸦", "the nickname");
+    expect(guest.state.seats[3]).toMatchObject({ naming: false, model: { id: "deepseek", name: "DeepSeek V4.1 Flash" } });
+    expect(JSON.stringify(guest.state)).not.toMatch(/点到为止|sk-test/);
     expect(await host.ask("table:remove", { playerId: "GUEST" })).toEqual({ ok: false, error: "bad_request" });
 
     const lines = [];
@@ -149,20 +158,22 @@ describe("多人牌桌的联机流程", () => {
     const host = await connect("DUEL");
     const joined = new Promise((resolve) => host.once("room_joined", resolve));
     host.emit("create_room", { playerName: "DUEL", playerId: "DUEL", gameMode: "standard", skillMode: "off" });
-    expect(await joined).toMatchObject({ aiAvailable: true });
+    expect(await joined).toMatchObject({ aiModels: [{ id: "deepseek" }] });
     const spoke = new Promise((resolve) => host.once("bot_say", resolve));
     host.on("player_turn", (turn) => {
       if (turn.playerId !== "DUEL") return;
       host.emit("player_action", { action: turn.validActions.includes("check") ? "check" : "call", handId: turn.handId, turnId: turn.turnId });
     });
-    host.emit("room:invite_ai");
+    host.on("room_state", (state) => { host.room = state; });
+    host.emit("room:invite_ai", { model: "deepseek" });
     expect(await spoke).toMatchObject({ text: "跟。" });
+    expect(host.room.players[1]).toMatchObject({ isBot: true, name: "夜鸦", aiModel: { name: "DeepSeek V4.1 Flash" } });
 
     const skills = new Promise((resolve) => host.once("room_joined", resolve));
     host.emit("create_room", { playerName: "DUEL", playerId: "DUEL", gameMode: "standard", skillMode: "abyss" });
     await skills;
     const refused = new Promise((resolve) => host.once("action_error", resolve));
-    host.emit("room:invite_ai");
+    host.emit("room:invite_ai", { model: "deepseek" });
     expect(await refused).toEqual({ message: "现在不能邀请 AI" });
   }, 15000);
 });

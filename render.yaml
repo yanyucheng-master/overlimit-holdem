@@ -7,6 +7,12 @@ services:
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
-      # AI players stay hidden until this is set. Enter it in the Render dashboard, never here.
+      # An AI model stays hidden until its key is set. Enter keys in the Render dashboard, never here.
       - key: GAME_AI_API_KEY
+        sync: false
+      - key: GAME_AI_KIMI_API_KEY
+        sync: false
+      - key: GAME_AI_MINIMAX_API_KEY
+        sync: false
+      - key: GAME_AI_GROK_API_KEY
         sync: false

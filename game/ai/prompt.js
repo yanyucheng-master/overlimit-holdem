@@ -6,19 +6,19 @@
  * strangers, and the model only needs seat numbers.
  */
 const RULES = {
-  zh: `你在一张无限注德州扑克牌桌上，扮演下面这个角色，每次轮到你时决定一个动作。这是没有真钱的游戏。
+  zh: `你在一张无限注德州扑克牌桌上，每次轮到你时决定一个动作。这是没有真钱的游戏。
 规则：
 - 只能从 legal 里选一个动作。raise 的 amount 是「加注到」的总额，必须在 minRaiseTo 和 maxRaiseTo 之间，取整数。
 - winChance 是服务器按你看得到的牌估算的胜率，potOdds 是跟注需要的最低胜率。胜率明显低于 potOdds 时通常应该弃牌；胜率高时要敢下注。
-- 按角色的性格偏离最优打法是可以的，但不要白白送筹码。
-- say 是你这时对全桌说的一句话，最多 24 个字，符合角色口吻。大约三次里说一次，其余留空字符串。不能说出或暗示自己真实的底牌，不能骂人，不谈政治、色情和真钱赌博。
+- 可以按自己的打法偏离最优选择，但不要白白送筹码。
+- say 是你这时对全桌说的一句话，最多 24 个字，保持自己的说话风格。大约三次里说一次，其余留空字符串。不能说出或暗示自己真实的底牌，不能骂人，不谈政治、色情和真钱赌博。
 只输出一个 JSON 对象，例如 {"action":"raise","amount":300,"say":""}。`,
-  en: `You sit at a no-limit Texas Hold'em table and play the character below. Each time it is your turn, choose one action. This is a game without real money.
+  en: `You sit at a no-limit Texas Hold'em table. Each time it is your turn, choose one action. This is a game without real money.
 Rules:
 - Choose one action from "legal". For raise, "amount" is the total you raise TO: a whole number between minRaiseTo and maxRaiseTo.
 - winChance is the server's estimate from the cards you can see; potOdds is the chance you need for a call to pay. Usually fold when winChance is clearly below potOdds, and bet your good hands.
-- You may stray from perfect play to suit the character, but do not throw chips away.
-- "say" is one line to the table, 60 characters at most, in character. Speak about one time in three, otherwise leave it empty. Never state or hint at your real hole cards, never insult anyone, and keep away from politics, sex and real-money gambling.
+- You may stray from perfect play to suit your own style, but do not throw chips away.
+- "say" is one line to the table, 60 characters at most, in your own manner. Speak about one time in three, otherwise leave it empty. Never state or hint at your real hole cards, never insult anyone, and keep away from politics, sex and real-money gambling.
 Reply with one JSON object only, for example {"action":"raise","amount":300,"say":""}.`,
 };
 const SUITS = { S: "♠", H: "♥", C: "♣", D: "♦" };
@@ -46,12 +46,43 @@ function describe(view, winChance) {
   };
 }
 
-function buildMessages(view, winChance, persona, locale) {
-  const lang = locale === "en-US" ? "en" : "zh";
+/** How each playing style is told to the model. The local bot that stands in plays the same style. */
+const STYLE_TEXT = {
+  steady: { zh: "稳健均衡，按胜率和赔率行动", en: "sound and balanced, guided by the odds" },
+  careful: { zh: "只打好牌，很少诈唬，下重注多半是真有货", en: "few hands, rare bluffs, big bets mean big hands" },
+  bold: { zh: "喜欢加注施压，经常诈唬", en: "loves to raise, apply pressure and bluff" },
+  loose: { zh: "什么牌都想跟进去看看，很少主动加注", en: "likes to call and see what happens, seldom raises" },
+  tricky: { zh: "爱设陷阱，好牌装弱，烂牌装强", en: "sets traps: strong hands played meekly, weak ones proudly" },
+};
+
+const NAMING = {
+  zh: (count) => `你将和真人一起坐上一张没有真钱的德州扑克牌桌。请给自己起 ${count} 个不同的牌桌昵称，每个配一种打法和一种说话风格，像 ${count} 个不同的人。
+- name：2 到 6 个汉字，有个性、好念。不用真实人物、品牌或模型的名字，不带编号，不涉及政治、色情和脏话。
+- style：从 ${Object.keys(STYLE_TEXT).join("、")} 里选一个，尽量各不相同。
+- voice：一句话描述说话风格，20 字以内。
+只输出一个 JSON 对象：{"players":[{"name":"","style":"","voice":""}]}`,
+  en: (count) => `You are about to join people at a Texas Hold'em table played without real money. Give yourself ${count} different table nicknames, each with a playing style and a way of talking, like ${count} different people.
+- "name": 3 to 14 letters, characterful and easy to say. No real people, brands or model names, no numbering, nothing political, sexual or rude.
+- "style": one of ${Object.keys(STYLE_TEXT).join(", ")}; vary them as much as you can.
+- "voice": the way of talking in one short sentence, 60 characters at most.
+Reply with one JSON object only: {"players":[{"name":"","style":"","voice":""}]}`,
+};
+
+const langOf = (locale) => (locale === "en-US" ? "en" : "zh");
+
+function buildMessages(view, winChance, character, locale) {
+  const lang = langOf(locale);
+  const self = !character ? ""
+    : lang === "en" ? `\n\nYou call yourself "${character.name}". Playing style: ${STYLE_TEXT[character.style].en}. Way of talking: ${character.voice}`
+      : `\n\n你给自己起的名字是「${character.name}」。打法：${STYLE_TEXT[character.style].zh}。说话风格：${character.voice}`;
   return [
-    { role: "system", content: `${RULES[lang]}\n\n${persona[lang]}` },
+    { role: "system", content: `${RULES[lang]}${self}` },
     { role: "user", content: JSON.stringify(describe(view, winChance)) },
   ];
 }
 
-module.exports = { buildMessages };
+function buildNamingMessages(count, locale) {
+  return [{ role: "user", content: NAMING[langOf(locale)](count) }];
+}
+
+module.exports = { buildMessages, buildNamingMessages };

@@ -31,36 +31,41 @@
 - `game/multi/overdriveTable.js`：多人高爆发牌。
 - `game/multi/fastEval.js`、`equity.js`：快速比牌和胜率估算，发牌器、机器人和 AI 共用。
 - `game/bots/cardAwareBot.js`：会看牌的本地机器人。1v1 人机练习也用它下注。
-- `game/ai/`：AI 玩家。`persona` 决定性格，`aiService` 负责调用、限额和失败时的替补。
+- `game/ai/`：AI 玩家。`config` 列出可邀请的模型，`prompt` 是发给模型的内容，`aiService` 负责起名、决策、限额和失败时的替补。
 - `socket/tableHandlers.js`：`table:*` 事件。
 - `public/multi-table.js`、`multi-table.css`：等待室和牌桌。
 
 ## AI 玩家
 
-- 密钥只放在服务器环境变量里，仓库是公开的。没有密钥时，页面上不出现邀请 AI 的按钮。
+2026-12-25 晚按用户要求改成多模型：「玩家可以在创建房间那个界面自由邀请模型入座，名称就写模型本名；至于对局中的昵称，可以让他们自己起名」。原来固定的五个角色已经去掉。
+
+- 可邀请的模型：DeepSeek V4.1 Flash、Kimi K3.1 Pro、MiniMax M4、Grok 4.7。用户指定后三个用中等思考，Grok 先不限量。Kimi K3.2 Flash 的开放平台接口还没上线，上线后改 `GAME_AI_KIMI_MODEL`、`GAME_AI_KIMI_EFFORT` 和页面上的名称（`game/ai/config.js`）。
+- 昵称、打法和说话风格由模型一次起好几组，入座时随机取一组，避开同桌的名字。起名失败就用模型本名上桌。
+- 密钥只放在服务器环境变量里，仓库是公开的。没有密钥的模型不出现。
 - 模型只收到它自己座位能看到的信息：自己的底牌、公共牌、下注记录和服务器算好的胜率。不发送玩家昵称。
-- 模型只能从服务器给出的合法操作里选；超时（8 秒）、出错、格式不对、超出当日次数时，由同一性格的本地机器人代打。
+- 模型只能从服务器给出的合法操作里选；超时、出错、格式不对、超出当日次数时，由同样打法的本地机器人代打，座位上显示「代打」。
 - 场上没有存活的真人，或没有真人在线时，不调用接口。
-- 1v1 好友房（经典模式）也可以邀请 AI。人机练习仍是原来的预设机器人，不调用接口。
+- 1v1 好友房（经典模式）也可以邀请 AI。双人每步限时 30 秒，所以模型最多等 25 秒。人机练习仍是原来的预设机器人，不调用接口。
 
-| 环境变量 | 默认值 | 说明 |
+| 模型 | 密钥变量 | 默认设置 |
 | --- | --- | --- |
-| `GAME_AI_API_KEY` | 无 | 必填，不填就不开放 AI |
-| `GAME_AI_BASE_URL` | `https://api.deepseek.com` | 兼容 OpenAI 格式的接口 |
-| `GAME_AI_MODEL` | `deepseek-flash` | |
-| `GAME_AI_THINKING` | `low` | `off` 关闭思考，更快更省 |
-| `GAME_AI_TIMEOUT_MS` | `8000` | 超过就由本地机器人代打 |
-| `GAME_AI_DAILY_LIMIT` | `2000` | 全站 24 小时内的决策次数；服务重启会清零，所以还要靠预付余额兜底 |
-| `GAME_AI_MAX_CONCURRENT` | `8` | 同时进行的请求数 |
+| DeepSeek V4.1 Flash | `GAME_AI_API_KEY` | 低思考，每步最多 12 秒，每天 2000 次 |
+| Kimi K3.1 Pro | `GAME_AI_KIMI_API_KEY` | 中等思考（接口里的 `high`，只有 low / high / max 三档），25 秒，2000 次 |
+| MiniMax M4 | `GAME_AI_MINIMAX_API_KEY` | 中等思考，25 秒，2000 次 |
+| Grok 4.7 | `GAME_AI_GROK_API_KEY` | 中等思考，25 秒，不限次数 |
 
+每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
 
-`GAME_AI_API_KEY` 由用户在 Render 的 Environment 页面填写。建议单独建一个密钥并只充少量余额。
+- Kimi 要用开放平台的密钥。Kimi Code 会员密钥（`sk-kimi-` 开头）只能用于编程工具，填了也不会启用。
+- MiniMax 默认接国内站。国际站的密钥要另设 `GAME_AI_MINIMAX_BASE_URL=https://api.minimax.io/v1`。
+
+密钥由用户在 Render 的 Environment 页面填写，建议每个只充少量余额。每次调用会在 Render 日志里记下模型、耗时和 token 数，不记录密钥。
 
 ## 检查结果（2026-12-25）
 
-- **自动测试：**822 项通过 821 项。没过的是「浏览器首选语言检测」，旧版本在 Node 22 上同样不过，和这次改动无关。
+- **自动测试：**827 项通过 826 项。没过的是「浏览器首选语言检测」，旧版本在 Node 22 上同样不过，和这次改动无关。
 - **下注规则：**边池、不足额全下、奇数筹码、盲注轮转和筹码守恒都有测试（`tests/multiBetting.test.js`、`tests/multiTable.test.js`）。快速比牌与原来的比牌器对比 6 万手，0 处不同。
-- **界面：**`npm run verify:multi-table` 共 191 项全部通过。覆盖 9 种屏幕、中英文、2–6 人，两个浏览器打完一整场，以及 1v1 对 AI。
+- **界面：**`npm run verify:multi-table` 共 197 项全部通过。覆盖 9 种屏幕、中英文、2–6 人，两个浏览器打完一整场，以及 1v1 对 AI。
 - **原有功能：**大厅、规则书、单屏布局、技能动画、画质、联机同步、中英文检查都通过。
 - **仍有旧问题：**`npm run verify:interactions` 有 1–3 处不过（快速入门流程、对手情报下拉、切歌时中断的音频请求），旧版本也一样，所以 GitHub 上的检查可能仍显示红色。
 
@@ -77,12 +82,12 @@
 
 ## 没有验证的
 
-- **真实 AI：**没有密钥，只用假接口测过。填好密钥后要实测响应时间、费用和说话的效果。
+- **真实 AI：**DeepSeek 已在线上试过，每步 2–4 秒。Kimi、MiniMax、Grok 上线后要实测响应时间和费用。
 - **真手机：**只用浏览器模拟过手机屏幕。
 - **Render 免费档：**多桌同时进行时的表现没有压测。
 
 ## 交接：下一步
 
-1. 填好 `GAME_AI_API_KEY` 后，建一张多人桌和一个 1v1 好友房，各请一个 AI 打一场。
+1. 四个模型各请上桌打几手，看 Render 日志里的耗时和 token 数，必要时用环境变量调整思考强度和时限。
 2. 多人技能还没设计。恐吓、终局、偷取要先定义对谁生效、由谁付钱，建议先挑一小批适合多人的。
 3. 改多人规则时，同步 `game/multi/tableConfig.js`、中英文规则书的「多人牌桌」一节和本文件。英文规则书由 `node scripts/build-rulebook-en.js` 生成。

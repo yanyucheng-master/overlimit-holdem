@@ -83,7 +83,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
         handNo: room.handNo,
         hasPassword: Boolean(room.password),
         matchSource: room.matchSource,
-        aiAvailable: Boolean(ai?.available),
+        aiModels: ai?.models || [],
         playerId: player.playerId,
         reconnectToken: player.reconnectToken,
         players: roomManager.getPublicPlayers(room),
@@ -352,15 +352,15 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
     });
 
     // Instead of waiting for a friend, the host can play an AI player. Classic rooms only: it does not know the skills.
-    socket.on("room:invite_ai", () => {
+    socket.on("room:invite_ai", (rawPayload = {}) => {
       if (!allowRate("room")) return;
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return socket.emit("action_error", { message: "当前未加入房间" });
       const { room } = found;
-      const allowed = ai?.available && room.skillMode === "off" && !room.matchSource
+      const allowed = room.skillMode === "off" && !room.matchSource
         && room.phase === "waiting" && room.handNo === 0 && room.ownerPlayerId === room.players[found.playerIndex].playerId;
-      const persona = allowed ? ai.pickPersona([]) : null;
-      const added = persona ? roomManager.addBotPlayer(room, persona.name, persona.id) : { ok: false };
+      const model = allowed ? ai?.find(safePayload(rawPayload).model) : null;
+      const added = model ? roomManager.addBotPlayer(room, model.name, model) : { ok: false };
       if (!added.ok) return socket.emit("action_error", { message: "现在不能邀请 AI" });
       io.to(room.roomId).emit("player_joined", {
         roomId: room.roomId,
@@ -368,6 +368,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
         players: roomManager.getPublicPlayers(room),
       });
       gameEngine.broadcastRoomState(room);
+      gameEngine.nameAiPlayer(room, added.bot);
       gameEngine.tryStartGame(room);
     });
 

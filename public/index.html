@@ -991,8 +991,8 @@
             </section>
 
             <div id="wait-ai-invite" class="wait-ai-invite hidden">
-              <button id="btn-invite-ai" class="button button-secondary" type="button" data-i18n="wait.inviteAi">邀请 AI 对手</button>
-              <small data-i18n="wait.inviteAiHint">不想等人？和有性格的 AI 打一场。</small>
+              <small data-i18n="wait.inviteAiHint">不想等人？请一个 AI 模型来打一场，昵称由它自己起。</small>
+              <div id="wait-ai-models" class="wait-ai-models"></div>
             </div>
 
             <div class="wait-player-slots">
@@ -1384,6 +1384,10 @@
             </div>
             <p id="mt-waiting-note" class="mt-waiting-note"></p>
             <ul id="mt-waiting-seats" class="mt-waiting-seats"></ul>
+            <div id="mt-invite" class="mt-invite hidden">
+              <small id="mt-invite-title" data-i18n="multi.invite">邀请入座</small>
+              <div id="mt-invite-list" class="mt-invite-list" role="group" aria-labelledby="mt-invite-title"></div>
+            </div>
             <div id="mt-host-tools" class="mt-host-tools">
               <div class="mt-password">
                 <input id="mt-password" type="password" maxlength="16" autocomplete="new-password" enterkeyhint="done" placeholder="可选密码" data-i18n-placeholder="wait.passwordPh" data-i18n-attr="aria-label:modal.roomPassword" aria-label="房间密码" />

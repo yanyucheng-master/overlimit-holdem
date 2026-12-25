@@ -100,15 +100,12 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
   on("table:leave", "response", () => leaveTable());
 
   on("table:add", "response", (payload) => asHost((table) => {
-    let persona = null;
-    if (payload.kind === "ai") {
-      if (!ai?.available) return fail("ai_off");
-      persona = ai.pickPersona(table.seats.map((seat) => seat.persona));
-      if (!persona) return fail("ai_none");
-    }
-    const added = tables.addBot(table, { persona });
+    const model = payload.kind === "ai" ? ai?.find(payload.model) : null;
+    if (payload.kind === "ai" && !model) return fail("ai_off");
+    const added = tables.addBot(table, { model });
     if (!added.ok) return added;
     engine.sendState(table, { type: "joined" });
+    if (model) engine.nameAi(table, added.seat);
     return null;
   }));
 

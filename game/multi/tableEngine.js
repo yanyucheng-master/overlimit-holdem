@@ -69,7 +69,7 @@ class TableEngine {
       maxSeats: table.maxSeats,
       hasPassword: Boolean(table.password),
       hostId: table.hostId,
-      aiAvailable: Boolean(this.ai?.available),
+      aiModels: this.ai?.models || [],
       you,
       handNo: table.handNo,
       handId: table.handId,
@@ -101,7 +101,8 @@ class TableEngine {
         playerId: seat.playerId,
         name: seat.name,
         kind: seat.kind,
-        persona: seat.persona,
+        model: seat.model,
+        naming: seat.naming,
         botNo: seat.botNo,
         aiLive: seat.kind === "ai" ? seat.aiLive !== false : null,
         takenOver: seat.takenOver,
@@ -170,7 +171,7 @@ class TableEngine {
     table.seats.forEach((seat) => {
       seat.chips = TABLE_CONFIG.STARTING_STACK;
       seat.place = 0;
-      seat.style = STYLES[this.ai?.styleOf(seat.persona)] || STYLES[BOT_STYLES[Math.floor(this.random() * BOT_STYLES.length)]];
+      seat.style = STYLES[seat.character?.style] || STYLES[BOT_STYLES[Math.floor(this.random() * BOT_STYLES.length)]];
     });
     table.startSeats = table.seats.length;
     table.bigBlindIndex = Math.floor(this.random() * table.seats.length);
@@ -395,7 +396,7 @@ class TableEngine {
   // —— Turns ——
 
   turnLength(table, seat) {
-    if (seat.kind === "ai") return this.ai?.timeoutMs + 2_000 || this.timing.BOT_THINK_MS;
+    if (seat.kind === "ai") return (this.ai?.timeoutOf(seat.model?.id) || 0) + 2_000;
     if (seat.kind === "bot") return this.timing.BOT_THINK_MS;
     if (!seat.socketId) return seat.offlineTurns > 0 ? this.timing.ABSENT_TURN_MS : this.timing.OFFLINE_FIRST_TURN_MS;
     return seat.away ? this.timing.ABSENT_TURN_MS : this.timing.ACTION_MS;
@@ -446,7 +447,9 @@ class TableEngine {
     try {
       const view = this.viewFor(table, table.turn.index);
       // The API is only for tables where somebody human is playing.
-      const decision = await this.ai.decide(view, { persona: seat.persona, locale: table.locale, live: this.humanPlaying(table) });
+      const decision = await this.ai.decide(view, {
+        model: seat.model?.id, character: seat.character, locale: table.locale, live: this.humanPlaying(table),
+      });
       if (table.turn?.id !== turnId) return;
       seat.aiLive = decision.source === "ai";
       if (decision.say) this.sendToAll(table, "table:say", { playerId: seat.playerId, text: decision.say });
@@ -454,6 +457,20 @@ class TableEngine {
     } catch (error) {
       this.closeBroken(table, error);
     }
+  }
+
+  /** Shows an AI player's own nickname as soon as the model has come up with one. */
+  async nameAi(table, seat) {
+    const others = () => table.seats.filter((other) => other !== seat).map((other) => other.name);
+    seat.naming = true;
+    this.sendState(table);
+    const character = await this.ai.character(seat.model.id, table.locale, others);
+    seat.naming = false;
+    if (character) {
+      seat.character = character;
+      seat.name = character.name;
+    } // Without a nickname it plays under the model's own name.
+    if (table.seats.includes(seat) && this.tables.get(table.roomId) === table) this.sendState(table);
   }
 
   playBotTurn(table, turnId, decision) {

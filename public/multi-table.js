@@ -11,7 +11,6 @@
   const SAY_MS = 4500;
   const RAISE_STEP = 25;
   const HOTKEYS = { f: "fold", c: "call", r: "raise", a: "allin" };
-  const PERSONA_IDS = ["stillwater", "blaze", "abacus", "sunny", "nightjar"];
   const $ = byId;
   const ui = {
     screen: $("screen-multi"), waiting: $("mt-waiting"), play: $("mt-play"), felt: $("mt-felt"), seats: $("mt-seats"),
@@ -49,9 +48,7 @@
   };
   // Which way a seat's bet lies from it, by number of players and position clockwise from you.
   const SIDES = { 2: ["top"], 3: ["left", "right"], 4: ["left", "top", "right"], 5: ["left", "left", "right", "right"], 6: ["left", "left", "top", "right", "right"] };
-  const personaName = (id) => t(`persona.${id}.name`);
   function seatName(seat) {
-    if (seat.kind === "ai" && PERSONA_IDS.includes(seat.persona)) return personaName(seat.persona);
     if (seat.kind === "bot" && seat.botNo) return t("multi.botName", { n: seat.botNo });
     return seat.name;
   }
@@ -205,7 +202,8 @@
         seat.playerId === table.hostId && t("multi.host"),
         seat.playerId === state.playerId && t("multi.you"),
         seat.kind === "bot" && t("multi.bot"),
-        seat.kind === "ai" && `${t("multi.ai")} · ${t(`persona.${seat.persona}.trait`)}`,
+        // Until the model has thought of a nickname, its real name stands in for it.
+        seat.kind === "ai" && (seat.naming ? t("multi.naming") : seat.name === seat.model.name ? "AI" : seat.model.name),
         !seat.online && t("multi.offline"),
       ].filter(Boolean);
       copy.append(make("small", "", tags.join(" · ")));
@@ -219,25 +217,33 @@
       }
       list.append(row);
     });
-    for (let free = table.maxSeats - table.seats.length; free > 0; free -= 1) {
+    const free = table.maxSeats - table.seats.length;
+    if (free > 0) {
       const row = make("li", "mt-row is-empty");
-      row.append(make("span", "mt-avatar", "+"), make("span", "mt-row-copy", t("multi.empty")));
-      if (host) {
-        const add = (kind, label) => {
-          const button = make("button", "mt-add", label);
-          button.type = "button";
-          button.addEventListener("click", () => ask("table:add", { kind }));
-          row.append(button);
-        };
-        add("bot", t("multi.addBot"));
-        if (table.aiAvailable && table.seats.filter((seat) => seat.kind === "ai").length < PERSONA_IDS.length) add("ai", t("multi.addAi"));
-      }
+      row.append(make("span", "mt-avatar", "+"), make("span", "mt-row-copy", t("multi.empty", { count: free })));
       list.append(row);
     }
+    renderInvites(host);
+  }
+
+  /** One button per guest the host can seat: the bot, then every model that is open. */
+  function renderInvites(host) {
+    const full = table.seats.length >= table.maxSeats;
+    $("mt-invite").classList.toggle("hidden", !host);
+    const guests = [{ payload: { kind: "bot" }, label: t("multi.bot"), look: "bot" },
+      ...table.aiModels.map((model) => ({ payload: { kind: "ai", model: model.id }, label: model.name, look: model.id }))];
+    $("mt-invite-list").replaceChildren(...guests.map(({ payload, label, look }) => {
+      const button = make("button", `mt-add is-${look}`, label);
+      button.type = "button";
+      button.disabled = full;
+      button.setAttribute("aria-label", t("multi.inviteOne", { name: label }));
+      button.addEventListener("click", () => ask("table:add", payload));
+      return button;
+    }));
   }
 
   function avatar(seat) {
-    const node = make("span", `mt-avatar is-${seat.persona || seat.kind}`, seat.kind === "bot" && !seat.takenOver ? "⚙" : [...seatName(seat)][0] || "?");
+    const node = make("span", `mt-avatar is-${seat.model?.id || seat.kind}`, seat.kind === "bot" && !seat.takenOver ? "⚙" : [...seatName(seat)][0] || "?");
     node.setAttribute("aria-hidden", "true");
     return node;
   }
@@ -267,7 +273,7 @@
         <div class="mt-pod-cards"></div>
         <div class="mt-plate">
           <span class="mt-ring"></span>
-          <div class="mt-plate-copy"><strong></strong><b class="mt-chips"></b></div>
+          <div class="mt-plate-copy"><strong></strong><span class="mt-plate-line"><b class="mt-chips"></b><small class="mt-model"></small></span></div>
           <span class="mt-marks"></span>
         </div>
         <span class="mt-act"></span>
@@ -279,7 +285,7 @@
     return {
       node,
       cards: node.querySelector(".mt-pod-cards"), plate: node.querySelector(".mt-plate"), name: node.querySelector("strong"),
-      chips: node.querySelector(".mt-chips"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
+      chips: node.querySelector(".mt-chips"), model: node.querySelector(".mt-model"), avatar: node.querySelector(".mt-avatar"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
       bet: node.querySelector(".mt-bet"), say: node.querySelector(".mt-say"),
     };
   }
@@ -350,6 +356,10 @@
       ].filter(Boolean).join(" ");
       pod.name.textContent = seatName(seat);
       pod.chips.textContent = amount(seat.chips);
+      // An AI player can get its nickname after it sat down, so the initial follows the name.
+      if (seat.kind === "ai") pod.avatar.textContent = [...seatName(seat)][0];
+      pod.model.textContent = seat.model?.short || "";
+      pod.plate.title = seat.model?.name || "";
       pod.act.textContent = seatNote(seat, index);
       const shown = won && table.result.hands.find((entry) => entry.seat === index);
       // Phones leave this out: the result line names the winning hand already.

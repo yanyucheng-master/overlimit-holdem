@@ -63,7 +63,7 @@ function toPublicPlayer(player) {
     totalBet: player.totalBet,
     isConnected: Boolean(player.socketId),
     isBot: Boolean(player.isBot),
-    persona: player.persona || null,
+    aiModel: player.aiModel || null,
     isReady: Boolean(player.isReady),
     isAllIn: Boolean(player.isAllIn),
   };
@@ -244,7 +244,7 @@ class RoomManager {
     return { ok: true, room, player, reconnected: false };
   }
 
-  addBotPlayer(room, botName = "超限AI", persona = null) {
+  addBotPlayer(room, botName = "超限AI", aiModel = null) {
     if (!room || room.players.length >= 2) {
       return { ok: false, error: "房间已满或不存在" };
     }
@@ -255,8 +255,8 @@ class RoomManager {
       name: botName,
     });
     bot.isBot = true;
-    // Set for an AI player; the preset practice bot has none.
-    bot.persona = persona;
+    // Set for an AI player, { id, name, short }; the preset practice bot has none.
+    bot.aiModel = aiModel;
     bot.isReady = true;
     initPlayerForSkillMode(bot, room.skillMode);
     room.players.push(bot);

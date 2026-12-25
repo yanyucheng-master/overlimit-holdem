@@ -138,9 +138,8 @@ function listJoin(items, kind) {
 function displayPlayerName(playerOrName, fallback) {
   const name = playerOrName && typeof playerOrName === "object" ? playerOrName.name : playerOrName;
   const player = name === playerOrName ? state.players.find((entry) => entry.isBot && entry.name === name) : playerOrName;
-  // An AI player has a character with its own name; the preset practice bot does not.
-  if (player && player.persona) return t("persona." + player.persona + ".name");
-  if ((player && player.isBot) || name === "超限AI") return t("game.botName");
+  // An AI player goes by the nickname it gave itself; the preset practice bot has none.
+  if ((player && player.isBot && !player.aiModel) || name === "超限AI") return t("game.botName");
   return (name && String(name).trim()) || fallback || "";
 }
 
@@ -359,7 +358,7 @@ const state = {
   rematchHumanCount: 0,
   matchInviteRaf: 0,
   matchSource: null,
-  aiAvailable: false,
+  aiModels: [],
   quickStartPage: 1,
   quickStartSeen: safeStorageGet("localStorage", STORAGE.quickStart) === "seen",
 };
@@ -536,7 +535,7 @@ const el = {
   waitHostName: byId("wait-host-name"),
   waitHostState: byId("wait-host-state"),
   waitAiInvite: byId("wait-ai-invite"),
-  btnInviteAi: byId("btn-invite-ai"),
+  waitAiModels: byId("wait-ai-models"),
   waitGuestName: byId("wait-guest-name"),
   waitGuestState: byId("wait-guest-state"),
   waitModeBadge: byId("wait-mode-badge"),
@@ -1476,7 +1475,7 @@ function renderPlayers() {
   el.opponentConnection.innerHTML = "";
   const opponentDot = document.createElement("i");
   opponentDot.className = "status-dot " + (opponent?.isConnected || opponent?.isBot ? "online" : "");
-  const connectionText = opponent?.persona ? t("multi.ai") : opponent?.isBot ? t("game.bot") : opponent?.isConnected ? t("game.online") : t("game.disconnected");
+  const connectionText = opponent?.aiModel ? opponent.aiModel.name : opponent?.isBot ? t("game.bot") : opponent?.isConnected ? t("game.online") : t("game.disconnected");
   const opponentConnectionLabel = document.createElement("span");
   opponentConnectionLabel.className = "mini-status-label";
   opponentConnectionLabel.textContent = connectionText;
@@ -1793,9 +1792,21 @@ function renderWaitingRoom() {
     el.waitPasswordPanel.classList.toggle("hidden", !canSetPassword);
   }
   // Classic rooms only: AI players do not know the skills.
-  const canInviteAi = state.aiAvailable && isHost && !guest && !state.matchSource
+  const canInviteAi = state.aiModels.length > 0 && isHost && !guest && !state.matchSource
     && state.skillMode !== "abyss" && state.phase === "waiting" && !state.handNo;
   el.waitAiInvite.classList.toggle("hidden", !canInviteAi);
+  if (canInviteAi && el.waitAiModels.childElementCount !== state.aiModels.length) {
+    el.waitAiModels.replaceChildren(...state.aiModels.map((model) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-secondary";
+      button.textContent = model.name;
+      button.addEventListener("click", () => {
+        if (canSendRealtime()) socket.emit("room:invite_ai", { model: model.id });
+      });
+      return button;
+    }));
+  }
 }
 
 function renderFairness() {
@@ -4849,10 +4860,6 @@ el.btnCopyRoom.addEventListener("click", async () => {
     el.btnCopyRoom.disabled = false;
   }
 });
-el.btnInviteAi.addEventListener("click", () => {
-  if (canSendRealtime()) socket.emit("room:invite_ai");
-});
-
 el.btnBackWait.addEventListener("click", returnToLobby);
 el.btnBackGame.addEventListener("click", returnToLobby);
 el.btnBackLobby.addEventListener("click", returnToLobby);
@@ -6221,7 +6228,7 @@ function applyRoomJoinedPayload(payload, { fromLobby = false } = {}) {
   if (Object.prototype.hasOwnProperty.call(payload, "matchSource")) {
     state.matchSource = payload.matchSource || null;
   }
-  state.aiAvailable = Boolean(payload.aiAvailable);
+  state.aiModels = Array.isArray(payload.aiModels) ? payload.aiModels : [];
   if (Array.isArray(payload.players)) state.players = payload.players;
   if (getMe()?.name) setPlayerName(getMe().name);
   if (Object.prototype.hasOwnProperty.call(payload, "presentationBarrier")) {

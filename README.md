@@ -123,18 +123,22 @@ npm run simulate:chip-economy
 ## 机器人与 AI 玩家
 
 - 本地机器人（`game/bots/cardAwareBot.js`）根据自己的底牌、公共牌和估算胜率下注，用于人机练习和多人补位，不调用外部接口。
-- AI 玩家（`game/ai/`）由语言模型决策并说话，可以邀请到双人经典模式的好友房和多人牌桌。它只收到自己座位能看到的信息，只能从服务器给出的合法操作里选；超时、出错或超出当日次数时由本地机器人代打。
-- 接口兼容 OpenAI 格式。密钥只从服务器环境变量读取，不要写进仓库。没有密钥时页面不显示 AI 入口。
+- AI 玩家（`game/ai/`）由语言模型决策并说话。房主在多人牌桌的等待室里按模型名邀请，同一个模型可以坐几个座位；双人经典模式的好友房也可以邀请一个。
+- 昵称、打法和说话风格由模型自己起：每个模型每种语言只问一次，之后各桌共用。座位上同时显示昵称和模型名。
+- 模型只收到自己座位能看到的信息，只能从服务器给出的合法操作里选；超时、出错或超出当日次数时由本地机器人代打。连续失败 4 次的模型停用一分钟，不影响其他模型。
+- 接口兼容 OpenAI 格式。密钥只从服务器环境变量读取，不要写进仓库。没有填密钥的模型不会出现在页面上。
 
-| 环境变量 | 默认值 | 说明 |
+| 模型 | 密钥变量 | 默认设置 |
 | --- | --- | --- |
-| `GAME_AI_API_KEY` | 无 | 不填就不开放 AI |
-| `GAME_AI_BASE_URL` | `https://api.deepseek.com` | 接口地址 |
-| `GAME_AI_MODEL` | `deepseek-flash` | 模型名 |
-| `GAME_AI_THINKING` | `low` | `off` 关闭思考 |
-| `GAME_AI_TIMEOUT_MS` | `8000` | 单次决策的时限 |
-| `GAME_AI_DAILY_LIMIT` | `2000` | 全站 24 小时内的决策次数，服务重启后重新计数 |
-| `GAME_AI_MAX_CONCURRENT` | `8` | 同时进行的请求数 |
+| DeepSeek V4.1 Flash | `GAME_AI_API_KEY` | 低思考，每步最多 12 秒，每天 2000 次 |
+| Kimi K3.1 Pro | `GAME_AI_KIMI_API_KEY` | 中等思考（接口里的 `high`，只有 low / high / max 三档），25 秒，2000 次 |
+| MiniMax M4 | `GAME_AI_MINIMAX_API_KEY` | 中等思考，25 秒，2000 次 |
+| Grok 4.7 | `GAME_AI_GROK_API_KEY` | 中等思考，25 秒，不限次数 |
+
+每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
+
+- Kimi 要用开放平台的密钥。Kimi Code 会员密钥（`sk-kimi-` 开头）只能用于编程工具，填了也不会启用。
+- MiniMax 默认接国内站。国际站的密钥要另设 `GAME_AI_MINIMAX_BASE_URL=https://api.minimax.io/v1`。
 
 ## 高爆评分
 

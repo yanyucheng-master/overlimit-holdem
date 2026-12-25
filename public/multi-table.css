@@ -9,9 +9,11 @@
   .salon-ui .lobby-secondary-actions .button { padding-inline: 8px; white-space: nowrap; }
   .salon-ui .lobby-multi-entry small { display: none; }
 }
-.salon-ui .wait-ai-invite { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; margin-block: 12px; }
+.salon-ui .wait-ai-invite { display: grid; justify-items: center; gap: 8px; margin-block: 12px; text-align: center; }
 .salon-ui .wait-ai-invite.hidden { display: none; }
-.salon-ui .wait-ai-invite small { color: #a7a2b8; font-size: 13px; }
+.salon-ui .wait-ai-invite small { color: #a7a2b8; font-size: 13px; line-height: 1.5; }
+.salon-ui .wait-ai-models { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.salon-ui .wait-ai-models .button { min-height: 44px; padding: 0 14px; font-size: 14px; }
 
 /* —— 1v1: what the AI opponent says —— */
 .salon-ui #screen-game .opponent-say { position: absolute; z-index: 6; top: calc(100% + 6px); left: 50%; max-width: min(320px, 90%); margin: 0; padding: 8px 12px; border-radius: 12px; background: #f1f4ff; color: #141a30; font-size: 14px; line-height: 1.4; transform: translateX(-50%); overflow-wrap: anywhere; }
@@ -55,7 +57,12 @@ body.salon-ui:has(#screen-multi.active) .app-shell { width: 100%; max-width: non
 .mt-row-copy strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
 .mt-row-copy small { color: #a4adc6; font-size: 12.5px; line-height: 1.4; }
 .mt-add { min-height: 44px; padding: 0 12px; border: 1px solid rgba(65, 232, 255, .32); border-radius: 10px; background: transparent; color: #c5f3fa; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
-.mt-add:hover { background: rgba(65, 232, 255, .1); }
+.mt-add:hover:not(:disabled) { background: rgba(65, 232, 255, .1); }
+.mt-add:disabled { opacity: .45; cursor: default; }
+.mt-invite { display: grid; gap: 8px; margin-top: 14px; }
+.mt-invite.hidden { display: none; }
+.mt-invite > small { color: #a4adc6; font-size: 13px; }
+.mt-invite-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .mt-remove { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: #b6bfd8; font-size: 20px; cursor: pointer; }
 .mt-host-tools { display: grid; gap: 12px; margin-top: 18px; }
 .mt-password { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -64,11 +71,10 @@ body.salon-ui:has(#screen-multi.active) .app-shell { width: 100%; max-width: non
 
 .mt-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #2a3560; color: #e9eeff; font-size: 15px; font-weight: 800; }
 .mt-avatar.is-bot { background: #333a52; color: #c4cce4; }
-.mt-avatar.is-stillwater { background: #23506a; }
-.mt-avatar.is-blaze { background: #8a2f2a; }
-.mt-avatar.is-abacus { background: #6b5320; }
-.mt-avatar.is-sunny { background: #3d6b35; }
-.mt-avatar.is-nightjar { background: #54307a; }
+.mt-avatar.is-deepseek { background: #2c4a9e; }
+.mt-avatar.is-kimi { background: #54307a; }
+.mt-avatar.is-minimax { background: #8a2f2a; }
+.mt-avatar.is-grok { background: #3f4650; }
 
 /* —— Table —— */
 .mt-play { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 8px; min-height: 0; }
@@ -115,6 +121,9 @@ body.salon-ui:has(#screen-multi.active) .app-shell { width: 100%; max-width: non
 .mt-ring { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(130, 145, 190, .22); }
 .mt-plate-copy { display: grid; min-width: 0; line-height: 1.25; }
 .mt-plate-copy strong { overflow: hidden; font-size: 14px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.mt-plate-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mt-model { overflow: hidden; min-width: 0; color: #a9b4d0; font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.mt-model:empty { display: none; }
 .mt-chips { color: #7fe9f5; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .mt-marks { display: flex; align-items: center; gap: 3px; }
 .mt-plate .mt-marks { position: absolute; top: -9px; right: 6px; }
@@ -257,7 +266,9 @@ html[data-animation="low"] .is-thinking .mt-seat.is-turn :is(.mt-ring, .mt-avata
   .mt-ring { width: 30px; height: 30px; }
   .mt-plate .mt-marks { top: -14px; right: 2px; }
   .mt-plate-copy strong { font-size: 12.5px; }
-  .mt-chips { font-size: 14px; }
+  .mt-chips { font-size: 14px; line-height: 1.15; }
+  .mt-plate-line { display: grid; }
+  .mt-model { font-size: 11px; line-height: 1.1; }
   .mt-act { max-width: 100%; padding-inline: 6px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; }
   .mt-act-hand { display: none; }
   /* The line under each player already says how much; a second number would not fit here. */
@@ -293,7 +304,8 @@ html[data-animation="low"] .is-thinking .mt-seat.is-turn :is(.mt-ring, .mt-avata
   .mt-ring { width: 26px; height: 26px; }
   .mt-plate .mt-avatar { width: 21px; height: 21px; font-size: 11px; }
   .mt-chips { font-size: 13px; }
-  .mt-act { padding-inline: 4px; }
+  .mt-act { margin-top: 1px; padding-inline: 4px; }
+  .mt-felt[data-count="4"] .mt-center { top: 46.5%; }
   .mt-action b { font-size: 14px; white-space: nowrap; }
   .mt-raise-row { grid-template-columns: 54px 54px minmax(0, 1fr); gap: 6px; }
 }

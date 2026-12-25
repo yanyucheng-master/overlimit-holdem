@@ -18,13 +18,24 @@ const { createDeck } = require("../utils/deck.js");
 const OUT = process.env.MULTI_DIR || "";
 if (OUT) mkdirSync(OUT, { recursive: true });
 const quiet = { info() {}, warn() {}, error: (...args) => { throw new Error(`server error: ${JSON.stringify(args)}`); } };
+// What each pretend model calls itself.
+const NAMES = {
+  "deepseek-flash": [["深水老白", "Old Fathom"], ["一线天", "Thin Line"]], "kimi-k3.1-pro": [["月下客", "Moonlit"]],
+  "MiniMax-M4": [["铁算盘", "Iron Abacus"]], "grok-4.7": [["火星浪人", "Mars Drifter"]],
+};
 const ai = new AiService({
   logger: quiet,
-  config: readAiConfig({ GAME_AI_API_KEY: "fake" }),
+  config: readAiConfig({ GAME_AI_API_KEY: "fake", GAME_AI_KIMI_API_KEY: "fake", GAME_AI_MINIMAX_API_KEY: "fake", GAME_AI_GROK_API_KEY: "fake" }),
   fetchImpl: async (_url, { body }) => {
-    const { legal, toCall } = JSON.parse(JSON.parse(body).messages[1].content);
+    const { model, messages } = JSON.parse(body);
+    const reply = (content) => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) });
+    if (messages.length === 1) {
+      const zh = /昵称/.test(messages[0].content);
+      return reply({ players: (NAMES[model] || []).map((name) => ({ name: zh ? name[0] : name[1], style: "steady", voice: zh ? "不紧不慢" : "Unhurried." })) });
+    }
+    const { legal, toCall } = JSON.parse(messages[1].content);
     const action = toCall ? (toCall > 200 && legal.includes("fold") ? "fold" : legal.includes("call") ? "call" : "allin") : "check";
-    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ action, say: "这池子越来越有意思了，你们都不走？" }) } }] }) };
+    return reply({ action, say: "这池子越来越有意思了，你们都不走？" });
   },
 });
 
@@ -40,13 +51,13 @@ const hand = (...codes) => codes.map((code) => cards[code]);
 
 /** A busy moment: everyone has bet, long names, big numbers, all the marks. */
 function makeState(count, moment) {
-  const names = ["一二三四五六七八", "WWWWWWWWWWWWWWWW", "小满", "机器人", "阿炸", "沉舟"];
+  const names = ["一二三四五六七八", "WWWWWWWWWWWWWWWW", "火星来的浪人", "机器人", "Midnight Raven", "沉舟"];
   const kinds = ["human", "human", "ai", "bot", "ai", "human"];
-  const personas = [null, null, "sunny", null, "nightjar", null];
+  const models = [null, null, ai.find("minimax"), null, ai.find("deepseek"), null];
   const holes = [["SA", "HA"], ["SK", "DT"], ["CQ", "D8"], ["C3", "C4"], ["H9", "S9"], ["D2", "H7"]];
   const show = moment === "showdown";
   const seats = Array.from({ length: count }, (_v, i) => ({
-    playerId: `S${i}`, name: names[i], kind: kinds[i], persona: personas[i], botNo: kinds[i] === "bot" ? 3 : 0,
+    playerId: `S${i}`, name: names[i], kind: kinds[i], model: models[i], naming: false, botNo: kinds[i] === "bot" ? 3 : 0,
     aiLive: kinds[i] === "ai" ? i !== 4 : null, takenOver: false, online: i !== 5, away: false, left: false,
     chips: 12345 - i * 1111, place: 0, status: show && i === 1 ? "folded" : i === 2 ? "allin" : "active",
     streetBet: show ? 0 : 1250, totalBet: show ? 0 : 2500,
@@ -56,7 +67,7 @@ function makeState(count, moment) {
   const id = "layout:1";
   return {
     roomId: "LAYOUT", seq: 1, serverNow: Date.now(), event: null, gameMode: "overdrive", phase: show ? "hand_end" : "river",
-    maxSeats: count, hasPassword: false, hostId: "S0", aiAvailable: true, you: 0, handNo: 27, handId: "layout",
+    maxSeats: count, hasPassword: false, hostId: "S0", aiModels: ai.models, you: 0, handNo: 27, handId: "layout",
     blinds: { level: 4, small: 100, big: 200, handsLeft: 5, next: { level: 5, small: 150, big: 300 } },
     button: 1, smallBlind: 2 % count, bigBlind: count - 1, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
     pot: 15000, pots: [{ amount: 9000, eligible: [0, 2] }, { amount: 4000, eligible: [0] }, { amount: 2000, eligible: [0] }], currentBet: 1250,
@@ -176,11 +187,15 @@ async function flow() {
   await guest.click("#btn-join");
   await guest.locator("#mt-waiting").waitFor();
   check(await guest.locator("#mt-guest-note").isVisible() && !await guest.locator("#btn-mt-start").isVisible(), "guests wait for the host");
-  await host.locator(".mt-add", { hasText: "邀请 AI" }).first().click();
-  await host.locator(".mt-row.is-ai").waitFor();
-  await host.locator(".mt-add", { hasText: "加机器人" }).first().click();
+  check((await host.locator(".mt-add").allTextContents()).join() === "机器人,DeepSeek V4.1 Flash,Kimi K3.1 Pro,MiniMax M4,Grok 4.7", "every model is offered by its real name");
+  check(!await guest.locator("#mt-invite").isVisible(), "only the host can invite");
+  await host.locator(".mt-add", { hasText: "Grok 4.7" }).click();
+  await host.locator(".mt-row.is-ai", { hasText: "火星浪人" }).waitFor();
+  check((await host.locator(".mt-row.is-ai small").textContent()) === "Grok 4.7", "the row shows the nickname and the model");
+  await host.locator(".mt-add", { hasText: "机器人" }).click();
   await host.locator(".mt-row.is-bot").waitFor();
   check(await host.locator(".mt-row.is-empty").count() === 0, "all four seats are taken");
+  check(await host.locator(".mt-add:not(:disabled)").count() === 0, "a full table takes no more guests");
   await shoot(host, "flow-waiting");
   await shoot(guest, "flow-waiting-guest");
   await host.click("#btn-mt-start");
@@ -209,9 +224,12 @@ async function flow() {
   await autoplay(guest);
 
   // Leaving asks first, hands the seat to a bot, and does not come back.
-  await guest.click("#btn-mt-back");
-  const asked = await guest.locator("#mt-leave-modal:not(.hidden)").isVisible();
-  if (asked) await guest.click("#btn-mt-leave");
+  // A short match can be over by now; then the final dialog has the way out.
+  await guest.evaluate(() => {
+    const over = !document.getElementById("mt-over-modal").classList.contains("hidden");
+    document.getElementById(over ? "btn-mt-over-leave" : "btn-mt-back").click();
+    if (!document.getElementById("mt-leave-modal").classList.contains("hidden")) document.getElementById("btn-mt-leave").click();
+  });
   await guest.waitForFunction(() => document.body.dataset.screen === "auth");
   await guest.reload();
   await guest.waitForFunction(() => socket.connected);
@@ -235,16 +253,19 @@ async function flow() {
 async function duel() {
   const page = await open("Duel");
   await page.click('[data-room-action="create"]');
-  await page.locator("#btn-invite-ai").waitFor();
+  const invites = page.locator("#wait-ai-models button");
+  await invites.first().waitFor();
+  check(await invites.count() === 4, "1v1 offers every model");
   await shoot(page, "duel-waiting");
-  await page.click("#btn-invite-ai");
+  await invites.filter({ hasText: "Kimi K3.1 Pro" }).click();
   await page.waitForFunction(() => document.body.dataset.screen === "game" && state.handNo === 1);
   await page.evaluate(() => setInterval(() => {
     const button = document.querySelector('#screen-game [data-action="check"]:not(.hidden):not(:disabled), #screen-game [data-action="call"]:not(.hidden):not(:disabled)');
     button?.click();
   }, 60));
   await page.locator("#opponent-say:not(.hidden)").waitFor({ timeout: 15000 });
-  check(["沉舟", "阿炸", "算盘", "小满", "夜鸦"].includes(await page.locator("#opponent-name").textContent()), "the AI opponent shows its own name");
+  check((await page.locator("#opponent-name").textContent()) === "月下客", "the AI opponent shows its nickname");
+  check((await page.locator("#opponent-connection").textContent()).includes("Kimi K3.1 Pro"), "and which model it is");
   await shoot(page, "duel-say");
   await page.context().close();
 }

@@ -15,7 +15,9 @@ function makeSeat(fields) {
     playerId: null,
     name: "",
     kind: "human", // human | bot | ai
-    persona: null,
+    model: null, // AI seats: which model plays, and the character it made up for itself
+    character: null,
+    naming: false,
     botNo: 0,
     token: null,
     socketId: null,
@@ -125,17 +127,17 @@ class TableManager {
     return { ok: true, seat };
   }
 
-  addBot(table, { persona = null } = {}) {
+  addBot(table, { model = null } = {}) {
     if (table.phase !== "waiting") return { ok: false, error: "started" };
     if (table.seats.length >= table.maxSeats) return { ok: false, error: "full" };
     const taken = new Set(table.seats.map((seat) => seat.botNo));
     let botNo = 0;
-    if (!persona) for (botNo = 1; taken.has(botNo);) botNo += 1;
+    if (!model) for (botNo = 1; taken.has(botNo);) botNo += 1;
     const seat = makeSeat({
       playerId: `BOT_${randomCode(8)}`,
-      kind: persona ? "ai" : "bot",
-      name: persona ? persona.name : `机器人 ${botNo}`,
-      persona: persona ? persona.id : null,
+      kind: model ? "ai" : "bot",
+      name: model ? model.name : `机器人 ${botNo}`,
+      model,
       botNo,
     });
     table.seats.push(seat);

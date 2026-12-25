@@ -2024,12 +2024,22 @@ class GameEngine {
     return decideLocally(this.botView(room, botIndex, turn));
   }
 
+  /** Shows an AI player's own nickname as soon as the model has come up with one. */
+  async nameAiPlayer(room, bot) {
+    const character = await this.ai.character(bot.aiModel.id, room.locale, () => room.players.filter((player) => player !== bot).map((player) => player.name));
+    if (!character || !room.players.includes(bot) || this.roomManager.getRoom(room.roomId) !== room) return;
+    bot.aiCharacter = character;
+    bot.name = character.name;
+    this.broadcastRoomState(room);
+  }
+
   async askAiPlayer(room, botIndex) {
     const { handId, turnId } = room;
     const bot = room.players[botIndex];
     try {
       const decision = await this.ai.decide(this.botView(room, botIndex, getValidActions(room, botIndex)), {
-        persona: bot.persona,
+        model: bot.aiModel?.id,
+        character: bot.aiCharacter,
         locale: room.locale,
         live: room.players.some((player) => !player.isBot && player.socketId),
       });
@@ -2056,7 +2066,7 @@ class GameEngine {
       if (room.currentPlayerIndex !== botIndex) return;
       const bot = room.players[botIndex];
       if (!bot || bot.playerId !== botId || !bot.isBot || bot.status !== "active" || bot.isAllIn) return;
-      if (bot.persona && this.ai) {
+      if (bot.aiModel && this.ai) {
         this.askAiPlayer(room, botIndex);
         return;
       }
