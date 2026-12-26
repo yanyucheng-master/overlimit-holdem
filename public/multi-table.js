@@ -9,28 +9,29 @@
 
   const SESSION_KEY = "overlimit_table_session_v1";
   const SAY_MS = 4500;
-  const RAISE_STEP = 25;
+  const RAISE_UNIT = 25;
   const HOTKEYS = { f: "fold", c: "call", r: "raise", a: "allin" };
   const $ = byId;
   const ui = {
     screen: $("screen-multi"), waiting: $("mt-waiting"), play: $("mt-play"), felt: $("mt-felt"), seats: $("mt-seats"),
     board: $("mt-board"), pot: $("mt-pot"), potValue: $("mt-pot-value"), sidePots: $("mt-side-pots"), result: $("mt-result"), dockResult: $("mt-dock-result"),
     blinds: $("mt-blinds"), self: $("mt-self"), selfCards: $("mt-self-cards"), selfName: $("mt-self-name"), selfChips: $("mt-self-chips"),
-    selfNet: $("mt-self-net"), selfHand: $("mt-self-hand"), selfMarks: $("mt-self-marks"), selfBet: $("mt-self-bet"),
-    dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), skip: $("btn-mt-skip"), openHands: $("btn-mt-open-hands"), clock: $("mt-clock"), raise: $("mt-raise"),
-    raiseValue: $("mt-raise-value"), callLabel: $("mt-call-label"), callAmount: $("mt-call-amount"), allInValue: $("mt-allin-value"),
+    selfAvatar: $("mt-self-initial"), selfNet: $("mt-self-net"), selfHand: $("mt-self-hand"), selfMarks: $("mt-self-marks"),
+    selfBet: $("mt-self-bet"), selfBetValue: $("mt-self-bet-value"),
+    dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), skip: $("btn-mt-skip"), openHands: $("btn-mt-open-hands"), clock: $("mt-clock"),
+    raiseLabel: $("mt-raise-label"), raiseValue: $("mt-raise-value"), callLabel: $("mt-call-label"), callAmount: $("mt-call-amount"),
+    allInValue: $("mt-allin-value"),
     createModal: $("mt-create-modal"), leaveModal: $("mt-leave-modal"), historyModal: $("mt-history-modal"), overModal: $("mt-over-modal"),
-    actions: [...document.querySelectorAll("[data-mt-action]")], presets: [...document.querySelectorAll("[data-mt-preset]")],
-  };
+    actions: [...document.querySelectorAll("[data-mt-action]")], };
 
   let session = null; // { roomId, playerId, token }
   let table = null; // last table:state
   let results = [];
-  let raiseTo = 0;
   let clockOffset = 0;
   let clockFrame = 0;
   let pendingTurn = "";
-  let hotkeyConfirm = null;
+  let keyConfirm = null; // a key that wants a second press: all in, and folding when checking is free
+  let moving = false; // cards that appear in this drawing are dealt, not just there
   let decks = null;
   let commitments = new Map();
   const draft = { gameMode: GAME_MODE.STANDARD, maxSeats: 6 };
@@ -46,8 +47,16 @@
     if (text != null) node.textContent = text;
     return node;
   };
+  const scale = new window.OverlimitBetScale.BetScale($("mt-raise-scale"), (value) => { ui.raiseValue.textContent = amount(value); });
   // Which way a seat's bet lies from it, by number of players and position clockwise from you.
-  const SIDES = { 2: ["top"], 3: ["left", "right"], 4: ["left", "top", "right"], 5: ["left", "left", "right", "right"], 6: ["left", "left", "top", "right", "right"] };
+  // Where everybody sits, clockwise from your left. The first letter is the side (left, right,
+  // top), the second how far up or along; multi-table.css has the places.
+  const SLOTS = {
+    wide: { 2: ["tc"], 3: ["lm", "rm"], 4: ["lm", "tc", "rm"], 5: ["lm", "tl", "tr", "rm"], 6: ["ll", "lu", "tc", "ru", "rl"] },
+    small: { 2: ["tc"], 3: ["lu", "ru"], 4: ["lu", "tc", "ru"], 5: ["ll", "lu", "ru", "rl"], 6: ["ll", "lu", "tc", "ru", "rl"] },
+  };
+  const SIDE = { l: "left", t: "top", r: "right" };
+  const smallScreen = window.matchMedia("(max-aspect-ratio: 11/10), (max-height: 520px)");
   function seatName(seat) {
     if (seat.kind === "bot" && seat.botNo) return t("multi.botName", { n: seat.botNo });
     return seat.name;
@@ -100,7 +109,6 @@
     results = answer.results || [];
     decks = null;
     closeModals();
-    new Image().src = "./assets/abyss-poker-table-bg.webp"; // ready before the first deal
     showScreen("multi");
     render(null);
   }
@@ -110,7 +118,7 @@
     commitments = new Map();
     pods.clear();
     ui.seats.textContent = "";
-    [ui.board, ui.selfCards].forEach((node) => { delete node.dataset.signature; });
+    forgetCards();
     says.forEach((timer) => clearTimeout(timer));
     says.clear();
     cancelAnimationFrame(clockFrame);
@@ -211,11 +219,12 @@
         seat.kind === "ai" && (seat.naming ? t("multi.naming") : seat.name === seat.model.name ? "AI" : seat.model.name),
         !seat.online && t("multi.offline"),
       ].filter(Boolean);
-      copy.append(make("small", "", tags.join(" · ")));
+      copy.append(make("small", "", listJoin(tags)));
       row.append(copy);
       if (host && seat.playerId !== table.hostId && (seat.kind !== "human" || !seat.online)) {
-        const remove = make("button", "mt-remove", "×");
+        const remove = make("button", "mt-remove");
         remove.type = "button";
+        remove.innerHTML = window.OverlimitIcons.ui("close");
         remove.setAttribute("aria-label", t("multi.remove", { name: seatName(seat) }));
         remove.addEventListener("click", () => ask("table:remove", { playerId: seat.playerId }));
         row.append(remove);
@@ -225,7 +234,9 @@
     const free = table.maxSeats - table.seats.length;
     if (free > 0) {
       const row = make("li", "mt-row is-empty");
-      row.append(make("span", "mt-avatar", "+"), make("span", "mt-row-copy", t("multi.empty", { count: free })));
+      const seat = make("span", "seat-avatar");
+      seat.innerHTML = window.OverlimitIcons.ui("plus");
+      row.append(seat, make("span", "mt-row-copy", t("multi.empty", { count: free })));
       list.append(row);
     }
     renderInvites(host);
@@ -247,51 +258,85 @@
     }));
   }
 
+  /** The practice bot plays this seat for now: its player left, or the AI model did not answer. */
+  const hasStandIn = (seat) => seat.takenOver || seat.aiLive === false;
+
+  function paintAvatar(node, seat) {
+    const sign = seat.kind === "bot" || hasStandIn(seat) ? "bot" : [...seatName(seat)][0] || "?";
+    if (node.dataset.initial === sign) return;
+    node.dataset.initial = sign;
+    if (sign === "bot") node.innerHTML = window.OverlimitIcons.ui("bot");
+    else node.textContent = sign;
+  }
+
   function avatar(seat) {
-    const node = make("span", `mt-avatar is-${seat.model?.id || seat.kind}`, seat.kind === "bot" && !seat.takenOver ? "⚙" : [...seatName(seat)][0] || "?");
+    const node = make("span", "seat-avatar");
     node.setAttribute("aria-hidden", "true");
+    paintAvatar(node, seat);
     return node;
   }
 
   // —— Table ——
 
-  function renderCards(container, cards, { count = cards.length, back = false, slot = false, best = null } = {}) {
-    const signature = [cards.map((card) => card.code).join(), count, back, slot, best ? [...best].join() : "", currentLocale()].join("|");
-    if (container.dataset.signature === signature) return;
-    const before = (container.dataset.signature || "").split("|")[0].split(",");
-    container.dataset.signature = signature;
-    container.textContent = "";
-    for (let index = 0; index < count; index += 1) {
-      const card = cards[index];
-      const node = createCard(card, { back: back && !card, slot: slot && !card });
-      node.classList.remove("glow-gold");
-      if (card && card.code !== before[index]) node.classList.add("mt-dealt");
-      if (card && best) node.classList.add(best.has(card.code) ? "mt-best" : "mt-dim");
-      container.append(node);
+  /**
+   * Draws a row of cards. A row is only rebuilt when it holds something else; then the new
+   * cards are dealt out of the middle, and hidden cards that are shown now turn over.
+   */
+  function renderCards(container, cards, { count = cards.length, back = false, slot = false, best = null, order } = {}) {
+    const signature = [cards.map((card) => card.code).join(), count, back, slot, currentLocale()].join("|");
+    if (container.dataset.signature !== signature) {
+      const [codes = "", shown = "0"] = (container.dataset.signature || "").split("|");
+      const before = codes.split(",");
+      const turnOver = !codes && !slot && Number(shown) > 0 && cards.length > 0;
+      container.dataset.signature = signature;
+      container.replaceChildren(...Array.from({ length: count }, (_value, index) => (
+        createCard(cards[index], { back: back && !cards[index], slot: slot && !cards[index] })
+      )));
+      const nodes = [...container.children];
+      if (moving && turnOver) {
+        nodes.forEach((node, index) => {
+          node.style.setProperty("--deal-i", String(index));
+          node.classList.add("is-revealed");
+        });
+      } else if (moving) {
+        dealCards(nodes.filter((_node, index) => (cards[index] ? cards[index].code !== before[index] : back)), order, ui.board);
+      }
     }
+    [...container.children].forEach((node) => {
+      const code = node.dataset.cardCode;
+      node.classList.toggle("mt-best", Boolean(code && best?.has(code)));
+      node.classList.toggle("mt-dim", Boolean(code && best && !best.has(code)));
+    });
   }
 
-  function buildPod(seat) {
+  /** A new hand: every row is empty again, so the next cards are dealt even if they look the same. */
+  function forgetCards() {
+    [ui.board, ui.selfCards, ...[...pods.values()].map((pod) => pod.cards)].forEach((row) => { delete row.dataset.signature; });
+  }
+
+  /** Two rounds, starting left of the button, the way cards are dealt at a table. */
+  const dealOrder = (seat) => (index) => ((seat - table.button - 1 + table.seats.length) % table.seats.length) + index * table.seats.length;
+
+  function buildPod() {
     const node = make("article", "mt-seat");
     node.innerHTML = `
+      <div class="mt-pod-cards"></div>
       <div class="mt-pod">
-        <div class="mt-pod-cards"></div>
         <div class="mt-plate">
-          <span class="mt-ring"></span>
+          <span class="seat-avatar" aria-hidden="true"></span>
           <div class="mt-plate-copy"><strong></strong><span class="mt-plate-line"><b class="mt-chips"></b><small class="mt-model"></small></span></div>
           <span class="mt-marks"></span>
         </div>
         <span class="mt-act"></span>
         <p class="mt-say hidden" role="status"></p>
       </div>
-      <span class="mt-bet"></span>`;
-    node.querySelector(".mt-ring").append(avatar(seat));
+      <span class="mt-bet"><i class="chip-mark" aria-hidden="true"></i><b></b></span>`;
     ui.seats.append(node);
     return {
       node,
       cards: node.querySelector(".mt-pod-cards"), plate: node.querySelector(".mt-plate"), name: node.querySelector("strong"),
-      chips: node.querySelector(".mt-chips"), model: node.querySelector(".mt-model"), avatar: node.querySelector(".mt-avatar"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
-      bet: node.querySelector(".mt-bet"), say: node.querySelector(".mt-say"),
+      chips: node.querySelector(".mt-chips"), model: node.querySelector(".mt-model"), avatar: node.querySelector(".seat-avatar"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
+      bet: node.querySelector(".mt-bet"), betValue: node.querySelector(".mt-bet b"), say: node.querySelector(".mt-say"),
     };
   }
 
@@ -326,7 +371,6 @@
     if (index === table.button) mark("mt-dealer", "D", t("multi.dealer"));
     if (index === table.smallBlind) mark("mt-blind", "SB", t("multi.small"));
     if (index === table.bigBlind) mark("mt-blind", "BB", t("multi.big"));
-    if (seat.takenOver || seat.aiLive === false) mark("mt-stand-in", t("multi.standIn"), t("multi.standIn"));
   }
 
   function bestCodes() {
@@ -335,22 +379,27 @@
     return new Set(table.result.hands.find((hand) => hand.seat === winner)?.bestFive || []);
   }
 
+  function renderBet(node, value, seat) {
+    node.classList.toggle("is-empty", !seat.streetBet);
+    // The last amount stays while it fades out, so it does not flash a zero.
+    if (seat.streetBet) rollNumber(value, seat.streetBet, amount);
+    else delete value.dataset.value;
+  }
+
   function renderPods(best) {
     const count = table.seats.length;
-    ui.felt.dataset.count = String(count);
+    const slots = SLOTS[smallScreen.matches ? "small" : "wide"][count];
     const keep = new Set();
     table.seats.forEach((seat, index) => {
       if (index === table.you) return;
       const key = `${index}:${seat.playerId}:${seat.kind}`;
       keep.add(key);
-      if (!pods.has(key)) pods.set(key, buildPod(seat));
+      if (!pods.has(key)) pods.set(key, buildPod());
       const pod = pods.get(key);
       const won = table.phase === "hand_end" && table.result?.net[index] > 0;
-      const position = (index - table.you + count) % count;
-      pod.node.dataset.pos = String(position);
-      pod.node.dataset.side = SIDES[count][position - 1];
-      // The first and last seat of a full table sit low, so their speech bubbles open upwards.
-      pod.node.toggleAttribute("data-low", count > 4 && (position === 1 || position === count - 1));
+      const slot = slots[(index - table.you + count) % count - 1];
+      pod.node.dataset.slot = slot;
+      pod.node.dataset.side = SIDE[slot[0]];
       pod.node.dataset.seat = String(index);
       pod.node.className = ["mt-seat",
         table.turn?.seat === index && "is-turn",
@@ -360,23 +409,24 @@
         won && "is-winner",
       ].filter(Boolean).join(" ");
       pod.name.textContent = seatName(seat);
-      pod.chips.textContent = amount(seat.chips);
+      rollNumber(pod.chips, seat.chips, amount);
       // An AI player can get its nickname after it sat down, so the initial follows the name.
-      if (seat.kind === "ai") pod.avatar.textContent = [...seatName(seat)][0];
-      pod.model.textContent = seat.model?.short || "";
-      pod.plate.title = seat.model?.name || "";
+      paintAvatar(pod.avatar, seat);
+      const standIn = hasStandIn(seat) ? t("multi.standIn") : "";
+      pod.model.textContent = standIn || seat.model?.short || "";
+      pod.plate.title = [seat.model?.name, standIn].filter(Boolean).join(", ");
       pod.act.textContent = seatNote(seat, index);
       const shown = won && table.result.hands.find((entry) => entry.seat === index);
       // Phones leave this out: the result line names the winning hand already.
-      if (shown) pod.act.append(make("span", "mt-act-hand", ` · ${localizeIncoming(shown.handName)}`));
+      if (shown) pod.act.append(make("span", "mt-act-hand", localizeIncoming(shown.handName)));
       pod.act.dataset.action = seat.lastAction?.action || "";
-      pod.bet.textContent = seat.streetBet ? amount(seat.streetBet) : "";
+      renderBet(pod.bet, pod.betValue, seat);
       renderMarks(pod.marks, seat, index);
       // Players who are out may also be sent folded hands; those stay up, dimmed like the seat.
       const open = seat.cards.length > 0;
       const showing = open || (isLive(seat) && seat.hasCards);
       pod.cards.classList.toggle("is-open", open);
-      renderCards(pod.cards, seat.cards, { count: showing ? 2 : 0, back: true, best: open && isLive(seat) ? best : null });
+      renderCards(pod.cards, seat.cards, { count: showing ? 2 : 0, back: true, best: open && isLive(seat) ? best : null, order: dealOrder(index) });
     });
     pods.forEach((pod, key) => {
       if (keep.has(key)) return;
@@ -385,15 +435,31 @@
     });
   }
 
+  /**
+   * The pot split by all-ins, main pot first. Bets of a street still being played lie in front of
+   * their players, and what nobody has matched goes back, so neither makes a side pot.
+   */
+  function splitPot() {
+    const paid = table.seats.map((seat) => seat.totalBet - (table.turn ? seat.streetBet : 0));
+    const levels = [...new Set(paid.filter((bet, index) => bet > 0 && table.seats[index].status === "allin"))].sort((a, b) => a - b);
+    let floor = 0;
+    return [...levels, Infinity].map((level) => {
+      const shares = paid.map((bet) => Math.max(0, Math.min(bet, level) - floor));
+      floor = level;
+      return { total: shares.reduce((sum, share) => sum + share, 0), players: shares.filter(Boolean).length };
+    }).filter((pot) => pot.players > 1).map((pot) => pot.total);
+  }
+
   function renderCenter(best) {
     renderCards(ui.board, table.board, { count: 5, slot: true, best });
     const settled = table.phase === "hand_end" && table.result;
-    ui.potValue.textContent = amount(settled ? table.result.pot : table.pot);
-    ui.sidePots.textContent = "";
-    // Side pots only exist once somebody is all in; before that the split says nothing.
-    if (!settled && table.pots.length > 1 && table.seats.some((seat) => seat.status === "allin")) {
-      table.pots.slice(1).forEach((pot) => ui.sidePots.append(make("span", "", t("multi.sidePot", { amount: amount(pot.amount) }))));
-    }
+    rollNumber(ui.potValue, settled ? table.result.pot : table.pot, amount);
+    const [main, ...side] = settled ? [] : splitPot();
+    ui.sidePots.replaceChildren(...(side.length ? [main, ...side] : []).map((total, at) => {
+      const node = make("span", "", at === 0 ? t("multi.mainShort") : t("multi.sideShort", { n: side.length > 1 ? at : "" }).trim());
+      node.append(make("b", "", amount(total)));
+      return node;
+    }));
     const lines = settled ? resultLines(table.result, table.seats.map(seatName)) : [];
     [ui.result, ui.dockResult].forEach((node) => node.replaceChildren(...lines.map((line) => make("p", "", line))));
   }
@@ -421,15 +487,16 @@
     const me = mySeat();
     if (!me) return;
     ui.selfName.textContent = me.name;
-    ui.selfChips.textContent = amount(me.chips);
+    paintAvatar(ui.selfAvatar, me);
+    rollNumber(ui.selfChips, me.chips, amount);
     const net = table.phase === "hand_end" ? table.result?.net[table.you] : 0;
     ui.selfNet.textContent = net ? `${net > 0 ? "+" : "−"}${amount(Math.abs(net))}` : "";
-    ui.selfNet.className = net > 0 ? "is-up" : "is-down";
+    ui.selfNet.className = `mt-self-net ${net > 0 ? "is-up" : "is-down"}`;
     ui.selfHand.textContent = me.cards.length && table.hint ? localizeIncoming(table.hint.handName) : "";
-    ui.selfBet.textContent = me.streetBet ? amount(me.streetBet) : "";
+    renderBet(ui.selfBet, ui.selfBetValue, me);
     renderMarks(ui.selfMarks, me, table.you);
     const shown = table.result?.hands.some((hand) => hand.seat === table.you);
-    renderCards(ui.selfCards, me.cards, { count: me.cards.length, best: shown ? best : null });
+    renderCards(ui.selfCards, me.cards, { best: shown ? best : null, order: dealOrder(table.you) });
     ui.self.classList.toggle("is-turn", table.turn?.seat === table.you);
     ui.self.classList.toggle("is-folded", me.status === "folded");
     ui.self.classList.toggle("is-out", me.place > 1);
@@ -442,11 +509,11 @@
     if (me.place > 1) {
       const place = t("multi.out", { place: me.place });
       if (me.status !== "out" || table.phase === "game_over") return place;
-      return `${place} · ${t(table.watching ? "multi.watchOpen" : "multi.watchClosed")}`;
+      return `${place}\n${t(table.watching ? "multi.watchOpen" : "multi.watchClosed")}`;
     }
     if (table.paused) return t("multi.paused");
     if (me.away) return t("multi.away");
-    if (turn?.legal) return turn.legal.toCall ? t("multi.yourTurnCall", { amount: amount(turn.legal.toCall) }) : t("multi.yourTurn");
+    if (turn?.legal) return t("game.yourTurn");
     if (turn) return t("multi.turnOf", { name: seatName(table.seats[turn.seat]) });
     if (table.phase === "hand_end") return "";
     if (me.status === "folded") return t("multi.folded");
@@ -459,9 +526,8 @@
     const legal = pendingTurn === table.turn?.id ? null : table.turn?.legal;
     const can = (action) => Boolean(socket.connected && legal?.actions.includes(action));
     ui.status.textContent = statusText();
-    ui.status.classList.toggle("is-mine", Boolean(legal));
     ui.here.classList.toggle("hidden", !me.away || me.place > 1);
-    ui.dock.classList.toggle("is-mine", Boolean(legal));
+    ui.dock.classList.toggle("is-my-turn", Boolean(legal));
     // The dock shrinks for spectators from the next hand on: the one that beat them stays on show.
     ui.dock.classList.toggle("is-watching", me.status === "out");
     const { skip } = table;
@@ -482,29 +548,21 @@
     ui.callAmount.textContent = can("call") ? amount(legal.toCall) : "";
     ui.allInValue.textContent = can("allin") ? amount(legal.allInTo) : "";
     const raising = can("raise");
-    ui.raise.disabled = !raising;
-    ui.presets.forEach((button) => { button.disabled = !raising; });
+    const word = t(table.currentBet > 0 ? "action.raiseTo" : "action.bet");
+    ui.raiseLabel.textContent = word;
     if (raising) {
-      ui.raise.min = String(legal.minRaiseTo);
-      ui.raise.max = String(legal.maxRaiseTo);
-      setRaise(raiseTo >= legal.minRaiseTo && raiseTo <= legal.maxRaiseTo ? raiseTo : legal.minRaiseTo);
+      const pot = table.pot + legal.toCall;
+      scale.open({
+        amounts: [legal.minRaiseTo, table.currentBet + pot / 2, table.currentBet + pot, legal.maxRaiseTo],
+        labels: ["min", "halfPot", "pot", "max"].map((name) => t(`action.${name}`)),
+        unit: RAISE_UNIT,
+        describe: (value) => `${word} ${amount(value)}`,
+      });
+      ui.raiseValue.textContent = amount(scale.amount);
     } else {
-      ui.raise.min = "0";
-      ui.raise.max = "0";
-      ui.raise.value = "0";
-      ui.raiseValue.textContent = "—";
+      scale.close();
+      ui.raiseValue.textContent = "";
     }
-  }
-
-  /** Round amounts in steps of 25, but both ends of the range stay reachable. */
-  function setRaise(value) {
-    const { minRaiseTo, maxRaiseTo } = table.turn.legal;
-    let next = Math.round(Number(value) / RAISE_STEP) * RAISE_STEP;
-    if (Number(value) >= maxRaiseTo - RAISE_STEP / 2) next = maxRaiseTo;
-    raiseTo = Math.max(minRaiseTo, Math.min(maxRaiseTo, next));
-    ui.raise.value = String(raiseTo);
-    ui.raise.style.setProperty("--fill", `${((raiseTo - minRaiseTo) / Math.max(1, maxRaiseTo - minRaiseTo)) * 100}%`);
-    ui.raiseValue.textContent = amount(raiseTo);
   }
 
   function renderTopbar() {
@@ -519,21 +577,36 @@
     ui.blinds.append(make("strong", "", now), make("span", "", blinds.handsLeft ? t("multi.blindsNext", rise) : t("multi.blindsLast", rise)));
   }
 
-  // —— Clock ——
+  // —— The turn: the light on the rail and the clock ——
+
+  function renderLight() {
+    const { turn } = table;
+    if (!isPlaying() || !turn) {
+      lightTurn(null);
+      return;
+    }
+    const mine = turn.seat === table.you;
+    const plate = mine ? null : placeOf(turn.seat);
+    lightTurn(mine || !plate ? 25 : rimPosition(plate), mine ? "self" : "other");
+  }
 
   function runClock() {
     cancelAnimationFrame(clockFrame);
+    const { turn } = table || {};
+    const seat = turn && table.seats[turn.seat];
+    const face = turn && (turn.seat === table.you ? ui.selfAvatar : placeOf(turn.seat)?.querySelector(".seat-avatar"));
     const paint = () => {
-      const { turn } = table || {};
-      const seat = turn && table.seats[turn.seat];
       // Bots and AI players show that they are thinking, not a countdown.
       const timed = turn && seat.kind === "human";
       const left = timed ? Math.max(0, turn.deadline - Date.now() - clockOffset) : 0;
-      const share = timed ? Math.min(1, left / Math.max(1, turn.deadline - turn.startedAt)) : 0;
-      ui.clock.textContent = timed ? String(Math.ceil(left / 1000)) : "";
-      ui.screen.style.setProperty("--mt-clock", String(share));
+      const urgent = Boolean(timed && left < 7000);
+      const seconds = timed ? String(Math.ceil(left / 1000)) : "";
+      if (ui.clock.textContent !== seconds) ui.clock.textContent = seconds;
+      ui.clock.classList.toggle("urgent", urgent);
+      face?.style.setProperty("--ring", timed ? Math.min(1, left / Math.max(1, turn.deadline - turn.startedAt)).toFixed(3) : "0");
       ui.screen.classList.toggle("is-thinking", Boolean(turn && !timed));
-      ui.screen.classList.toggle("is-urgent", Boolean(timed && left < 7000));
+      ui.screen.classList.toggle("is-urgent", urgent);
+      $("world-table").classList.toggle("is-urgent", urgent);
       if (timed && left > 0) clockFrame = requestAnimationFrame(paint);
     };
     paint();
@@ -544,6 +617,10 @@
   function render(event) {
     if (!table) return;
     const playing = isPlaying();
+    // Skipping to the end goes by too fast for sounds, effects and cards in flight.
+    const live = Boolean(event && !table.skip?.on);
+    moving = live;
+    if (event?.type === "hand") forgetCards();
     ui.waiting.classList.toggle("hidden", playing);
     ui.play.classList.toggle("hidden", !playing);
     $("btn-mt-history").classList.toggle("hidden", !playing);
@@ -558,15 +635,16 @@
       renderSelf(best);
       renderDock();
     }
+    moving = false;
+    renderLight();
     runClock();
     if (table.phase === "game_over") renderGameOver();
     else setModalVisible(ui.overModal, false);
-    // Skipping to the end goes by too fast for sounds and effects.
-    if (event && !table.skip?.on) playEvent(event);
+    if (live) playEvent(event);
     updateAmbientAudio();
   }
 
-  const placeOf = (index) => (index === table.you ? ui.self : ui.seats.querySelector(`[data-seat="${index}"] .mt-plate`));
+  const placeOf = (index) => (index === table.you ? ui.self.querySelector(".player-console") : ui.seats.querySelector(`[data-seat="${index}"] .mt-plate`));
 
   function playEvent(event) {
     if (event.type === "hand") {
@@ -669,17 +747,11 @@
     pendingTurn = turn.id;
     ensureAudioContext();
     renderDock();
-    const answer = await ask("table:action", { action: real, amount: real === "raise" ? raiseTo : undefined, turnId: turn.id });
+    const answer = await ask("table:action", { action: real, amount: real === "raise" ? scale.amount : undefined, turnId: turn.id });
     if (!answer.ok) {
       pendingTurn = "";
       if (table) renderDock();
     }
-  }
-
-  function presetRaise(kind) {
-    const { legal } = table.turn;
-    const pot = table.pot + legal.toCall;
-    setRaise(table.currentBet + (kind === "half" ? pot / 2 : pot));
   }
 
   function say(playerId, text) {
@@ -770,8 +842,8 @@
   $("mt-password").addEventListener("keydown", (event) => { if (event.key === "Enter") setPassword(); });
 
   ui.actions.forEach((button) => button.addEventListener("click", () => act(button.dataset.mtAction)));
-  ui.raise.addEventListener("input", () => setRaise(ui.raise.value));
-  ui.presets.forEach((button) => button.addEventListener("click", () => presetRaise(button.dataset.mtPreset)));
+  window.addEventListener("resize", () => { if (table && ui.screen.classList.contains("active")) renderLight(); });
+  smallScreen.addEventListener("change", () => { if (table && ui.screen.classList.contains("active")) render(null); });
 
   document.addEventListener("keydown", (event) => {
     const top = visibleModalLayers().at(-1);
@@ -787,16 +859,16 @@
     const button = ui.actions.find((entry) => entry.dataset.mtAction === action);
     if (!legal || button.disabled) return;
     event.preventDefault();
-    // Same rule as the 1v1 table: all-in, and folding when checking is free, need a second press.
+    // Same rule as the 1v1 table: these two want a second press of the key.
     if (action === "allin" || (action === "fold" && legal.actions.includes("check"))) {
-      const again = hotkeyConfirm?.action === action && hotkeyConfirm.turnId === table.turn.id && Date.now() - hotkeyConfirm.at < 1500;
+      const again = keyConfirm?.key === action && keyConfirm.turnId === table.turn.id && Date.now() - keyConfirm.at < 1500;
       if (!again) {
-        hotkeyConfirm = { action, turnId: table.turn.id, at: Date.now() };
+        keyConfirm = { key: action, turnId: table.turn.id, at: Date.now() };
         showToast(t(action === "allin" ? "hotkey.confirmAllIn" : "hotkey.confirmFold"), "info");
         return;
       }
     }
-    hotkeyConfirm = null;
+    keyConfirm = null;
     act(action);
   });
 
@@ -812,7 +884,7 @@
     }
     if (table?.roomId === next.roomId && next.seq < table.seq) return;
     if (next.turn?.id !== pendingTurn) pendingTurn = "";
-    if (next.turn && next.turn.id !== table?.turn?.id) raiseTo = 0;
+    if (next.turn?.id !== table?.turn?.id) scale.reset();
     if (next.phase === "waiting") {
       results = [];
       decks = null;

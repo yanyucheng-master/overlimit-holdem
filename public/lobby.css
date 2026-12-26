@@ -1,0 +1,230 @@
+/* The lobby and the waiting rooms.
+   Two modes lie on the rail like a pair of hole cards: classic is a face, skills are
+   the back with the abyss on it. The one you play is lifted off the table. */
+
+.lobby.active { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+
+.lobby-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(14 * var(--u) + var(--safe-t)) calc(var(--edge) + 52 * var(--u) + var(--safe-r)) 0 calc(var(--edge) + 4 * var(--u) + var(--safe-l));
+}
+
+.lobby-brand { display: flex; align-items: center; gap: calc(13 * var(--u)); }
+.lobby-logo { width: calc(46 * var(--u)); height: calc(46 * var(--u)); }
+.brand-title { font: 400 calc(max(20px, 27 * var(--u)))/1 var(--font-display); white-space: nowrap; }
+.lobby-navigation { display: flex; align-items: center; gap: calc(4 * var(--u)); }
+
+.lang-switch { display: flex; align-items: center; margin-left: calc(6 * var(--u)); }
+.lang-btn { min-width: 40px; min-height: max(40px, calc(40 * var(--u))); padding: 0 8px; border-radius: var(--r-2); color: var(--text-3); font: 600 var(--fs-2)/1 var(--font-ui); text-align: center; transition: color 140ms ease; }
+.lang-btn.is-active { color: var(--text); }
+@media (hover: hover) { .lang-btn:hover { color: var(--text); } }
+
+.lobby-main { display: grid; align-content: center; justify-items: center; gap: calc(40 * var(--u)); min-height: 0; padding: 0 16px; }
+
+/* ---- The pair of cards ------------------------------------------------------ */
+.lobby-mode-grid { display: flex; }
+
+.lobby-mode-card {
+  --tilt: -4deg;
+  --cw: calc(238 * var(--u));
+  position: relative;
+  z-index: 1;
+  width: var(--cw);
+  height: calc(var(--cw) * 1.4);
+  margin: 0 calc(var(--cw) * -.03);
+  border-radius: calc(var(--cw) * .09);
+  transform: translateY(calc(14 * var(--u))) rotate(var(--tilt)) scale(.94);
+  transform-origin: 50% 90%;
+  transition: transform 420ms var(--out);
+}
+
+.lobby-mode-card[data-lobby-mode-card="abyss"] { --tilt: 4deg; }
+.lobby-mode-card[aria-checked="true"] { z-index: 2; transform: rotate(calc(var(--tilt) * .55)); }
+@media (hover: hover) { .lobby-mode-card[aria-checked="false"]:hover { transform: translateY(calc(6 * var(--u))) rotate(var(--tilt)) scale(.955); } }
+.lobby-mode-card[aria-checked="false"]:active { transform: translateY(calc(10 * var(--u))) rotate(var(--tilt)) scale(.93); }
+
+.mode-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: clip;
+  padding: calc(var(--cw) * .085) calc(var(--cw) * .09) calc(var(--cw) * .092);
+  border-radius: inherit;
+  background-color: #1b1932;
+  box-shadow: 0 2px 3px rgb(0 0 0 / .4), 0 calc(20 * var(--u)) calc(46 * var(--u)) rgb(0 0 0 / .5);
+  color: #c9c5df;
+  transition: background-color 300ms ease, color 300ms ease;
+}
+
+/* Only the card you play catches the light: classic turns to paper, skills to the abyss. */
+[aria-checked="true"] .mode-face { background-color: #f7f6fc; color: #17162b; }
+[data-lobby-mode-card="abyss"][aria-checked="true"] .mode-face { background-color: #2a2272; color: #f1eff8; }
+
+[data-lobby-mode-card="abyss"] .mode-face::before {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  width: 190%;
+  aspect-ratio: 1;
+  background: url("./assets/abyss-vortex.webp") center / 100%;
+  content: "";
+  opacity: .34;
+  transform: translate(-50%, -50%);
+  -webkit-mask: radial-gradient(closest-side, #000 45%, transparent 86%);
+  mask: radial-gradient(closest-side, #000 45%, transparent 86%);
+}
+
+[data-lobby-mode-card="abyss"] .mode-face::before { transition: opacity 300ms ease; }
+[data-lobby-mode-card="abyss"][aria-checked="true"] .mode-face::before { opacity: .9; }
+
+.mode-index { position: relative; font-size: calc(var(--cw) * .15); line-height: 1; }
+.mode-index .icon { width: 1em; height: 1em; }
+
+/* The pip of the classic card, where the other card has the vortex. */
+[data-lobby-mode-card="off"] .mode-index .icon-box + .icon-box { position: absolute; top: calc(var(--cw) * .15); left: calc(var(--cw) * .41 - .5em); font-size: calc(var(--cw) * .63); }
+
+.mode-copy { position: relative; display: grid; gap: calc(3 * var(--u)); }
+.mode-copy strong { font: 400 calc(max(19px, 32 * var(--u)))/1.15 var(--font-display); }
+.lobby-mode-desc { font: 500 max(12px, calc(15.5 * var(--u)))/1.4 var(--font-ui); opacity: .82; }
+.mode-copy small { font: 500 max(12px, calc(13 * var(--u)))/1.4 var(--font-ui); opacity: .62; }
+
+/* ---- What to do with them ------------------------------------------------------- */
+.lobby-play { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(12 * var(--u)); width: calc(468 * var(--u)); max-width: 100%; }
+
+.lobby-overdrive { padding: 0 calc(4 * var(--u)); }
+.lobby-overdrive[aria-checked="true"] .switch { background: var(--magenta); }
+
+.lobby-actions { display: grid; gap: calc(10 * var(--u)); }
+.lobby-primary-action { width: 100%; min-height: max(48px, calc(58 * var(--u))); border-radius: var(--r-3); font-size: var(--fs-4); }
+.lobby-secondary-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(10 * var(--u)); }
+.lobby-secondary-actions .button { padding: 4px 6px; font-size: var(--fs-2); }
+
+/* The row stays reserved in classic mode, so choosing a mode never moves a button. */
+.lobby-loadout { container: loadout-row / inline-size; display: flex; align-items: center; gap: calc(12 * var(--u)); min-height: max(48px, calc(56 * var(--u))); padding-left: calc(4 * var(--u)); transition: opacity 200ms ease; }
+.lobby-loadout.is-inactive { opacity: 0; visibility: hidden; }
+.lobby-loadout-skills { display: flex; flex: 0 0 auto; gap: calc(7 * var(--u)); }
+.lobby-skill-pill { width: max(34px, calc(42 * var(--u))); height: max(34px, calc(42 * var(--u))); }
+.lobby-loadout > p { flex: 1; color: var(--text-2); font-size: var(--fs-2); line-height: 1.35; }
+.lobby-loadout-meter { flex: 1; color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; }
+.lobby-edit-loadout { margin-left: auto; padding: 4px calc(16 * var(--u)); font-size: var(--fs-2); }
+/* Where the row is too short for all of it, how full the loadout is goes first. */
+@container loadout-row (max-width: 330px) { .lobby-loadout-meter:lang(en) { display: none; } }
+
+.lobby-identity-row { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(var(--edge) - 2 * var(--u) + var(--safe-r)) calc(16 * var(--u) + var(--safe-b)) calc(var(--edge) - 8 * var(--u) + var(--safe-l)); }
+
+.lobby-identity { display: inline-flex; align-items: center; gap: 9px; max-width: 46vw; min-height: 44px; padding: 0 12px; border-radius: var(--r-2); font: 600 var(--fs-3)/1.2 var(--font-ui); transition: background-color 140ms ease; }
+.lobby-identity > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-identity .icon { width: 1.1em; height: 1.1em; color: var(--text-3); }
+@media (hover: hover) { .lobby-identity:hover { background: rgb(200 194 255 / .08); } }
+.lobby-identity-row .nav-link { min-height: 44px; }
+
+/* ---- Waiting rooms ------------------------------------------------------------------- */
+.room-scroll { position: absolute; inset: calc(72 * var(--u) + var(--safe-t)) 0 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow-y: auto; padding: 0 16px calc(24 * var(--u) + var(--safe-b)); }
+.room-scroll.hidden { display: none; }
+
+.room-panel { display: grid; gap: calc(18 * var(--u)); align-content: start; width: calc(500 * var(--u)); max-width: 100%; margin: auto; padding: calc(30 * var(--u)); border: 1px solid var(--line); border-radius: calc(24 * var(--u)); background: rgb(14 13 27 / .95); text-align: center; }
+.room-panel h2 { font: 400 var(--fs-6)/1.1 var(--font-display); }
+.room-mode { color: var(--violet-soft); font-size: var(--fs-2); }
+.room-lead { color: var(--text-2); font-size: var(--fs-2); }
+.room-mode + h2 { margin-top: calc(-12 * var(--u)); }
+.room-lead { margin-top: calc(-8 * var(--u)); }
+
+.room-code { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: calc(10 * var(--u)) calc(10 * var(--u)) calc(10 * var(--u)) calc(22 * var(--u)); border-radius: var(--r-3); background: rgb(200 194 255 / .07); }
+.room-code strong { font: 700 max(26px, calc(36 * var(--u)))/1.1 var(--font-num); letter-spacing: .12em; user-select: all; }
+
+.wait-versus { display: grid; grid-template-columns: 1fr 1fr; gap: calc(12 * var(--u)); }
+.wait-seat { display: grid; justify-items: center; gap: 3px; padding: calc(16 * var(--u)) 10px; border-radius: var(--r-3); background: rgb(200 194 255 / .05); }
+.wait-seat .seat-avatar { width: calc(56 * var(--u)); height: calc(56 * var(--u)); margin-bottom: calc(8 * var(--u)); font-size: var(--fs-4); }
+.wait-seat strong { max-width: 100%; overflow: hidden; font: 600 var(--fs-3)/1.35 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.wait-seat small { color: #8fe3bd; font-size: var(--fs-1); }
+.wait-seat small.muted { color: var(--text-3); }
+.wait-seat.is-open { background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.wait-seat.is-open .seat-avatar { font-weight: 400; font-size: var(--fs-5); background: none; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-3); }
+.wait-seat.is-open strong { color: var(--text-2); font-weight: 500; }
+
+.room-section { display: grid; gap: 10px; text-align: left; }
+.room-section > small { color: var(--text-2); font-size: var(--fs-1); }
+.room-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.room-choices > button { flex: 1 1 auto; }
+
+.skill-draft-panel { display: grid; gap: 12px; text-align: left; }
+.skill-draft-panel .skill-catalog { max-height: 46dvh; overflow-y: auto; }
+
+/* ---- Upright ------------------------------------------------------------------------------ */
+@media (max-aspect-ratio: 11/10) {
+  .lobby-bar { flex-wrap: wrap; padding: calc(8 * var(--u) + var(--safe-t)) calc(60 * var(--u)) 0 calc(14 * var(--u)); }
+  .lobby-logo { width: calc(38 * var(--u)); height: calc(38 * var(--u)); }
+  .brand-title { font-size: max(19px, calc(22 * var(--u))); }
+  .lobby-navigation { gap: 0; }
+  .lobby-navigation .nav-link { position: absolute; bottom: calc(64 * var(--u) + var(--safe-b)); min-height: 44px; padding: 0 12px; }
+  .lobby-navigation .nav-link:first-child { left: calc(10 * var(--u)); }
+  .lobby-navigation .nav-link:nth-child(2) { right: calc(10 * var(--u)); }
+  .lang-switch { margin: 0; }
+  .lang-btn { min-width: 38px; min-height: 44px; padding: 0 6px; }
+
+  .lobby-main { gap: calc(24 * var(--u)); align-content: center; padding-bottom: calc(38 * var(--u)); }
+  .lobby-mode-card { --cw: calc(176 * var(--u)); }
+  .mode-copy strong { font-size: max(19px, calc(25 * var(--u))); }
+  .lobby-mode-desc { font-size: max(12px, calc(13.5 * var(--u))); }
+  .mode-copy small { font-size: 12px; }
+  .lobby-play { width: calc(352 * var(--u)); gap: calc(10 * var(--u)); }
+  .lobby-secondary-actions, .lobby-actions { gap: calc(8 * var(--u)); }
+  .lobby-secondary-actions .button, .lobby-edit-loadout { min-height: 44px; }
+  .lobby-loadout { gap: 9px; }
+  .lobby-skill-pill { width: calc(35 * var(--u)); height: calc(35 * var(--u)); }
+  .lobby-edit-loadout { padding: 4px 14px; }
+  .lobby-identity-row { padding: 0 calc(10 * var(--u)) calc(8 * var(--u) + var(--safe-b)); }
+  .screen-bar { height: calc(60 * var(--u) + var(--safe-t)); padding-right: calc(58 * var(--u)); padding-left: calc(6 * var(--u)); gap: calc(6 * var(--u)); }
+  .screen-bar h1 { font-size: max(17px, calc(22 * var(--u))); }
+  .room-scroll { top: calc(60 * var(--u) + var(--safe-t)); padding: 0 12px calc(14px + var(--safe-b)); }
+  .room-panel { width: calc(366 * var(--u)); padding: calc(20 * var(--u)); gap: calc(16 * var(--u)); }
+}
+@media (max-width: 350px) {
+  .brand-title { font-size: 18px; }
+  .lang-btn { min-width: 34px; padding: 0 3px; }
+  .lobby-main { padding: 0 10px; }
+  .lobby-play { width: 100%; }
+  .lobby-loadout { gap: 7px; padding-left: 0; }
+  .lobby-edit-loadout { padding: 4px 9px; }
+  .room-section .field-line { gap: 7px; }
+  .room-section :is(input, .button) { padding-inline: 9px; }
+}
+
+/* ---- Phone on its side ----------------------------------------------------------------------- */
+@media (min-aspect-ratio: 11/10) and (max-height: 520px) {
+  .lobby-bar { padding: calc(6 * var(--u)) calc(56 * var(--u) + var(--safe-r)) 0 calc(14 * var(--u) + var(--safe-l)); }
+  .lobby-logo { width: 34px; height: 34px; }
+  .brand-title { font-size: 19px; }
+  .lobby-navigation :is(.nav-link, .lang-btn) { min-height: 44px; }
+  .lobby-main { grid-template-columns: auto auto; align-items: center; justify-content: center; gap: calc(44 * var(--u)); }
+  .lobby-mode-card { --cw: max(146 * var(--u), 140px); }
+  .mode-copy strong { font-size: 20px; }
+  .lobby-mode-desc, .mode-copy small { font-size: 12px; }
+  .lobby-play { width: max(344 * var(--u), 300px); gap: 7px; }
+  .lobby-actions, .lobby-secondary-actions { gap: 7px; }
+  .lobby-primary-action { min-height: 46px; }
+  .lobby-secondary-actions .button, .lobby-edit-loadout { min-height: 44px; }
+  .lobby-loadout { gap: 9px; min-height: 44px; }
+  .lobby-loadout-skills { gap: 5px; }
+  .lobby-skill-pill { width: 35px; height: 35px; }
+  .lobby-edit-loadout { padding: 4px 12px; }
+  .lobby-identity-row { padding: 0 calc(10 * var(--u) + var(--safe-r)) 2px calc(10 * var(--u) + var(--safe-l)); }
+  .screen-bar { height: 52px; }
+  .room-scroll { top: 52px; padding-bottom: 10px; }
+  .room-panel { width: 480px; padding: 18px 20px; gap: 14px; }
+
+  /* Side by side: how to get in, and who is there. */
+  .wait-screen .room-panel { grid-template-columns: 1fr 1fr; grid-auto-rows: min-content; gap: 12px 24px; width: 730px; }
+  .wait-screen .room-panel h2 { font-size: 32px; }
+  .wait-screen :is(.room-mode + h2, .room-lead) { margin-top: -8px; }
+  .wait-versus { grid-row: 1 / 5; grid-column: 2; }
+  .wait-seat { padding: 10px; align-content: center; }
+  .wait-seat .seat-avatar { width: 44px; height: 44px; margin-bottom: 4px; }
+  #wait-password-panel { grid-row: 5; grid-column: 2; }
+  #wait-ai-invite { grid-row: 5; grid-column: 1; }
+  .skill-draft-panel { grid-row: 6; grid-column: 1 / -1; }
+}

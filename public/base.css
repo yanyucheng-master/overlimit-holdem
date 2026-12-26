@@ -1,0 +1,431 @@
+/* OVERLIMIT: HOLD'EM — design tokens, page reset, and the table every screen sits at.
+   -----------------------------------------------------------------------------
+   Load order: base, controls, lobby, loadout, table, multi-table, dialogs,
+   allin-fx, skill-effects, skill-fx-art, visual-quality.
+
+   Size: every length is a multiple of --u, one pixel of a 1440x900 window (or of a
+   390-wide phone held upright). The whole table scales together, so nothing slides
+   under anything else when the window changes. Text never goes below 12px.
+
+   Colour: cyan is you and your turn, violet is selection and the main action,
+   magenta is all-in and danger to your stack, gold is chips and nothing else. */
+
+:root {
+  color-scheme: dark;
+
+  --abyss: #070710;
+  --ink-1: #0e0d1b;
+  --ink-2: #161528;
+  --ink-3: #211f3a;
+  --line: rgb(200 194 255 / .11);
+  --line-2: rgb(200 194 255 / .22);
+
+  --text: #f1eff8;
+  --text-2: #b1afc4;
+  --text-3: #8785a0;
+
+  --violet: #8b7cff;
+  --violet-soft: #b9b0ff;
+  --cyan: #58e1f0;
+  --magenta: #ff5fa8;
+  --gold: #f3cf86;
+  --red: #ff6a78;
+  --on-bright: #0b0918;
+
+  --font-ui: "Barlow", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-num: "Saira Semi Condensed", "Barlow", "Noto Sans SC", sans-serif;
+  --font-display: "Smiley Sans", "Saira Semi Condensed", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+
+  /* Two units: --u is one step of the table's plan and may get smaller than a pixel; --d is
+     for reading matter (dialogs, popovers, messages), which only ever grows with the window. */
+  --u: min(100vw / 1440, 100dvh / 900);
+  --d: clamp(1px, var(--u), 1.6px);
+  --fs-1: max(12px, calc(12.5 * var(--u)));
+  --fs-2: max(13px, calc(14 * var(--u)));
+  --fs-3: max(14px, calc(16 * var(--u)));
+  --fs-4: max(16px, calc(19 * var(--u)));
+  --fs-5: max(20px, calc(26 * var(--u)));
+  --fs-6: max(28px, calc(42 * var(--u)));
+
+  --r-1: max(6px, calc(8 * var(--u)));
+  --r-2: max(9px, calc(12 * var(--u)));
+  --r-3: max(13px, calc(18 * var(--u)));
+
+  --out: cubic-bezier(.2, .8, .2, 1);
+  --inout: cubic-bezier(.6, 0, .2, 1);
+
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+
+  /* Bars, skills and actions stand this far from the sides on every screen; on very wide
+     windows they stay near the table instead of drifting to the corners. */
+  --edge: max(24 * var(--u), 50vw - 800 * var(--u));
+}
+
+/* Upright: phones and tablets held in portrait. */
+@media (max-aspect-ratio: 11/10) {
+  :root {
+    --u: min(100vw / 390, 100dvh / 752);
+    --edge: calc(12 * var(--u));
+    /* How high the action area and the skills above it stand. */
+    --dock: calc(max(36px, 38 * var(--u)) + max(46px, 48 * var(--u)) + max(46px, 54 * var(--u)) + 22 * var(--u) + var(--safe-b));
+    --skills: calc(92 * var(--u));
+  }
+
+  .no-skills, .multi-screen, body[data-screen="multi"] .world-table { --skills: 0px; }
+}
+
+/* A phone on its side has almost no height; it gets its own arrangement. */
+@media (min-aspect-ratio: 11/10) and (max-height: 520px) {
+  :root { --u: min(100vw / 844, 100dvh / 390); --edge: calc(12 * var(--u)); }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html {
+  background: var(--abyss);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  background: var(--abyss);
+  color: var(--text);
+  font: 500 var(--fs-3)/1.5 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+/* What there is to read can be copied. */
+:is(#lab-detail, #skill-preview-description, #skill-preview-rules, #skill-preview-meta) { user-select: text; }
+
+h1, h2, h3, h4, p, ul, ol, dl, dd, fieldset, legend {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+h1, h2, h3, h4 { font: inherit; }
+ul, ol { list-style: none; }
+img, svg { display: block; }
+a { color: inherit; }
+button, input, select, textarea { color: inherit; font: inherit; letter-spacing: inherit; }
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled { cursor: default; }
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+.hidden, [hidden] { display: none !important; }
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 500;
+  top: 8px;
+  left: 8px;
+  padding: 10px 16px;
+  border-radius: var(--r-1);
+  background: var(--violet);
+  color: var(--on-bright);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus { transform: none; }
+
+/* Thin, quiet scrollbars wherever something really has to scroll. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(200 194 255 / .24) transparent;
+}
+
+/* ---- Stage and screens --------------------------------------------------- */
+
+/* "clip" where a box only cuts off what sticks out: a hidden box can still be scrolled, by a
+   focused field or a search in the page, and then everything in it stands beside its place. */
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+.app-shell {
+  position: absolute;
+  inset: 0;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+.screen.active {
+  display: block;
+  animation: screen-in 260ms var(--out) both;
+}
+
+@keyframes screen-in {
+  from { opacity: 0; }
+}
+
+/* The bar at the top of the loadout page and the waiting rooms. */
+.screen-bar {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--u));
+  height: calc(72 * var(--u) + var(--safe-t));
+  padding: var(--safe-t) calc(var(--edge) + 64 * var(--u) + var(--safe-r)) 0 calc(var(--edge) - 4 * var(--u) + var(--safe-l));
+}
+
+.screen-bar h1 {
+  font: 400 var(--fs-5)/1.1 var(--font-display);
+  white-space: nowrap;
+}
+
+/* The settings button. One place, on every screen. */
+.settings-trigger {
+  position: fixed;
+  z-index: 60;
+  top: calc(14 * var(--u) + var(--safe-t));
+  right: calc(var(--edge) - 4 * var(--u) + var(--safe-r));
+}
+
+/* ---- The world: one table in the abyss ------------------------------------ */
+/* Every screen looks at the same table; changing screens moves the camera.
+   The table is a real one: a padded rail around a dark cloth. The nebula lies in the
+   cloth. It is bright where nobody has to read a card (the lobby), faint during play,
+   and lights up for a moment when a skill or an all-in goes off (.is-awake). */
+
+.world {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  background: radial-gradient(90% 80% at 50% 38%, #0e0c1d, var(--abyss) 72%);
+  pointer-events: none;
+}
+
+.world-table {
+  --tw: 1000;
+  --th: 652;
+  --round: 326;
+  --rail: 34;
+  --lip: 5;
+  --s: 1;
+  --tx: 0;
+  --ty: 0;
+  --nebula: .42;
+  --calm: 1;
+  position: absolute;
+  top: calc(50% - var(--th) / 2 * var(--u));
+  left: calc(50% - var(--tw) / 2 * var(--u));
+  width: calc(var(--tw) * var(--u));
+  height: calc(var(--th) * var(--u));
+  transform: translate(calc(var(--tx) * var(--u)), calc(var(--ty) * var(--u))) scale(var(--s));
+  transition: transform 900ms var(--out);
+}
+
+/* The rail: lit from above, darker towards both edges, so it reads as a padded ring. */
+.world-rail {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--round) * var(--u));
+  background: linear-gradient(180deg, #34314f, #211f35 9%, #191829 34%, #171626 66%, #25233b 95%, #1b1a2c);
+  box-shadow:
+    inset 0 1px 0 rgb(226 221 255 / .34),
+    inset 0 0 0 1px rgb(200 194 255 / .1),
+    inset 0 0 calc(var(--rail) * .42 * var(--u)) calc(var(--rail) * .06 * var(--u)) rgb(4 3 12 / .74),
+    0 calc(30 * var(--u)) calc(80 * var(--u)) calc(8 * var(--u)) rgb(0 0 0 / .72);
+}
+
+/* The cloth, set into the rail with a dark groove in which the light runs. */
+.world-felt {
+  position: absolute;
+  inset: calc(var(--rail) * var(--u));
+  border-radius: calc((var(--round) - var(--rail)) * var(--u));
+  background: radial-gradient(62% 78% at 50% 36%, #1f1c3a, #15132a 56%, #0e0d1c);
+  box-shadow:
+    0 0 0 calc(var(--lip) * var(--u)) #07060e,
+    0 0 0 calc(var(--lip) * var(--u) + 1px) rgb(200 194 255 / .14),
+    0 0 calc(var(--rail) * .6 * var(--u)) calc(var(--rail) * .24 * var(--u)) rgb(4 3 12 / .7);
+}
+
+.world-cloth {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: inherit;
+  isolation: isolate;
+}
+
+.world-vortex {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc((var(--tw) - var(--rail) * 2) * 1.12 * var(--u));
+  aspect-ratio: 1;
+  opacity: var(--nebula);
+  mix-blend-mode: screen;
+  transform: translate(-50%, -50%) scaleY(.63);
+  transition: opacity 900ms ease;
+}
+
+.world-vortex i {
+  position: absolute;
+  inset: 0;
+  background: url("./assets/abyss-vortex.webp") center / 100% 100% no-repeat;
+  animation: vortex-turn 420s linear infinite;
+  will-change: transform;
+}
+
+@keyframes vortex-turn { to { transform: rotate(-360deg); } }
+
+html.has-modal-layer .world-vortex i { animation-play-state: paused; }
+
+/* The middle, where the cards lie, stays calm; the thread of the cloth is on top of the nebula. */
+.world-cloth::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: radial-gradient(56% 58% at 50% 52%, rgb(18 16 36 / .82), rgb(18 16 36 / .5) 58%, transparent 92%);
+  content: "";
+  opacity: var(--calm);
+  transition: opacity 900ms ease;
+}
+
+.world-cloth::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
+  background: url("./assets/table-felt.webp");
+  box-shadow:
+    inset 0 calc(var(--rail) * .34 * var(--u)) calc(var(--rail) * .9 * var(--u)) rgb(3 2 10 / .7),
+    inset 0 0 calc(var(--rail) * 1.7 * var(--u)) rgb(3 2 10 / .46);
+  content: "";
+}
+
+.world-table.is-awake { --nebula: .95; --calm: .25; }
+.world-table.is-awake :is(.world-vortex, .world-cloth::before) { transition-duration: 160ms; }
+
+.world-rim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.world-rim path { fill: none; }
+.rim-line { stroke: url(#rim-cool); stroke-width: 1.5; opacity: .5; }
+.overdrive .rim-line { stroke: url(#rim-hot); }
+
+/* The light in the groove stands in front of whoever has to act, and runs along the
+   rail when the turn passes. client.js moves it with --turn-at. */
+.rim-turn,
+.rim-glow {
+  stroke: var(--cyan);
+  stroke-linecap: round;
+  stroke-dasharray: 17 83;
+  stroke-dashoffset: calc((8.5 - var(--turn-at, 25)) * 1px);
+  opacity: 0;
+  transition: stroke-dashoffset 640ms var(--inout), opacity 320ms ease, stroke 240ms ease;
+}
+
+.rim-turn { stroke-width: 2.5; }
+.rim-glow { stroke-width: 13; stroke-dasharray: 14 86; stroke-dashoffset: calc((7 - var(--turn-at, 25)) * 1px); }
+
+.world-table[data-turn] .rim-turn { opacity: 1; }
+.world-table[data-turn] .rim-glow { opacity: .15; }
+.world-table[data-turn="other"] :is(.rim-turn, .rim-glow) { stroke: var(--violet-soft); }
+.world-table.is-urgent :is(.rim-turn, .rim-glow) { stroke: var(--magenta); }
+
+/* A veil keeps text readable on the screens that are mostly text. */
+.world::after {
+  position: absolute;
+  inset: 0;
+  background: var(--abyss);
+  content: "";
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+
+body[data-screen="auth"] .world-table { --s: 1.5; --ty: 264; --nebula: 1; --calm: 0; }
+body[data-screen="skillLab"] .world-table { --s: 2.7; --ty: 310; --nebula: 1; --calm: 0; }
+body[data-screen="wait"] .world-table { --s: 1.24; --ty: 60; --nebula: 1; --calm: 0; }
+body:is([data-screen="game"], [data-screen="multi"]) .world-table { --ty: -80; }
+
+body[data-screen="auth"] .world::after { opacity: .4; }
+body[data-screen="skillLab"] .world::after { opacity: .74; }
+body[data-screen="wait"] .world::after { opacity: .5; }
+
+/* Held upright, the table takes whatever height is left between the opponent at the top
+   and your own plate, which stands --below above the bottom edge. */
+@media (max-aspect-ratio: 11/10) {
+  .world-table {
+    --tw: 386;
+    --round: 150;
+    --rail: 10;
+    --lip: 3;
+    --above: 42;
+    top: calc(var(--above) * var(--u) + var(--safe-t));
+    height: calc(100dvh - (var(--above) + 50) * var(--u) - var(--dock) - var(--skills) - var(--safe-t));
+  }
+  .world-vortex { width: auto; height: 112%; transform: translate(-50%, -50%) scaleX(.76); }
+  .world-cloth::before { background: radial-gradient(92% 46% at 50% 47%, rgb(18 16 36 / .82), rgb(18 16 36 / .5) 62%, transparent 96%); }
+  .rim-turn { stroke-width: 2; }
+  .rim-glow { stroke-width: 9; }
+
+  body[data-screen="auth"] .world-table { --s: 1.42; --ty: 214; }
+  body[data-screen="skillLab"] .world-table { --s: 1.7; --ty: 180; }
+  body[data-screen="wait"] .world-table { --s: 1.3; --ty: 90; }
+  body:is([data-screen="game"], [data-screen="multi"]) .world-table { --ty: 0; }
+}
+
+@media (min-aspect-ratio: 11/10) and (max-height: 520px) {
+  .world-table { --tw: 400; --th: 304; --round: 120; --rail: 10; --lip: 3; }
+  body[data-screen="auth"] .world-table { --s: 1.9; --ty: 60; }
+  body[data-screen="skillLab"] .world-table { --s: 2.6; --ty: 120; }
+  body[data-screen="wait"] .world-table { --s: 1.9; --ty: 40; }
+  body:is([data-screen="game"], [data-screen="multi"]) .world-table { --ty: -11; }
+}
+
+/* ---- Low quality: the same picture, holding still -------------------------- */
+html[data-animation="low"] .world-vortex i { animation: none !important; will-change: auto; }
+html[data-animation="low"] :is(.world-table, .world-vortex, .world-cloth::before, .rim-turn, .rim-glow, .world::after) { transition: none !important; }

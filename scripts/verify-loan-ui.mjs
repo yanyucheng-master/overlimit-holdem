@@ -39,7 +39,9 @@ async function clickUser(page, selector) {
   const hit = await target.evaluate((node) => {
     const r = node.getBoundingClientRect();
     const center = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    return { ok: r.width > 0 && r.height >= 36 && r.left >= 0 && r.right <= innerWidth + 1
+    // A slim control may react to more than is drawn.
+    const reach = Array.from({ length: 61 }, (_, i) => i - 30).filter((dy) => node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + dy))).length;
+    return { reach, ok: r.width > 0 && reach >= 34 && r.left >= 0 && r.right <= innerWidth + 1
       && r.top >= 0 && r.bottom <= innerHeight + 1 && Boolean(center && node.contains(center)),
       rect: r.toJSON(), hit: center?.outerHTML.slice(0, 300) };
   });
@@ -62,7 +64,11 @@ async function audit(page, modal) {
       hudOverlapsActions: intersects(hud, actions),
       panelInside: !isModal || inside(panel),
       controlsInside: controls.every((node) => inside(node.getBoundingClientRect())),
-      textOverflow: texts.filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent),
+      textOverflow: texts.filter((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().width > node.getBoundingClientRect().width + 1;
+      }).map((node) => node.textContent),
       text: isModal ? document.querySelector(".loan-debt-panel").innerText : document.querySelector("#btn-loan-debts").textContent,
       panel: { x: panel.x, y: panel.y, width: panel.width, height: panel.height },
     };
@@ -94,7 +100,11 @@ try {
         const page = await context.newPage();
         page.on("pageerror", (error) => report.consoleErrors.push({ label, message: error.message }));
         page.on("console", (message) => { if (message.type() === "error") report.consoleErrors.push({ label, message: message.text() }); });
-        page.on("requestfailed", (request) => { if (request.url().startsWith(base)) report.requestErrors.push({ label, url: request.url(), error: request.failure()?.errorText }); });
+        page.on("requestfailed", (request) => {
+          // A music file still loading is dropped when the scene changes; that is not an error.
+          if (request.url().includes("/assets/audio/") && request.failure()?.errorText === "net::ERR_ABORTED") return;
+          if (request.url().startsWith(base)) report.requestErrors.push({ label, url: request.url(), error: request.failure()?.errorText });
+        });
         await page.goto(base, { waitUntil: "networkidle" });
         await page.waitForFunction(() => socket.connected && state.skillCatalog.length === 34);
         pages.push(page);
@@ -180,7 +190,9 @@ try {
       await owner.keyboard.press("Escape");
       await owner.locator("#loan-debt-modal").waitFor({ state: "hidden" });
       const lockedHud = await audit(owner, false);
-      assert.match(lockedHud.text, locale === "zh-CN" ? /贷款锁定/ : /Loan locked/);
+      assert.match(lockedHud.text, locale === "zh-CN" ? /^欠 \d+ 筹码、\d+ 能量$/ : /^Owe \d+ chips, \d+ Energy$/);
+      const lockedButton = owner.locator("#btn-loan-debts.is-locked");
+      assert.match(await lockedButton.getAttribute("aria-label"), locale === "zh-CN" ? /全部偿还后可再次使用/ : /Repay it all to borrow again/);
       await owner.screenshot({ path: path.join(output, `${label}-locked-hud.png`) });
       await clickUser(owner, "#btn-loan-debts");
       await owner.locator("#loan-debt-modal:not(.hidden)").waitFor();

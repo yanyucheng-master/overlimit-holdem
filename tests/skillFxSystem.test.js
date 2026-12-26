@@ -364,7 +364,6 @@ describe("launch skill FX system contract", () => {
     expect(stageCss).toContain('.skill-effect-instance[data-renderer="stage"] .skill-effect-impact { display: none; }');
     expect(stageCss).toContain('[data-fx-quality="low"]');
     expect(stageCss).toContain(".fx-taken { visibility: hidden !important; }");
-    expect(layerCss).toContain(".skill-state-layer");
     expect(layerCss).toContain("pointer-events: none");
   });
 
@@ -459,11 +458,13 @@ describe("launch skill FX system contract", () => {
     expect(source).toContain('node.dataset.effect = neutralResult ? "result" : profile.family');
   });
 
-  test("FX-STAGE-09 persistent state markers remain target-positioned", () => {
+  test("FX-STAGE-09 what stays true for the hand stands on the table, not in the effect layer", () => {
     const source = fs.readFileSync(path.join(publicDir, "skill-fx-manager.js"), "utf8");
-    expect(source).toContain("positionStateMarkers()");
-    expect(source).toContain('marker.style.setProperty("--state-x"');
-    expect(source).not.toContain('marker.style.setProperty("--fx-stage-x"');
+    const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
+    const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+    expect(source).not.toMatch(/stateLayer|syncStates/);
+    ["self-effects", "opponent-effects", "table-effects"].forEach((id) => expect(html).toContain(`id="${id}"`));
+    expect(client).toContain('"effect-chip"');
   });
 
   test("FX-STAGE-10 Endgame remains outside the ordinary stage manager", () => {

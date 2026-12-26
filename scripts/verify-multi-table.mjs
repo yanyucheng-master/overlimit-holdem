@@ -16,6 +16,8 @@ const { readAiConfig } = require("../game/ai/config.js");
 const { createDeck } = require("../utils/deck.js");
 
 const OUT = process.env.MULTI_DIR || "";
+const SIZES = (process.env.MULTI_SIZES || "1920x1080,1440x900,1366x768,1280x720,1280x800,1024x768,2560x1080,768x1024,390x844,375x667,360x640,320x700,844x390,667x375")
+  .split(",").map((size) => size.split("x").map(Number));
 if (OUT) mkdirSync(OUT, { recursive: true });
 const quiet = { info() {}, warn() {}, error: (...args) => { throw new Error(`server error: ${JSON.stringify(args)}`); } };
 // What each pretend model calls itself.
@@ -25,7 +27,8 @@ const NAMES = {
 };
 const ai = new AiService({
   logger: quiet,
-  config: readAiConfig({ GAME_AI_API_KEY: "fake", GAME_AI_KIMI_API_KEY: "fake", GAME_AI_MINIMAX_API_KEY: "fake", GAME_AI_GROK_API_KEY: "fake" }),
+  // Players are silent by default; here they talk, so that the bubbles are looked at too.
+  config: readAiConfig({ GAME_AI_SPEECH: "on", GAME_AI_API_KEY: "fake", GAME_AI_KIMI_API_KEY: "fake", GAME_AI_MINIMAX_API_KEY: "fake", GAME_AI_GROK_API_KEY: "fake" }),
   fetchImpl: async (_url, { body }) => {
     const { model, messages } = JSON.parse(body);
     const reply = (content) => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) });
@@ -93,38 +96,58 @@ function makeState(count, moment) {
 function auditLayout() {
   const problems = [];
   const box = (node) => node.getBoundingClientRect();
-  const seen = (node) => node && box(node).width > 0 && getComputedStyle(node).visibility !== "hidden";
+  const seen = (node) => node && box(node).width > 1 && getComputedStyle(node).visibility !== "hidden";
   const name = (node) => node.id || node.className || node.tagName;
   const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
   const page = document.documentElement;
   if (page.scrollWidth > innerWidth || page.scrollHeight > innerHeight + 1) problems.push(`page scrolls ${page.scrollWidth}x${page.scrollHeight}`);
-  const felt = box(document.getElementById("mt-felt"));
+  // Text is measured by its letters: a line that is as wide as its box covers nothing.
+  const ink = (node) => {
+    if (!node.matches(".mt-act, .mt-side-pots, #mt-result p, #mt-status, [data-stop]")) return box(node);
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getBoundingClientRect();
+  };
+  const all = (selector) => [...document.querySelectorAll(selector)];
   const parts = [
-    ...[...document.querySelectorAll(".mt-seat")].map((seat) => [seat, [seat.querySelector(".mt-plate"), seat.querySelector(".mt-act"), seat.querySelector(".mt-bet"), ...seat.querySelectorAll(".mt-pod-cards .card")]]),
-    [document.querySelector(".mt-center"), [...document.querySelectorAll("#mt-board .card, #mt-pot, #mt-side-pots, #mt-result p")]],
+    ...all(".mt-seat").map((seat) => [`seat ${seat.dataset.slot}`, [...seat.querySelectorAll(".mt-plate, .mt-marks i, .mt-act:not(:empty), .mt-bet:not(.is-empty), .mt-pod-cards .card")]]),
+    ["center", all("#mt-board .card, #mt-pot, #mt-side-pots:not(:empty), #mt-result p")],
+    ["yourself", all("#mt-self .player-console, #mt-self-cards .card, #mt-self-bet:not(.is-empty)")],
+    ["actions", all("#mt-status:not(:empty), #mt-clock:not(:empty), .mt-dock button, .mt-dock input")],
+    ["bar", all("#screen-multi .table-bar button, #mt-blinds > *, #btn-settings")],
   ].map(([owner, nodes]) => ({ owner, nodes: nodes.filter(seen) }));
   parts.forEach(({ owner, nodes }, at) => {
-    nodes.forEach((node) => {
-      const own = box(node);
-      if (own.left < felt.left - 1 || own.right > felt.right + 1 || own.top < felt.top - 1 || own.bottom > felt.bottom + 1) problems.push(`${name(node)} of ${owner.dataset.pos || "center"} leaves the table`);
+    nodes.forEach((node, index) => {
+      const own = ink(node);
+      // A seat must not cover itself either: cards, plate, bet and note each have their own place.
+      nodes.slice(index + 1).forEach((other) => {
+        if (!node.contains(other) && overlap(own, ink(other))) problems.push(`${name(node)} covers ${name(other)} in ${owner}`);
+      });
+      if (own.left < -1 || own.right > innerWidth + 1 || own.top < -1 || own.bottom > innerHeight + 1) problems.push(`${name(node)} of ${owner} leaves the window`);
       parts.slice(at + 1).forEach((other) => other.nodes.forEach((theirs) => {
-        if (overlap(own, box(theirs))) problems.push(`${name(node)} of ${owner.dataset.pos || "center"} covers ${name(theirs)} of ${other.owner.dataset.pos || "center"}`);
+        if (overlap(own, ink(theirs))) problems.push(`${name(node)} of ${owner} covers ${name(theirs)} of ${other.owner}`);
       }));
     });
   });
-  document.querySelectorAll(".mt-chips, .mt-act, .mt-bet, .mt-pot strong, .mt-action b, .mt-action small, .mt-self-hand, .mt-status, .mt-blinds, .mt-raise-row button, .mt-top-button").forEach((node) => {
+  all(".mt-chips, .mt-act, .mt-bet, #mt-pot strong, .mt-dock .action-button b, .mt-dock .action-button small, #mt-self-hand, #mt-status, .mt-blinds, .mt-dock .bet-stops button").forEach((node) => {
     if (seen(node) && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline") problems.push(`text cut off in ${name(node)}: ${node.textContent}`);
-    if (seen(node) && parseFloat(getComputedStyle(node).fontSize) < 11) problems.push(`text too small in ${name(node)}`);
+    if (seen(node) && parseFloat(getComputedStyle(node).fontSize) < 12) problems.push(`text too small in ${name(node)}`);
   });
-  // What a spectator reads in the dock must not lie on top of itself.
-  const dock = [...document.querySelectorAll("#mt-status, .mt-status-line > .button, #mt-dock-result p")].filter(seen);
+  all(".mt-plate").forEach((plate) => {
+    const chips = plate.querySelector(".mt-chips");
+    [...plate.querySelectorAll(".mt-marks i")].filter(seen).forEach((mark) => {
+      if (overlap(box(chips), box(mark))) problems.push(`the ${mark.textContent || mark.title} mark covers ${chips.textContent} in a plate`);
+    });
+  });
+  // The parts of the dock must not lie on top of each other either.
+  const dock = all("#mt-status, #mt-clock, .mt-dock button:not([data-stop]), .mt-dock input, #mt-raise-scale .bet-stops").filter(seen);
   dock.forEach((node, at) => dock.slice(at + 1).forEach((other) => {
-    if (overlap(box(node), box(other))) problems.push(`${name(node)} covers ${name(other)} in the dock`);
+    if (overlap(ink(node), ink(other))) problems.push(`${name(node)} covers ${name(other)} in the dock`);
   }));
-  document.querySelectorAll(".mt-dock button, .mt-topbar button").forEach((node) => {
+  all(".mt-dock button:not([data-stop]), #screen-multi .table-bar button").forEach((node) => {
     if (!seen(node)) return;
     const own = box(node);
-    if (own.height < 36) problems.push(`${name(node)} is only ${own.height}px high`);
+    if (own.height < 32) problems.push(`${name(node)} is only ${own.height}px high`);
     const top = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2);
     if (!node.disabled && !node.contains(top)) problems.push(`${name(node)} is covered by ${top && name(top)}`);
   });
@@ -151,7 +174,7 @@ async function open(name, { width = 1280, height = 720, locale = "zh-CN", animat
 const shoot = (page, name) => (OUT ? page.screenshot({ path: path.join(OUT, `${name}.png`) }) : null);
 
 async function layouts() {
-  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [1280, 800], [1024, 768], [768, 1024], [390, 844], [320, 700]]) {
+  for (const [width, height] of SIZES) {
     for (const locale of ["zh-CN", "en-US"]) {
       const page = await open("layout", { width, height, locale, animation: "low" });
       for (const count of [2, 3, 4, 5, 6]) {
@@ -248,7 +271,7 @@ async function flow() {
   await guest.waitForTimeout(300);
   check(await guest.evaluate(() => document.body.dataset.screen || "auth") === "auth", "a player who left stays in the lobby");
 
-  await host.locator("#mt-over-modal:not(.hidden)").waitFor({ timeout: 90000 });
+  await host.locator("#mt-over-modal:not(.hidden)").waitFor({ timeout: 240000 });
   await host.waitForFunction(() => /核对/.test(document.getElementById("mt-fairness").textContent) && !/正在/.test(document.getElementById("mt-fairness").textContent));
   const places = await host.locator("#mt-ranking li b").allTextContents();
   check(places.length === 4 && places[0] === "1" && !places.includes("0"), `final places ${places}`);

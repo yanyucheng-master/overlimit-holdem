@@ -17,9 +17,6 @@
 /* The settlement scene is about to count this number up. */
 .settle-chip-total.is-awaiting-count { visibility: hidden; }
 
-/* A card whose neighbour was changed by a skill: it was not dealt again. */
-.card.is-settled:not(.glow-gold, .judge-glow) { animation: none; }
-
 /* Page-side helpers a scene may add: running numbers above the canvas, and the
    colour drain of Fairness below it. */
 .fx-counter {
@@ -59,7 +56,7 @@
   justify-items: center;
   gap: 1px;
   width: max-content;
-  max-width: min(640px, 96vw);
+  max-width: min(640px, 96vw, var(--fx-plate-w, 640px));
   padding: 9px 72px 12px;
   translate: -50% -50%;
   color: #fff;
@@ -103,6 +100,10 @@
   color: #f3efe6;
   font: 600 16px/1.35 "Barlow", "Noto Sans SC", sans-serif;
   text-shadow: 0 1px 4px #000;
+  /* Two lines break after a comma or a colon, not inside a phrase. */
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  word-break: keep-all;
 }
 
 .skill-effect-instance[data-status="failed"] .skill-effect-title { color: #cbd3dd; }
@@ -163,7 +164,7 @@
   100% { opacity: 0; }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 520px) {
   .skill-effect-caption { padding: 7px 40px 8px; }
   .skill-effect-title { font-size: 25px; }
   .skill-effect-result { font-size: 13px; }

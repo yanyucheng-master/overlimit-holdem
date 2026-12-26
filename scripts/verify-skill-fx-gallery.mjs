@@ -50,6 +50,9 @@ const record = () => {
         title: node.querySelector(".skill-effect-title").textContent, text: node.querySelector(".skill-effect-result").textContent,
         covered: Boolean(document.querySelector("#skill-private-modal:not(.hidden)")),
         plate: box(node.querySelector(".skill-effect-caption")), cards: box(document.getElementById("community-cards")), view: [innerWidth, innerHeight],
+        // The ends of the plate fade out; what it says must not lie on anybody's cards.
+        words: [".skill-effect-title", ".skill-effect-result"].map((part) => box(node.querySelector(part))),
+        hands: ["self-cards", "opponent-cards"].map((id) => box(document.getElementById(id))),
       });
     };
   });
@@ -75,7 +78,9 @@ function inspect(name, id, shown, renderer) {
     });
     const [left, top, right, bottom] = effect.plate, [width, height] = effect.view;
     assert.ok(left >= -1 && top >= -1 && right <= width + 1 && bottom <= height + 1, `plate leaves the screen: ${effect.plate.map(Math.round)}`);
-    if (effect.context === "table") assert.equal(overlaps(effect.plate, effect.cards), false, "plate covers the public cards");
+    if (effect.context !== "table") return;
+    assert.equal(overlaps(effect.plate, effect.cards), false, "plate covers the public cards");
+    effect.words.forEach((words) => effect.hands.forEach((hand) => assert.equal(overlaps(words, hand), false, "the plate's text covers hole cards")));
   });
   played[name] = (played[name] || 0) + 1;
 }
@@ -129,6 +134,7 @@ try {
       await checkPublicVisitors();
       await playEntries("opponent-low-en", { quality: "low", locale: "en-US" }, { side: "opponent", renderer: "plate" });
       await playEntries("phone", { width: 390, height: 844, phone: true }, { ids: PHONE_SAMPLE, firstOnly: true });
+      await playEntries("phone-sideways", { width: 844, height: 390, phone: true }, { ids: PHONE_SAMPLE, firstOnly: true });
       await playEntries("no-webgl", { webgl: false }, { ids: FALLBACK_SAMPLE, renderer: "plate", firstOnly: true });
     })(),
   ]);

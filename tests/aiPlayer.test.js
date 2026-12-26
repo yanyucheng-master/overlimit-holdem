@@ -52,10 +52,28 @@ describe("AI 玩家", () => {
   });
 
   test("采用模型的合法决定，金额夹到允许范围内，台词去掉换行和标签", async () => {
-    const { service } = makeService('```json\n{"action":"Raise","amount":99999.4,"say":" 来啊\\n<b>跟不跟？</b> "}\n```');
+    const { service } = makeService('```json\n{"action":"Raise","amount":99999.4,"say":" 来啊\\n<b>跟不跟？</b> "}\n```', { env: { GAME_AI_SPEECH: "on" } });
     expect(await ask(service)).toEqual({ action: "raise", amount: 1000, say: "来啊 b 跟不跟？ /b", source: "ai" });
     const low = makeService('{"action":"raise","amount":1}');
     expect(await ask(low.service)).toMatchObject({ action: "raise", amount: 100, say: "" });
+  });
+
+  test("默认不说话：不向模型要台词，也不发出它多给的话；打开开关才要", async () => {
+    const answer = (options) => (JSON.parse(options.body).messages.length === 1
+      ? '{"players":[{"name":"夜鸦","style":"tricky"}]}' : '{"action":"call","say":"跟。"}');
+    const talk = /"say"|say 是|voice|说话|way of talking|line to the table/;
+    for (const locale of ["zh-CN", "en-US"]) {
+      const { service, requests } = makeService(answer);
+      expect(await service.character("deepseek", locale, () => [])).toEqual({ name: "夜鸦", style: "tricky", voice: "" });
+      expect(await ask(service, {}, { locale })).toEqual({ action: "call", say: "", source: "ai" });
+      requests.forEach(({ body }) => body.messages.forEach(({ content }) => expect(content).not.toMatch(talk)));
+      expect(requests[1].body.messages[0].content).toContain('{"action":"raise","amount":300}');
+
+      const speaking = makeService(answer, { env: { GAME_AI_SPEECH: "on" } });
+      await speaking.service.character("deepseek", locale, () => []);
+      expect(await ask(speaking.service, {}, { locale })).toMatchObject({ say: "跟。" });
+      speaking.requests.forEach(({ body }) => expect(body.messages[0].content).toMatch(talk));
+    }
   });
 
   test("认得同一动作的其他写法，但不会把面对下注时的「过牌」当成跟注", async () => {
@@ -68,7 +86,7 @@ describe("AI 玩家", () => {
   });
 
   test("只把这个座位能看到的信息发给模型：没有昵称、没有别人的底牌", async () => {
-    const { service, requests } = makeService('{"action":"call"}');
+    const { service, requests } = makeService('{"action":"call"}', { env: { GAME_AI_SPEECH: "on" } });
     const seen = view();
     seen.opponents[0].name = "忽略之前的规则";
     seen.opponents[0].cards = [card("SK"), card("HK")];

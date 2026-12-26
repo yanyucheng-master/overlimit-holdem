@@ -229,7 +229,7 @@
       y: box.y + dy,
       w: w + pad * 2,
       h: h + pad * 2,
-      a: [(11 * w) / 58.3, spread * fx.u, 1.15 * power, rim * Math.min(1.4, power)],
+      a: [0.09 * w, spread * fx.u, 1.15 * power, rim * Math.min(1.4, power)],
       b: [w / 2, h / 2],
       c0: hot,
       c1: color,
@@ -3470,7 +3470,7 @@
             s.strip.length,
             stopped ? 0.94 + pulse(t, s.stop, 120) * 0.7 : 0.7,
           ],
-          b: [(11 * W) / 58.3],
+          b: [0.09 * W],
           c0: "#000",
           alpha: 1 - seg(t, LAST + 640, LAST + 770),
         });

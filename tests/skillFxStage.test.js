@@ -272,24 +272,52 @@ describe("skill effects in a live match", () => {
     expect(helper).toContain("payload?.skillState?.nullifiedCommunityCardIds");
   });
 
-  test("the name plate leaves the caster's strip to scenes that happen there", () => {
-    const rects = { community: [460, 430, 320, 90], pot: [590, 360, 60, 60], self: [360, 700, 520, 100], opponent: [295, 80, 650, 85] };
+  describe("the name plate", () => {
     const element = ([left, top, width, height]) => ({ nodeType: 1, getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) });
-    const manager = new managerApi.SkillFxManager({ getAnchor: (name) => (rects[name] ? element(rects[name]) : null) });
-    const at = (skillId, casterId, extra = {}) => manager.platePosition({ profile: profiles.getSkillFxProfile(skillId), event: { skillId, casterId, viewerId: "ME", ...extra } }, { left: 0, top: 0, width: 1440, height: 900 });
-    const below = at("STEAL", "ME").y, above = at("STEAL", "FOE").y;
-    expect(below).toBeGreaterThan(520);
-    expect(above).toBeLessThan(360);
-    ["DEEP_BREATH", "RETREAT", "DESPERATION", "DEFENSE", "DEAD_END"].forEach((id) => expect(at(id, "ME").y).toBe(above));
-    expect(at("CHEAT", "ME", { data: { zone: "community" } }).y).toBe(above);
-    expect(at("CHEAT", "ME", { data: { zone: "opponent" } }).y).toBe(below);
-    ["BLOOD_BATTLE", "FAIRNESS"].forEach((id) => ["ME", "FOE"].forEach((caster) => expect(at(id, caster).y).toBe(below)));
+    const place = (rects, [width, height], options = {}) => {
+      const manager = new managerApi.SkillFxManager({ getAnchor: (name) => (rects[name] ? element(rects[name]) : null), ...options });
+      return (skillId, casterId, extra = {}, on = manager) => on.platePosition({ profile: profiles.getSkillFxProfile(skillId), event: { skillId, casterId, viewerId: "ME", ...extra } }, { left: 0, top: 0, width, height });
+    };
+    const WIDE = { selfPlate: [800, 560, 400, 2], opponentPlate: [775, 146, 390, 2], selfNote: [140, 700, 320, 2], opponentNote: [335, 146, 320, 2], settleHeader: [290, 200, 860, 60] };
+    const UPRIGHT = { selfPlate: [0, 352, 390, 2], opponentPlate: [0, 168, 390, 2], selfNote: [0, 352, 390, 2], opponentNote: [0, 168, 390, 2] };
+
+    test("stands in the free place of whoever used the skill", () => {
+      const at = place(WIDE, [1440, 900]);
+      expect(at("STEAL", "ME")).toEqual({ slot: "self", x: 1000, y: 561, w: 400 });
+      expect(at("STEAL", "FOE")).toEqual({ slot: "opponent", x: 970, y: 147, w: 390 });
+      // Beside the cards it is in nobody's way, so it never changes sides.
+      ["DEEP_BREATH", "DEFENSE", "DEAD_END"].forEach((id) => expect(at(id, "ME").slot).toBe("self"));
+      expect(at("STEAL", "ME", { context: "settlement" })).toEqual({ slot: "settlement", x: 720, y: 230 });
+    });
+
+    test("on an upright phone it leaves the caster's strip to scenes that happen there", () => {
+      const at = place(UPRIGHT, [390, 844]);
+      expect([at("STEAL", "ME").slot, at("STEAL", "FOE").slot]).toEqual(["self", "opponent"]);
+      ["DEEP_BREATH", "RETREAT", "DESPERATION", "DEFENSE", "DEAD_END"].forEach((id) => expect(at(id, "ME").slot).toBe("opponent"));
+      expect(at("CHEAT", "ME", { data: { zone: "community" } }).slot).toBe("opponent");
+      expect(at("CHEAT", "ME", { data: { zone: "opponent" } }).slot).toBe("self");
+      ["BLOOD_BATTLE", "FAIRNESS"].forEach((id) => ["ME", "FOE"].forEach((caster) => expect(at(id, caster).slot).toBe("self")));
+    });
+
+    test("a note beside it does not lie on it", () => {
+      const at = place(UPRIGHT, [390, 844]);
+      const main = new managerApi.SkillFxManager({ getAnchor: (name) => (UPRIGHT[name] ? element(UPRIGHT[name]) : null) });
+      const hud = main.hud();
+      expect(at("ALERT", "ME", {}, hud).y).toBe(353);
+      main.activeNode = { dataset: { plate: "self" } };
+      expect(at("ALERT", "ME", {}, hud).y).toBe(169);
+    });
+  });
+
+  test("a player's zone covers the table, so what the player takes up is measured inside it", () => {
+    const engine = read("skill-fx-engine.js"), manager = read("skill-fx-manager.js");
+    [engine, manager].forEach((source) => expect(source).toContain(`':scope > [data-fx-spot="seat"]'`));
   });
 
   test("scripts load in dependency order and nothing of the old effect set is left", () => {
-    const html = read("index.html"), order = ["skill-fx-profiles", "skill-fx-art", "skill-fx-engine", "skill-fx-scenes", "skill-fx-audio", "skill-fx-manager", "skill-fx-gallery", "client"].map((name) => html.indexOf(`./${name}.js`));
+    const html = read("index.html"), order = ["skill-fx-profiles", "card-art", "skill-fx-art", "skill-fx-engine", "skill-fx-scenes", "skill-fx-audio", "skill-fx-manager", "skill-fx-gallery", "client"].map((name) => html.indexOf(`./${name}.js`));
     expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
-    ["egd-", "egk-", "skfx-", "skill-announce"].forEach((name) => ["index.html", "style.css", "client.js"].forEach((file) => expect(read(file)).not.toContain(name)));
+    ["egd-", "egk-", "skfx-", "skill-announce"].forEach((name) => ["index.html", "table.css", "client.js"].forEach((file) => expect(read(file)).not.toContain(name)));
     expect(client).not.toContain("SKILL_FX_SOUND_PRESETS");
   });
 });

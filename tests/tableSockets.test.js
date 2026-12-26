@@ -12,7 +12,7 @@ describe("多人牌桌的联机流程", () => {
   const clients = [];
   const ai = new AiService({
     logger,
-    config: readAiConfig({ GAME_AI_API_KEY: "sk-test" }),
+    config: readAiConfig({ GAME_AI_API_KEY: "sk-test", GAME_AI_SPEECH: "on" }),
     fetchImpl: async (_url, { body }) => {
       const naming = JSON.parse(body).messages.length === 1;
       const content = naming ? '{"players":[{"name":"夜鸦","style":"tricky","voice":"点到为止"}]}' : '{"action":"call","say":"跟。"}';

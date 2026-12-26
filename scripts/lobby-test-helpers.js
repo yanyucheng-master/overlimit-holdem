@@ -45,40 +45,54 @@ async function auditLobbyLayout(page, viewport) {
   await stable(page);
   const geometry = await page.evaluate(() => {
     const auth = document.getElementById("screen-auth");
-    const parts = [auth.querySelector(".lobby-hero"), auth.querySelector(".lobby-main"), auth.querySelector(".lobby-identity-row")];
-    const overlaps = parts.slice(1).flatMap((node, i) => parts[i].getBoundingClientRect().bottom > node.getBoundingClientRect().top + 1 ? [node.className] : []);
+    const box = (node) => node.getBoundingClientRect();
+    const seen = (node) => { const rect = box(node); return rect.width > 1 && rect.height > 1 && getComputedStyle(node).visibility !== "hidden" && !node.closest("[inert]"); };
+    const name = (node) => node.id || node.dataset.lobbyModeCard || node.textContent.trim() || node.className;
+    // Everything a player reads or presses, one against the other. The two mode cards lie on
+    // the table like a pair of hole cards, so they may touch each other and nothing else.
+    const parts = [...auth.querySelectorAll(".lobby-logo, .brand-title, button, .lobby-loadout-skills > *, #lobby-loadout-status, .lobby-loadout-meter")].filter(seen);
+    const card = (node) => node.matches("[data-lobby-mode-card]");
+    const overlaps = parts.flatMap((node, i) => parts.slice(i + 1).filter((other) => {
+      if (node.contains(other) || other.contains(node) || (card(node) && card(other))) return false;
+      const [a, b] = [box(node), box(other)];
+      return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    }).map((other) => `${name(node)} / ${name(other)}`));
+    // The words of a mode card stand below its sign. Measured without the tilt of the card.
+    auth.querySelectorAll("[data-lobby-mode-card]").forEach((mode) => {
+      const [index, words] = [mode.querySelector(".mode-index"), mode.querySelector(".mode-copy")];
+      const sign = Math.max(...[...index.querySelectorAll(".icon-box")].map((node) => index.offsetTop + node.offsetTop + node.offsetHeight));
+      if (words.offsetTop < sign - 1) overlaps.push(`sign / words of ${name(mode)}`);
+    });
     const clippedParts = parts.filter((node) => {
-      const rect = node.getBoundingClientRect();
+      const rect = box(node);
       return rect.left < -1 || rect.right > innerWidth + 1 || rect.top < -1 || rect.bottom > innerHeight + 1;
-    }).map((node) => node.className);
-    const textClipped = [...auth.querySelectorAll(".lobby-mode-card strong, .lobby-mode-desc, .lobby-mode-card small, .lobby-modifier-copy, #lobby-overdrive-state")]
-      .filter((node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
-      .map((node) => node.id || node.className);
+    }).map(name);
+    const textClipped = [...auth.querySelectorAll(".lobby-mode-card strong, .lobby-mode-desc, .lobby-mode-card small, .lobby-overdrive strong, .lobby-overdrive small, .button span, .nav-link")]
+      .filter((node) => seen(node) && (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1) && getComputedStyle(node).display !== "inline")
+      .map(name);
     return {
-      width: innerWidth, height: innerHeight,
+      width: innerWidth, height: innerHeight, touch: matchMedia("(pointer: coarse)").matches,
       overflowX: document.documentElement.scrollWidth > innerWidth + 1 || document.body.scrollWidth > innerWidth + 1,
       pageScrolls: document.documentElement.scrollHeight > innerHeight + 1,
       overlaps, textClipped, clippedParts,
-      footerInFlow: !["fixed", "absolute"].includes(getComputedStyle(parts[2]).position),
-      oldControls: auth.querySelectorAll('.protocol-card, .protocol-btn, input[name="protocol"], input[name="game-mode"], input[name="skill-mode"], #input-name, #protocol-summary, #selected-mode-tag, #selected-skill-tag').length,
     };
   });
   const inaccessible = [];
   const controls = page.locator("#screen-auth button");
   for (let i = 0; i < await controls.count(); i++) {
     const node = controls.nth(i);
-    if (!(await node.isVisible())) continue;
-    const result = await node.evaluate((target) => {
+    if (!(await node.isVisible()) || await node.evaluate((target) => Boolean(target.closest("[inert]")))) continue;
+    const result = await node.evaluate((target, smallest) => {
       const r = target.getBoundingClientRect();
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return { name: target.id || target.textContent.trim(), reachable: r.left >= -1 && r.right <= innerWidth + 1
-        && r.top >= -1 && r.bottom <= innerHeight + 1 && r.height >= 43.5 && Boolean(hit && target.contains(hit)) };
-    });
+        && r.top >= -1 && r.bottom <= innerHeight + 1 && r.height >= smallest && Boolean(hit && target.contains(hit)) };
+    }, geometry.touch ? 43.5 : 36);
     if (!result.reachable) inaccessible.push(result.name);
   }
   await page.evaluate(() => window.scrollTo(0, 0));
   return { ...geometry, inaccessible, ok: !geometry.overflowX && !geometry.pageScrolls && !geometry.overlaps.length
-    && !geometry.textClipped.length && !geometry.clippedParts.length && geometry.footerInFlow && geometry.oldControls === 0 && !inaccessible.length };
+    && !geometry.textClipped.length && !geometry.clippedParts.length && !inaccessible.length };
 }
 
 module.exports = { stable, selectLobbyMode, startLobbyAction, openLobbyLab, editLobbyName, auditLobbyLayout };

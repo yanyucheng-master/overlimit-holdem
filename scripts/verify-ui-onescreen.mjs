@@ -1,796 +1,283 @@
-import lobby from "./lobby-test-helpers.js";
+/**
+ * Layout of every screen on every window size, in both languages: nothing leaves the window,
+ * lies on something else, is cut off or too small to read or press. The table is looked at in
+ * fixed situations (table-demo.js), so the crowded moments are always among them.
+ * The multiplayer table has its own check, verify-multi-table.mjs.
+ */
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { chromium } from "playwright";
-import playwrightRuntime from "./playwright-runtime.js";
+import runtime from "./playwright-runtime.js";
+import lobby from "./lobby-test-helpers.js";
+import demo from "./table-demo.js";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3002";
+const OUT = process.env.UI_DIR || "";
+if (OUT) mkdirSync(OUT, { recursive: true });
+const SIZES = (process.env.UI_SIZES || "1920x1080,2560x1080,1440x900,1366x768,1280x720,1180x820,1024x768,900x700,768x1024,412x915,390x844,375x667,360x640,320x700,844x390,667x375")
+  .split(",").map((size) => size.split("x").map(Number));
+const LOCALES = ["zh-CN", "en-US"];
 
-async function fit(page) {
-  return page.evaluate(() => {
-    const de = document.documentElement;
-    const dock = document.querySelector(".action-dock");
-    const join = document.getElementById("btn-open-join");
-    const save = document.getElementById("btn-save-loadout");
-    const waitPwd = document.getElementById("btn-set-room-password");
-    const visible = (el) => {
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return r.bottom <= window.innerHeight + 2 && r.top >= -2 && r.height > 0;
-    };
-    return {
-      needsScroll: de.scrollHeight > de.clientHeight + 1,
-      scrollHeight: de.scrollHeight,
-      clientHeight: de.clientHeight,
-      bodyOverflow: getComputedStyle(document.body).overflowY,
-      dockVisible: visible(dock),
-      joinVisible: visible(join),
-      saveVisible: visible(save),
-      waitPwdVisible: visible(waitPwd),
-      active: ["screen-auth", "screen-wait", "screen-game", "screen-skill-lab"].find((id) =>
-        document.getElementById(id)?.classList.contains("active")
-      ),
-    };
-  });
+let checks = 0;
+const failures = [];
+function report(where, problems) {
+  checks += 1;
+  if (problems.length) failures.push(`${where}: ${problems.join("; ")}`);
 }
 
-const auditLobbyViewport = lobby.auditLobbyLayout;
+/**
+ * Runs in the page: boxes that hide what sticks out but could be scrolled to it, by a focused
+ * field or a search in the page. Everything in them would then stand beside its place, so such
+ * a box needs "overflow: clip".
+ */
+function sliding() {
+  return [...document.querySelectorAll("body *:not(svg *)")].filter((node) => {
+    const style = getComputedStyle(node);
+    if (node.clientWidth <= 1 || style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none") return false;
+    return (style.overflowX === "hidden" && node.scrollWidth > node.clientWidth + 1) || (style.overflowY === "hidden" && node.scrollHeight > node.clientHeight + 1);
+  }).map((node) => `${node.id || [...node.classList].join(".") || node.tagName} can slide out of place`);
+}
 
-async function auditSettlementCardGeometry(page) {
-  await page.evaluate(() => {
-    const modal = document.getElementById("hand-settle-modal");
-    const row = document.getElementById("settle-community");
-    row.textContent = "";
-    ["4", "3", "2"].forEach((rank, index) => {
-      const card = document.createElement("div");
-      card.className = "card flip-reveal" + (index === 0 ? " red" : "");
-      const rankNode = document.createElement("strong");
-      const suitNode = document.createElement("span");
-      rankNode.textContent = rank;
-      suitNode.textContent = index === 0 ? "♥" : index === 1 ? "♣" : "♠";
-      card.append(rankNode, suitNode);
-      row.appendChild(card);
+/**
+ * Runs in the page. `parts` is a list of [owner, selectors, options]; everything found is looked
+ * at on its own and against everything of the other owners. Options: `press` things a finger has
+ * to hit, `words` text measured by its letters, `apart` also apart from each other.
+ */
+function audit({ parts, scroll = [] }) {
+  const problems = new Set();
+  const box = (node) => node.getBoundingClientRect();
+  const seen = (node) => { const { width, height } = box(node), style = getComputedStyle(node); return width > 1 && height > 1 && style.visibility !== "hidden" && Number(style.opacity) > 0.02 && !node.closest("[inert], .sr-only"); };
+  const name = (node) => node.id || node.dataset.action || [...node.classList].slice(0, 2).join(".") || node.tagName;
+  const ink = (node, words) => {
+    const own = box(node);
+    if (!words) return own;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = range.getBoundingClientRect(), hidden = getComputedStyle(node).overflowX !== "visible";
+    // The box of a line is higher than its letters, and an ellipsis ends inside its element.
+    const [top, bottom] = [text.top + text.height * 0.14, text.bottom - text.height * 0.14];
+    const [left, right] = hidden ? [Math.max(text.left, own.left), Math.min(text.right, own.right)] : [text.left, text.right];
+    return { left, right, top, bottom, width: right - left, height: bottom - top };
+  };
+  const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+  const page = document.documentElement;
+  if (page.scrollWidth > innerWidth + 1 || page.scrollHeight > innerHeight + 1) problems.add(`the page scrolls: ${page.scrollWidth}x${page.scrollHeight}`);
+  const all = parts.flatMap(([owner, selector, options = {}]) => [...document.querySelectorAll(selector)].filter(seen).map((node) => ({ owner, node, options, at: ink(node, options.words) })));
+  // Inside a list that scrolls only what is in view counts.
+  const lists = scroll.map((selector) => document.querySelector(selector)).filter(Boolean);
+  const inView = ({ node, at }) => lists.every((list) => !list.contains(node) || (at.top >= box(list).top - 1 && at.bottom <= box(list).bottom + 1));
+  const items = all.filter(inView);
+  items.forEach((item, index) => {
+    const { owner, node, options, at } = item;
+    if (at.left < -1 || at.right > innerWidth + 1 || at.top < -1 || at.bottom > innerHeight + 1) problems.add(`${name(node)} (${owner}) leaves the window: ${[at.left, at.top, at.right, at.bottom].map(Math.round)}`);
+    items.slice(index + 1).forEach((other) => {
+      if (node.contains(other.node) || other.node.contains(node)) return;
+      if (owner === other.owner && !options.apart) return;
+      if (overlap(at, other.at)) problems.add(`${name(node)} (${owner}) covers ${name(other.node)} (${other.owner})`);
     });
-    for (let index = 0; index < 2; index += 1) {
-      const slot = document.createElement("div");
-      slot.className = "card card-slot";
-      row.appendChild(slot);
+    if (options.press && !node.disabled) {
+      if (Math.min(at.width, at.height) < 31.5) problems.add(`${name(node)} is only ${Math.round(at.width)}x${Math.round(at.height)}`);
+      const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      if (!node.contains(top)) problems.add(`${name(node)} is covered by ${top ? name(top) : "nothing"}`);
     }
-    modal.classList.remove("hidden");
   });
-  await page.waitForFunction(() => {
-    const revealed = [...document.querySelectorAll("#settle-community .card.flip-reveal")];
-    return revealed.length === 3 && revealed.every((card) => (
-      card.getAnimations().every((animation) => animation.playState === "finished")
-    ));
-  }, null, { timeout: 3000 });
-  const geometry = await page.evaluate(() => {
-    const modal = document.getElementById("hand-settle-modal");
-    const row = document.getElementById("settle-community");
-    const cards = [...row.children].map((card) => {
-      const rect = card.getBoundingClientRect();
-      return {
-        slot: card.classList.contains("card-slot"),
-        width: rect.width,
-        height: rect.height,
-        ratio: rect.height / rect.width,
-      };
-    });
-    const widths = cards.map((card) => card.width);
-    const heights = cards.map((card) => card.height);
-    row.textContent = "";
-    modal.classList.add("hidden");
-    return {
-      cards,
-      widthSpread: Math.max(...widths) - Math.min(...widths),
-      heightSpread: Math.max(...heights) - Math.min(...heights),
-    };
+  // Text: no letter below 12px, nothing cut off without an ellipsis of its own.
+  const roots = [...new Set(items.map(({ node }) => node))];
+  roots.flatMap((root) => [root, ...root.querySelectorAll("*")]).forEach((node) => {
+    if (![...node.childNodes].some((child) => child.nodeType === 3 && child.data.trim()) || !seen(node)) return;
+    const style = getComputedStyle(node), text = node.textContent.trim().slice(0, 24);
+    if (parseFloat(style.fontSize) > 0 && parseFloat(style.fontSize) < 12) problems.add(`"${text}" is set in ${style.fontSize}`);
+    if (style.display === "inline" || style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none") return;
+    if (node.scrollWidth > node.clientWidth + 1 && style.overflowX !== "visible") problems.add(`"${text}" is cut off`);
   });
-  return geometry;
+  return [...problems];
 }
 
-async function auditDesktopSettlementLayout(page, viewport, variant) {
-  await page.setViewportSize(viewport);
-  await page.evaluate(({ variant }) => {
-    const modal = document.getElementById("hand-settle-modal");
-    const writeCards = (selector, cards) => {
-      const row = modal.querySelector(selector);
-      row.textContent = "";
-      cards.forEach(([rank, suit]) => {
-        const card = document.createElement("div");
-        card.className = `card${"♥♦".includes(suit) ? " red" : ""}`;
-        const rankNode = document.createElement("strong");
-        const suitNode = document.createElement("span");
-        rankNode.textContent = rank;
-        suitNode.textContent = suit;
-        card.append(rankNode, suitNode);
-        row.appendChild(card);
-      });
-    };
-    writeCards("#settle-community", [
-      ["5", "♠"], ["K", "♥"], ["10", "♦"], ["5", "♣"], ["7", "♠"],
-    ]);
-    writeCards("#settle-self-cards", [["3", "♣"], ["7", "♥"]]);
-    writeCards("#settle-opp-cards", [["6", "♦"], ["J", "♠"]]);
-    modal.querySelector("#settle-verdict").textContent = "胜利";
-    modal.querySelector("#settle-detail").textContent = "你赢得本手，筹码与能量已经完成结算";
-    modal.querySelector("#settle-self-label").textContent = "PLAYER1";
-    modal.querySelector("#settle-opp-label").textContent = "超限AI";
-    modal.querySelector("#settle-self-hand").textContent = "两对";
-    modal.querySelector("#settle-opp-hand").textContent = "一对";
-    modal.querySelector("#settle-hand-name").textContent = "你：两对 ｜ 超限AI：一对";
-    const ledger = modal.querySelector("#settle-chip-ledger");
-    const steps = modal.querySelector("#settle-chip-steps");
-    const lines = variant === "rich"
-      ? [
-          "底池 1650",
-          "标准收益 +825",
-          "标准筹码转移 825",
-          "牌型奖励 +25",
-          "血战倍率 ×2",
-          "防守修正 −50",
-          "协议奖励不触发",
-          "未匹配投入退回 100",
-          "技能结算差额 +25",
-          "最终筹码转移 900",
-        ]
-      : ["底池 1650", "标准收益 +825", "标准筹码转移 825", "最终筹码转移 825"];
-    steps.textContent = "";
-    lines.forEach((line) => {
-      const item = document.createElement("li");
-      item.textContent = line;
-      steps.appendChild(item);
+/** Runs in the page: inside a dialog no words lie on others, leave the window or get too small. */
+function wordsOf(selector) {
+  const root = document.querySelector(selector), problems = new Set(), lines = [];
+  const panel = root.querySelector(".modal-panel").getBoundingClientRect();
+  if (panel.left < -1 || panel.top < -1 || panel.right > innerWidth + 1 || panel.bottom > innerHeight + 1) problems.add(`the dialog leaves the window: ${[panel.left, panel.top, panel.right, panel.bottom].map(Math.round)}`);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode, parent = node.parentElement, style = getComputedStyle(parent);
+    if (!node.data.trim() || parent.closest("[inert], .sr-only, script") || style.visibility === "hidden" || Number(style.opacity) < 0.02 || !parent.getClientRects().length) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const clips = [];
+    for (let at = parent; at && at !== root; at = at.parentElement) if (getComputedStyle(at).overflowY !== "visible") clips.push(at.getBoundingClientRect());
+    if (parseFloat(style.fontSize) > 0 && parseFloat(style.fontSize) < 12) problems.add(`"${node.data.trim().slice(0, 20)}" is set in ${style.fontSize}`);
+    [...range.getClientRects()].forEach((box) => {
+      const trim = box.height * 0.16, line = { node, left: box.left, right: box.right, top: box.top + trim, bottom: box.bottom - trim };
+      if (box.width > 1 && clips.every((clip) => line.top >= clip.top - 1 && line.bottom <= clip.bottom + 1 && line.left >= clip.left - 1 && line.right <= clip.right + 1)) lines.push(line);
     });
-    ledger.classList.remove("hidden");
-    modal.querySelector("#settle-chip-total").textContent = variant === "rich"
-      ? "本手实际获得 900"
-      : "本手实际获得 825";
-    const energy = modal.querySelector("#settle-opp-energy");
-    energy.classList.remove("hidden");
-    energy.textContent = "对方剩余能量 3";
-    modal.querySelector("#settle-next").textContent = "下一手即将开始";
-    modal.classList.remove("hidden");
-  }, { variant });
-  await page.waitForTimeout(120);
-  const audit = await page.evaluate(({ width, height, variant }) => {
-    const modal = document.getElementById("hand-settle-modal");
-    const panel = modal.querySelector(".settle-panel");
-    const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect() || null;
-    const insideViewport = (bounds) => Boolean(
-      bounds &&
-      bounds.width > 1 &&
-      bounds.height > 1 &&
-      bounds.left >= -1 &&
-      bounds.top >= -1 &&
-      bounds.right <= innerWidth + 1 &&
-      bounds.bottom <= innerHeight + 1
-    );
-    const overlaps = (left, right) => Boolean(
-      left &&
-      right &&
-      left.right > right.left + 1 &&
-      left.left < right.right - 1 &&
-      left.bottom > right.top + 1 &&
-      left.top < right.bottom - 1
-    );
-    const panelBounds = panel.getBoundingClientRect();
-    const modalStyle = getComputedStyle(modal);
-    const panelStyle = getComputedStyle(panel);
-    const header = rect("#hand-settle-modal .settle-header");
-    const detail = rect("#settle-detail");
-    const board = rect("#settle-board");
-    const outcome = rect("#hand-settle-modal .settle-outcome");
-    const community = [...document.querySelectorAll("#settle-community .card")]
-      .map((card) => card.getBoundingClientRect());
-    const selfCards = [...document.querySelectorAll("#settle-self-cards .card")]
-      .map((card) => card.getBoundingClientRect());
-    const opponentCards = [...document.querySelectorAll("#settle-opp-cards .card")]
-      .map((card) => card.getBoundingClientRect());
-    const allCards = [...community, ...selfCards, ...opponentCards];
-    const widths = allCards.map((card) => card.width);
-    const selfHand = rect("#hand-settle-modal .settle-hand:first-child");
-    const opponentHand = rect("#hand-settle-modal .settle-hand:last-child");
-    const steps = document.getElementById("settle-chip-steps");
-    const energy = rect("#settle-opp-energy");
-    const next = rect("#settle-next");
-    const coreSelectors = [
-      "#settle-community",
-      "#settle-self-cards",
-      "#settle-opp-cards",
-      "#settle-self-hand",
-      "#settle-opp-hand",
-      "#settle-hand-name",
-      "#settle-chip-ledger",
-      "#settle-chip-total",
-      "#settle-opp-energy",
-      "#settle-next",
-    ];
-    const sections = [header, detail, board, outcome];
-    return {
-      requested: { width, height },
-      actual: { width: innerWidth, height: innerHeight },
-      variant,
-      panelInsideViewport: insideViewport(panelBounds),
-      coreInsideViewport: coreSelectors.every((selector) => insideViewport(rect(selector))),
-      noPageScroll:
-        document.documentElement.scrollHeight <= innerHeight + 1 &&
-        document.body.scrollHeight <= innerHeight + 1,
-      modalDoesNotScroll:
-        modalStyle.overflowY === "hidden" &&
-        modal.scrollHeight <= modal.clientHeight + 1,
-      panelDoesNotScrollOrClip:
-        panelStyle.overflowY === "hidden" &&
-        panel.scrollHeight <= panel.clientHeight + 1,
-      sectionsDoNotOverlap: sections.every((section, index) => (
-        index === 0 || !overlaps(sections[index - 1], section)
-      )),
-      communityOneRow:
-        community.length === 5 &&
-        new Set(community.map((card) => Math.round(card.top))).size === 1,
-      handsSideBySide: Boolean(
-        selfHand &&
-        opponentHand &&
-        Math.abs(selfHand.top - opponentHand.top) <= 1 &&
-        selfHand.right <= opponentHand.left + 1
-      ),
-      completeCardSet: community.length === 5 && selfCards.length === 2 && opponentCards.length === 2,
-      cardSizeDelta: widths.length
-        ? (Math.max(...widths) - Math.min(...widths)) / Math.max(...widths)
-        : 1,
-      cardsInsideViewport: allCards.every(insideViewport),
-      metaOnOneRow: Boolean(
-        energy &&
-        next &&
-        Math.abs((energy.top + energy.bottom) / 2 - (next.top + next.bottom) / 2) <= 1
-      ),
-      ledgerScrollsInternally: steps.scrollHeight > steps.clientHeight + 1,
-      ledgerInsidePanel: Boolean(
-        rect("#settle-chip-ledger") &&
-        rect("#settle-chip-ledger").left >= panelBounds.left - 1 &&
-        rect("#settle-chip-ledger").right <= panelBounds.right + 1 &&
-        rect("#settle-chip-ledger").bottom <= panelBounds.bottom + 1
-      ),
-    };
-  }, { ...viewport, variant });
-  await page.evaluate(() => {
-    const modal = document.getElementById("hand-settle-modal");
-    modal.classList.add("hidden");
-    ["settle-community", "settle-self-cards", "settle-opp-cards", "settle-chip-steps"]
-      .forEach((id) => {
-        const node = document.getElementById(id);
-        if (node) node.textContent = "";
-      });
-    document.getElementById("settle-chip-ledger")?.classList.add("hidden");
-    document.getElementById("settle-opp-energy")?.classList.add("hidden");
-  });
-  return audit;
+  }
+  lines.forEach((a, index) => lines.slice(index + 1).forEach((b) => {
+    if (a.node !== b.node && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) problems.add(`"${a.node.data.trim().slice(0, 20)}" lies on "${b.node.data.trim().slice(0, 20)}"`);
+  }));
+  return [...problems];
 }
 
-const clickLobbyAction = lobby.startLobbyAction;
-
-const SKILL_LAB_VIEWPORTS = [
-  { width: 1920, height: 1080 },
-  { width: 1600, height: 900 },
-  { width: 1440, height: 900 },
-  { width: 1366, height: 768 },
-  { width: 1200, height: 800 },
-  { width: 1199, height: 800 },
-  { width: 1024, height: 768 },
-  { width: 900, height: 700 },
-  { width: 841, height: 800 },
-  { width: 840, height: 800 },
-  { width: 768, height: 1024 },
-  { width: 641, height: 800 },
-  { width: 640, height: 800 },
-  { width: 430, height: 932 },
-  { width: 390, height: 844 },
-  { width: 360, height: 800 },
-  { width: 320, height: 700 },
+const TABLE = [
+  ["bar", ".screen.active .table-bar button, #btn-settings", { press: true, apart: true }],
+  ["mode", ".table-mode", { words: true }],
+  ["opponent", "#opponent-area .player-console"],
+  ["opponent's cards", "#opponent-cards .card"],
+  ["opponent's bet", "#opponent-area .player-bet-metric:not(.is-empty)"],
+  ["opponent's effects", "#opponent-effects .effect-chip", { apart: true }],
+  ["intel", ".opponent-intel-summary", { press: true }],
+  ["pot", "#phase-text, #pot-core > *", { words: true, apart: true }],
+  ["board", "#community-cards .card", { apart: true }],
+  ["deck", "#deck-stack"],
+  ["table effects", "#table-effects .effect-chip", { apart: true }],
+  ["feed", "#skill-log .skill-feed-entry", { apart: true }],
+  ["your bet", "#self-area .player-bet-metric:not(.is-empty)"],
+  ["your cards", "#self-cards .card", { apart: true }],
+  ["you", "#self-area .player-console"],
+  ["your effects", "#self-effects .effect-chip", { apart: true }],
+  ["energy", ".skill-energy-meter, #skill-silence-flag, #self-fairness-lock, #btn-loan-debts", { apart: true }],
+  ["skills", "#skill-bar .skill-use-btn", { press: true, apart: true }],
+  ["status", "#turn-message", { words: true }],
+  ["clock", "#action-countdown"],
+  ["actions", ".action-dock .action-button", { press: true, apart: true }],
+  ["raise", "#raise-input"],
+  ["raise stops", "#raise-scale [data-stop]", { words: true, apart: true }],
+];
+// Inside the plates and tiles, where a long name or a big number could run into its neighbour.
+const INSIDE = [
+  ["avatar", ".player-console .seat-avatar"], ["name", ".player-main strong"], ["chips", ".player-chip-metric strong"], ["energy", ".opponent-energy-metric"], ["dealer", ".dealer-mark"],
+  ["state", ".player-state:not(.is-quiet)"], ["hand", ".hand-hint"], ["lock", ".player-console .fairness-lock-badge"],
+];
+const TILE = [["name", ".skill-use-name"], ["cost", ".skill-use-cost, .skill-use-passive"], ["info", ".skill-zoom-button .icon"]];
+const LAB = [
+  ["bar", "#screen-skill-lab .screen-bar button, #skill-lab-title", { apart: true }],
+  ["filters", "#skill-lab-filters"],
+  ["catalog", "#skill-lab-catalog .skill-card", { apart: true }],
+  ["build", ".lab-build-head > *, .lab-slot, #lab-load-bar", { apart: true }],
+  ["status", "#skill-lab-status", { words: true }],
+  ["detail", "#lab-detail > *", { apart: true }],
+  ["actions", ".lab-actions .button", { press: true, apart: true }],
+];
+const CARD = [["name", ".skill-card strong"], ["load", ".skill-card-load"], ["energy", ".skill-card-energy"], ["info", ".skill-card .skill-zoom-button .icon"], ["mark", ".skill-card.selected .skill-selection-mark"]];
+const WAIT = [
+  ["bar", "#screen-wait .screen-bar button, #btn-settings", { press: true, apart: true }],
+  ["room", "#wait-mode-name, #wait-title, .room-lead, #wait-room-id", { words: true, apart: true }],
+  ["buttons", "#btn-copy-room, #btn-set-room-password, #input-wait-password", { apart: true }],
+  ["seats", ".wait-seat", { apart: true }],
+  ["password", "#wait-password-status", { words: true }],
+];
+const SETTLE = [
+  ["title", "#settle-verdict, #settle-detail", { words: true, apart: true }], ["clock", ".settle-countdown"],
+  ["cards", "#settle-board .card"], ["labels", "#settle-board .settle-label, #settle-board .settle-hand > strong", { words: true, apart: true }],
+  ["ledger", "#settle-chip-steps li", { apart: true }], ["total", "#settle-chip-total", { words: true }], ["energy", "#settle-opp-energy"], ["next", "#settle-next", { words: true }],
 ];
 
-function expectedSkillLabColumns(width) {
-  if (width >= 1200) return 4;
-  if (width >= 841) return 3;
-  if (width >= 641) return 2;
-  return 1;
-}
+const browser = await chromium.launch(runtime.chromiumLaunchOptions({ headless: true }));
 
-async function setSkillLabSelection(page, skillIds) {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.click("#btn-clear-loadout");
-  for (const skillId of skillIds) {
-    await page.click(`#skill-lab-catalog .skill-card[data-skill-id="${skillId}"] .skill-card-select`);
-  }
-}
-
-async function readSkillLabLoadMap(page) {
-  return page.evaluate(() => Object.fromEntries(
-    [...document.querySelectorAll("#skill-lab-catalog .skill-card")].map((card) => {
-      const load = Number(card.querySelector("small")?.textContent.match(/负载\s*(\d+)/)?.[1]);
-      return [card.dataset.skillId, Number.isFinite(load) ? load : null];
-    })
-  ));
-}
-
-async function auditSkillLabCatalogCopy(page) {
-  return page.evaluate(async () => {
-    const response = await fetch("/api/skills");
-    const payload = await response.json();
-    const expected = new Map((payload.skills || []).map((skill) => [skill.id, skill.catalogSummary]));
-    const cards = [...document.querySelectorAll("#skill-lab-catalog .skill-card")];
-    const mismatches = cards
-      .filter((card) => card.querySelector(".skill-card-copy")?.textContent !== expected.get(card.dataset.skillId))
-      .map((card) => card.dataset.skillId);
-    return {
-      apiCount: expected.size,
-      cardCount: cards.length,
-      missingApiSummaries: [...expected.entries()]
-        .filter(([, summary]) => typeof summary !== "string" || !summary.trim())
-        .map(([id]) => id),
-      mismatches,
-    };
-  });
-}
-
-async function auditSkillLabViewport(page, viewport, scenario) {
-  const expectedSelectionCount = scenario.ids.length;
-  const expectedLoad = scenario.load;
-  await page.setViewportSize(viewport);
-  await page.waitForTimeout(50);
-  return page.evaluate(({ viewport, expectedSelectionCount, expectedLoad, expectedValid, expectedSkillIds }) => {
-    const screen = document.getElementById("screen-skill-lab");
-    const header = screen?.querySelector(".skill-lab-bar");
-    const catalog = document.getElementById("skill-lab-catalog");
-    const footer = screen?.querySelector(".skill-lab-actions");
-    const clear = document.getElementById("btn-clear-loadout");
-    const save = document.getElementById("btn-save-loadout");
-    const settings = document.getElementById("btn-settings");
-    const filters = document.getElementById("skill-lab-filters");
-    const hint = document.getElementById("skill-lab-hint");
-    const loadMeter = document.getElementById("lab-load-meter");
-    const cards = [...(catalog?.querySelectorAll(".skill-card") || [])];
-    const copies = cards.map((card) => card.querySelector(".skill-card-copy")).filter(Boolean);
-    const selected = cards.filter((card) => card.classList.contains("selected"));
-    const rect = (node) => node?.getBoundingClientRect() || null;
-    const screenRect = rect(screen);
-    const headerRect = rect(header);
-    const catalogRect = rect(catalog);
-    const footerRect = rect(footer);
-    const clearRect = rect(clear);
-    const saveRect = rect(save);
-    const firstRect = rect(cards[0]);
-    const firstRowCount = firstRect
-      ? cards.filter((card) => Math.abs(card.getBoundingClientRect().top - firstRect.top) < 1).length
-      : 0;
-    const firstCopy = cards[0]?.querySelector(".skill-card-copy");
-    const copyStyle = firstCopy ? getComputedStyle(firstCopy) : null;
-    const loadMeterNumbers = String(loadMeter?.textContent || "").match(/\d+/g) || [];
-    const loadUsed = Number(
-      loadMeterNumbers.length >= 3
-        ? loadMeterNumbers[loadMeterNumbers.length - 2]
-        : (loadMeterNumbers[0] || 0)
-    );
-    const fullyVisibleCards = catalogRect
-      ? cards.filter((card) => {
-          const bounds = card.getBoundingClientRect();
-          return bounds.top >= catalogRect.top - 1 && bounds.bottom <= catalogRect.bottom + 1;
-        }).length
-      : 0;
-    const insideViewport = (bounds) => Boolean(
-      bounds &&
-      bounds.left >= -1 &&
-      bounds.top >= -1 &&
-      bounds.right <= innerWidth + 1 &&
-      bounds.bottom <= innerHeight + 1
-    );
-    const overlaps = (left, right) => Boolean(
-      left && right &&
-      left.left < right.right - 1 &&
-      left.right > right.left + 1 &&
-      left.top < right.bottom - 1 &&
-      left.bottom > right.top + 1
-    );
-    const selectedHeadersClear = selected.every((card) => {
-      const nameRect = rect(card.querySelector("strong"));
-      const markRect = rect(card.querySelector(".skill-selection-mark"));
-      const zoomRect = rect(card.querySelector(".skill-zoom-button"));
-      return !overlaps(nameRect, markRect) && !overlaps(nameRect, zoomRect) && !overlaps(markRect, zoomRect);
-    });
-    return {
-      viewport,
-      expectedSelectionCount,
-      expectedLoad,
-      expectedValid,
-      expectedSkillIds,
-      selectedCount: selected.length,
-      selectedSkillIds: selected.map((card) => card.dataset.skillId).sort(),
-      loadUsed,
-      hintText: hint?.textContent.trim() || "",
-      pageOverflowX: document.documentElement.scrollWidth > innerWidth + 1,
-      pageOverflowY: document.documentElement.scrollHeight > innerHeight + 1,
-      screenInsideViewport: insideViewport(screenRect),
-      headerInsideViewport: insideViewport(headerRect),
-      footerInsideViewport: insideViewport(footerRect),
-      settingsHidden: !settings || getComputedStyle(settings).display === "none",
-      catalogOwnsScroll: Boolean(
-        catalog &&
-        getComputedStyle(catalog).overflowY === "auto" &&
-        catalog.scrollHeight > catalog.clientHeight + 1
-      ),
-      catalogNoHorizontalOverflow: Boolean(catalog && catalog.scrollWidth <= catalog.clientWidth + 1),
-      filterNoPageOverflow: Boolean(filters && filters.getBoundingClientRect().right <= innerWidth + 1),
-      columns: firstRowCount,
-      cardHeight: firstRect?.height || 0,
-      copyLineClamp: copyStyle?.webkitLineClamp || "",
-      catalogSummaryClassApplied: copies.every((copy) => copy.classList.contains("skill-card-catalog-summary")),
-      catalogSummaryNoClipping: copies.every((copy) => (
-        copy.scrollWidth <= copy.clientWidth + 1 && copy.scrollHeight <= copy.clientHeight + 1
-      )),
-      fullyVisibleCards,
-      selectedHeadersClear,
-      cardTextContained: cards.every((card) => card.scrollWidth <= card.clientWidth + 1),
-      footerSameRow: Boolean(
-        clearRect && saveRect && Math.abs(clearRect.top - saveRect.top) < 1 && Math.abs(clearRect.height - saveRect.height) < 1
-      ),
-      footerButtonsReachable: Boolean(
-        clearRect && saveRect &&
-        clearRect.height >= (viewport.width <= 640 ? 43.5 : 39.5) &&
-        saveRect.height >= (viewport.width <= 640 ? 43.5 : 39.5)
-      ),
-      headerTop: headerRect?.top || 0,
-      headerHeight: headerRect?.height || 0,
-      footerTop: footerRect?.top || 0,
-      footerHeight: footerRect?.height || 0,
-      saveDisabled: Boolean(save?.disabled),
-    };
-  }, {
-    viewport,
-    expectedSelectionCount,
-    expectedLoad,
-    expectedValid: scenario.valid,
-    expectedSkillIds: [...scenario.ids].sort(),
-  });
-}
-
-async function main() {
-  const browser = await chromium.launch(playwrightRuntime.chromiumLaunchOptions({ headless: true }));
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await page.addInitScript(playwrightRuntime.pinZhCNLocale);
-  await page.addInitScript(() => localStorage.setItem("overlimit_quickstart_v1", "seen"));
-  const report = [];
-
-  await page.goto(BASE + "/?verify=1", { waitUntil: "domcontentloaded" });
-  await page.evaluate(() => {
+async function open([width, height], locale) {
+  const touch = Math.min(width, height) < 700;
+  const context = await browser.newContext({ viewport: { width, height }, locale, hasTouch: touch, isMobile: touch });
+  await context.addInitScript((locale) => {
     localStorage.setItem("overlimit_quickstart_v1", "seen");
-    localStorage.setItem(
-      "abyss_skill_loadout_v2",
-      JSON.stringify(["DEEP_BREATH", "RECYCLE"])
-    );
-  });
-  await page.reload({ waitUntil: "networkidle" });
-  await page.waitForTimeout(500);
+    localStorage.setItem("abyss_skill_loadout_v2", JSON.stringify(["DEEP_BREATH", "BLOOD_BATTLE", "PERCEPTION", "PROBE"]));
+    localStorage.setItem("abyss_ui_settings_v2", JSON.stringify({ language: locale, languageChosen: true, animation: "low", sfx: 0, music: 0 }));
+  }, locale);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => failures.push(`${width}x${height} ${locale}: page error ${error.message}`));
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  return page;
+}
 
-  const lobbyFields = await page.evaluate(() => ({
-    hasCreatePwd: Boolean(document.getElementById("input-password")),
-    hasJoinPwd: Boolean(document.getElementById("input-join-password")),
-    hasName: Boolean(document.querySelector("#nickname-modal #nickname-input") && document.getElementById("lobby-player-name")),
-    hasRoom: Boolean(document.getElementById("input-room")),
-    hasPwdModal: Boolean(document.getElementById("join-password-modal")),
-    hasWaitPwd: Boolean(document.getElementById("input-wait-password")),
-    status: document.getElementById("lobby-loadout-status")?.textContent || "",
-  }));
-  const lobbyViewports = [];
-  for (const viewport of [
-    { width: 1920, height: 1080 },
-    { width: 1638, height: 1024 },
-    { width: 1440, height: 900 },
-    { width: 1366, height: 768 },
-    { width: 1280, height: 720 },
-    { width: 1024, height: 768 },
-    { width: 900, height: 700 },
-    { width: 390, height: 844 },
-    { width: 375, height: 667 },
-    { width: 360, height: 640 },
-    { width: 320, height: 568 },
-  ]) {
-    lobbyViewports.push(await auditLobbyViewport(page, viewport));
+const picture = async (page, where) => { if (OUT) await page.screenshot({ path: path.join(OUT, `${where.replace(/[^\w.-]+/g, "-")}.png`) }); };
+
+async function look(page, where, parts, options = {}) {
+  await lobby.stable(page);
+  report(where, [...await page.evaluate(audit, { parts, ...options }), ...await page.evaluate(sliding)]);
+  await picture(page, where);
+}
+
+async function screens(size, locale) {
+  const page = await open(size, locale), at = `${size.join("x")} ${locale}`;
+  for (const mode of ["off", "abyss"]) {
+    await lobby.selectLobbyMode(page, "overdrive", mode);
+    const result = await lobby.auditLobbyLayout(page);
+    await picture(page, `${at} lobby ${mode}`);
+    report(`${at} lobby ${mode}`, ["overflowX", "pageScrolls"].filter((key) => result[key]).concat(["overlaps", "textClipped", "clippedParts", "inaccessible"].flatMap((key) => result[key].map((what) => `${key} ${what}`))));
   }
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const settlementCards = await auditSettlementCardGeometry(page);
-  const settlementLayouts = [];
-  for (const viewport of [
-    { width: 1920, height: 1080 },
-    { width: 1600, height: 900 },
-    { width: 1440, height: 900 },
-    { width: 1366, height: 768 },
-  ]) {
-    settlementLayouts.push(await auditDesktopSettlementLayout(page, viewport, "normal"));
-    settlementLayouts.push(await auditDesktopSettlementLayout(page, viewport, "rich"));
-  }
-  report.push({
-    step: "lobby",
-    lobbyFields,
-    lobbyFit: await fit(page),
-    lobbyViewports,
-    settlementCards,
-    settlementLayouts,
-  });
 
   await lobby.openLobbyLab(page);
-  await page.waitForSelector("#screen-skill-lab.active", { timeout: 5000 });
-  await page.waitForTimeout(700);
-  const lab = await page.evaluate(() => ({
-    active: document.getElementById("screen-skill-lab")?.classList.contains("active"),
-    cards: document.querySelectorAll("#skill-lab-catalog .skill-card").length,
-  }));
-  const skillLabCatalogCopy = await auditSkillLabCatalogCopy(page);
-  const skillLabLoadMap = await readSkillLabLoadMap(page);
-  const makeSkillLabScenario = (name, ids, valid) => ({
-    name,
-    ids,
-    valid,
-    load: ids.reduce((sum, id) => sum + Number(skillLabLoadMap[id] ?? NaN), 0),
-  });
-  const skillLabScenarios = [
-    makeSkillLabScenario("empty", [], false),
-    makeSkillLabScenario("one", ["DEEP_BREATH"], true),
-    makeSkillLabScenario("two", ["DEEP_BREATH", "PROBE"], true),
-    makeSkillLabScenario("three", ["ALERT", "DEEP_BREATH", "PROBE"], true),
-    makeSkillLabScenario("four-max-load", ["NULLIFICATION", "ALERT", "DEEP_BREATH", "PROBE"], true),
-  ];
-  const skillLabLayouts = [];
-  for (const scenario of skillLabScenarios) {
-    await setSkillLabSelection(page, scenario.ids);
-    for (const viewport of SKILL_LAB_VIEWPORTS) {
-      skillLabLayouts.push({
-        scenario: scenario.name,
-        ...(await auditSkillLabViewport(page, viewport, scenario)),
-      });
-    }
+  await page.locator("#skill-lab-catalog .skill-card").first().waitFor();
+  for (const ids of [[], ["NULLIFICATION", "ALERT", "DEEP_BREATH", "PROBE"]]) {
+    await page.evaluate((ids) => { document.getElementById("btn-clear-loadout").click(); ids.forEach((id) => document.querySelector(`#skill-lab-catalog [data-skill-id="${id}"] .skill-card-select`).click()); }, ids);
+    await look(page, `${at} loadout with ${ids.length}`, LAB, { scroll: ["#skill-lab-catalog", "#lab-detail"] });
+    await look(page, `${at} loadout cards with ${ids.length}`, CARD, { scroll: ["#skill-lab-catalog"] });
+    report(`${at} saving ${ids.length}`, await page.locator("#btn-save-loadout").isDisabled() === !ids.length ? [] : ["the save button does not follow the loadout"]);
   }
-  const skillLabLayoutStability = SKILL_LAB_VIEWPORTS.map((viewport) => {
-    const matching = skillLabLayouts.filter((audit) => (
-      audit.viewport.width === viewport.width && audit.viewport.height === viewport.height
-    ));
-    const spread = (key) => Math.max(...matching.map((audit) => audit[key])) - Math.min(...matching.map((audit) => audit[key]));
-    return {
-      viewport,
-      headerTopSpread: spread("headerTop"),
-      headerHeightSpread: spread("headerHeight"),
-      footerTopSpread: spread("footerTop"),
-      footerHeightSpread: spread("footerHeight"),
-    };
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  report.push({
-    step: "skill-lab",
-    lab,
-    labFit: await fit(page),
-    skillLabCatalogCopy,
-    skillLabLoadMap,
-    skillLabScenarios,
-    skillLabLayouts,
-    skillLabLayoutStability,
-  });
   await page.click("#btn-back-skill-lab");
-  await page.waitForSelector("#screen-auth.active");
 
-  await clickLobbyAction(page, "standard", "off", "create");
-  await page.waitForSelector("#screen-wait.active", { timeout: 8000 });
-  await page.waitForTimeout(500);
-  const wait = await page.evaluate(() => ({
-    active: document.getElementById("screen-wait")?.classList.contains("active"),
-    roomId: document.getElementById("wait-room-id")?.textContent || "",
-    pwdPanelHidden: document.getElementById("wait-password-panel")?.classList.contains("hidden"),
-    pwdStatus: document.getElementById("wait-password-status")?.textContent || "",
-  }));
-  report.push({ step: "wait-create", wait, waitFit: await fit(page) });
-
-  if (!wait.pwdPanelHidden) {
-    await page.fill("#input-wait-password", "secret1");
-    await page.click("#btn-set-room-password");
-    await page.waitForTimeout(500);
-    report.push({
-      step: "set-password",
-      pwdUpdated: await page.evaluate(
-        () => document.getElementById("wait-password-status")?.textContent || ""
-      ),
-    });
-  }
-
+  await lobby.startLobbyAction(page, "standard", "off", "create");
+  await page.waitForSelector("#screen-wait.active");
+  await page.waitForFunction(() => document.getElementById("wait-room-id").textContent.length === 6);
+  await look(page, `${at} waiting room`, WAIT);
   await page.click("#btn-back-wait");
   await page.waitForSelector("#screen-auth.active");
-  await page.waitForTimeout(300);
-
-  await clickLobbyAction(page, "standard", "abyss", "solo");
-  await page.waitForSelector("#screen-game.active", { timeout: 10000 });
-  await page.waitForTimeout(1200);
-  const game = await page.evaluate(() => ({
-    active: document.getElementById("screen-game")?.classList.contains("active"),
-    phase: document.getElementById("phase-text")?.textContent || "",
-    skills: [...document.querySelectorAll("#skill-bar .skill-use-btn")].map((b) =>
-      b.textContent.trim()
-    ),
-    energy: document.getElementById("self-energy")?.textContent || "",
-    hudHidden: document.getElementById("skill-hud")?.classList.contains("hidden"),
-  }));
-  report.push({ step: "abyss-solo", game, gameFit: await fit(page) });
-
-  const acted = await page.evaluate(() => {
-    const check = document.querySelector('[data-action="check"]');
-    const call = document.querySelector('[data-action="call"]');
-    if (check && !check.disabled) {
-      check.click();
-      return "check";
-    }
-    if (call && !call.disabled) {
-      call.click();
-      return "call";
-    }
-    return "none";
-  });
-  await page.waitForTimeout(1200);
-  report.push({
-    step: "action",
-    acted,
-    after: await page.evaluate(() => ({
-      phase: document.getElementById("phase-text")?.textContent || "",
-      pot: document.getElementById("pot-value")?.textContent || "",
-      skillLog: document.getElementById("skill-log")?.textContent || "",
-    })),
-  });
-
-  const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const mobilePage = await mobileContext.newPage();
-  await mobilePage.addInitScript(playwrightRuntime.pinZhCNLocale);
-  await mobilePage.addInitScript(() => localStorage.setItem("overlimit_quickstart_v1", "seen"));
-  await mobilePage.goto(BASE + "/?mobile=1", { waitUntil: "networkidle" });
-  await mobilePage.waitForSelector("#screen-auth.active", { timeout: 5000 });
-  await mobilePage.waitForTimeout(400);
-  report.push({
-    step: "mobile-lobby",
-    mobileLobby: await fit(mobilePage),
-    mobileReachability: await lobby.auditLobbyLayout(mobilePage),
-  });
-  await mobileContext.close();
-
-  await browser.close();
-
-  const failures = [];
-  const lobbyFit = report.find((r) => r.step === "lobby")?.lobbyFit;
-  const lobbyViewportAudits = report.find((r) => r.step === "lobby")?.lobbyViewports || [];
-  const settlementCardAudit = report.find((r) => r.step === "lobby")?.settlementCards;
-  const settlementLayoutAudits = report.find((r) => r.step === "lobby")?.settlementLayouts || [];
-  const labFit = report.find((r) => r.step === "skill-lab")?.labFit;
-  const skillLabReport = report.find((r) => r.step === "skill-lab") || {};
-  const skillLabLayoutAudits = skillLabReport.skillLabLayouts || [];
-  const skillLabScenarioAudits = skillLabReport.skillLabScenarios || [];
-  const skillLabLayoutStabilityAudits = skillLabReport.skillLabLayoutStability || [];
-  const skillLabCatalogCopyAudit = skillLabReport.skillLabCatalogCopy || {};
-  const waitFit = report.find((r) => r.step === "wait-create")?.waitFit;
-  const gameFit = report.find((r) => r.step === "abyss-solo")?.gameFit;
-  const mobileLobby = report.find((r) => r.step === "mobile-lobby")?.mobileLobby;
-  const setPwd = report.find((r) => r.step === "set-password");
-  const actionAudit = report.find((r) => r.step === "action");
-  if (actionAudit) {
-    // Bot loadouts may validly resolve only secret skills in this short random
-    // window. Keep public observation as diagnostics, not a pass/fail gate.
-    actionAudit.botPublicSkillObserved = /深渊AI.*血战/.test(
-      actionAudit.after?.skillLog || ""
-    );
-  }
-
-  if (lobbyFields.hasCreatePwd || lobbyFields.hasJoinPwd) failures.push("lobby still has password fields");
-  if (!lobbyFields.hasName || !lobbyFields.hasRoom || !lobbyFields.hasPwdModal || !lobbyFields.hasWaitPwd) {
-    failures.push("missing required lobby/wait/modal controls");
-  }
-  if (lobbyFit?.needsScroll) failures.push("lobby scrolls");
-  if (
-    lobbyViewportAudits.some(
-      (audit) =>
-        !audit.ok || (audit.width >= 1200 && audit.height >= 768 && audit.pageScrolls)
-    )
-  ) {
-    failures.push("lobby does not fit cleanly across required viewports");
-  }
-  if (
-    settlementCardAudit?.cards?.length !== 5 ||
-    settlementCardAudit.widthSpread > 0.75 ||
-    settlementCardAudit.heightSpread > 0.75 ||
-    settlementCardAudit.cards.some((card) => Math.abs(card.ratio - 1.42) > 0.03)
-  ) {
-    failures.push("settlement cards and empty slots do not share one geometry");
-  }
-  if (
-    settlementLayoutAudits.length !== 8 ||
-    settlementLayoutAudits.some((audit) => (
-      !audit.panelInsideViewport ||
-      !audit.coreInsideViewport ||
-      !audit.noPageScroll ||
-      !audit.modalDoesNotScroll ||
-      !audit.panelDoesNotScrollOrClip ||
-      !audit.sectionsDoNotOverlap ||
-      !audit.communityOneRow ||
-      !audit.handsSideBySide ||
-      !audit.completeCardSet ||
-      audit.cardSizeDelta > 0.1 ||
-      !audit.cardsInsideViewport ||
-      !audit.metaOnOneRow ||
-      !audit.ledgerInsidePanel ||
-      (audit.variant === "rich" && !audit.ledgerScrollsInternally)
-    ))
-  ) {
-    failures.push("desktop settlement does not fit one screen across required viewports");
-  }
-  if (!lab.active || lab.cards < 8) failures.push("skill lab incomplete");
-  if (labFit?.needsScroll && labFit?.bodyOverflow !== "hidden") failures.push("skill lab page scrolls");
-  if (
-    !Number.isInteger(skillLabCatalogCopyAudit.apiCount) ||
-    skillLabCatalogCopyAudit.apiCount < 1 ||
-    skillLabCatalogCopyAudit.cardCount !== skillLabCatalogCopyAudit.apiCount ||
-    skillLabCatalogCopyAudit.missingApiSummaries?.length ||
-    skillLabCatalogCopyAudit.mismatches?.length
-  ) {
-    failures.push("skill lab catalog summaries do not match the API catalog");
-  }
-  if (
-    skillLabScenarioAudits.length !== 5 ||
-    skillLabScenarioAudits.some((scenario) => !Number.isFinite(scenario.load)) ||
-    skillLabScenarioAudits.find((scenario) => scenario.name === "four-max-load")?.load !== 8 ||
-    skillLabLayoutAudits.length !== SKILL_LAB_VIEWPORTS.length * 5 ||
-    skillLabLayoutAudits.some((audit) => {
-      const expectedColumns = expectedSkillLabColumns(audit.viewport.width);
-      const minimumVisible = audit.viewport.width >= 1200 ? 12 : Math.max(3, expectedColumns * 2);
-      return (
-        audit.selectedCount !== audit.expectedSelectionCount ||
-        JSON.stringify(audit.selectedSkillIds) !== JSON.stringify(audit.expectedSkillIds) ||
-        audit.loadUsed !== audit.expectedLoad ||
-        audit.hintText !== "1–4 个 · 负载 ≤ 8" ||
-        audit.pageOverflowX ||
-        audit.pageOverflowY ||
-        !audit.screenInsideViewport ||
-        !audit.headerInsideViewport ||
-        !audit.footerInsideViewport ||
-        !audit.settingsHidden ||
-        !audit.catalogOwnsScroll ||
-        !audit.catalogNoHorizontalOverflow ||
-        !audit.filterNoPageOverflow ||
-        audit.columns !== expectedColumns ||
-        audit.cardHeight < 100 ||
-        audit.cardHeight > 112 ||
-        audit.copyLineClamp !== (audit.viewport.width <= 640 ? "2" : "none") ||
-        !audit.catalogSummaryClassApplied ||
-        !audit.catalogSummaryNoClipping ||
-        audit.fullyVisibleCards < minimumVisible ||
-        !audit.selectedHeadersClear ||
-        !audit.cardTextContained ||
-        !audit.footerSameRow ||
-        !audit.footerButtonsReachable ||
-        audit.saveDisabled === audit.expectedValid
-      );
-    }) ||
-    skillLabLayoutStabilityAudits.length !== SKILL_LAB_VIEWPORTS.length ||
-    skillLabLayoutStabilityAudits.some((audit) => (
-      audit.headerTopSpread > 1 ||
-      audit.headerHeightSpread > 1 ||
-      audit.footerTopSpread > 1 ||
-      audit.footerHeightSpread > 1
-    ))
-  ) {
-    failures.push("skill lab compact layout regressed across selections or required viewports");
-  }
-  if (!wait.active || !wait.roomId || wait.roomId === "——") failures.push("wait screen failed");
-  if (waitFit?.needsScroll) failures.push("wait screen scrolls");
-  if (setPwd && setPwd.pwdUpdated !== "已设置") failures.push("password set failed");
-  if (!game.active || game.hudHidden || game.skills.length < 2) failures.push("abyss solo skills missing");
-  if (gameFit?.needsScroll || gameFit?.dockVisible === false) failures.push("game screen overflow");
-  if (mobileLobby?.active !== "screen-auth") failures.push("mobile lobby assertion ran on the wrong screen");
-  const mobileReachability = report.find((r) => r.step === "mobile-lobby")?.mobileReachability;
-  if (!mobileReachability?.ok) failures.push("mobile lobby controls are clipped or unreachable");
-
-  console.log(JSON.stringify({ ok: failures.length === 0, failures, report }, null, 2));
-  if (failures.length) process.exit(1);
+  await page.context().close();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+async function dialogs(size, locale) {
+  const page = await open(size, locale), at = `${size.join("x")} ${locale}`;
+  const read = async (where, dialog) => {
+    await lobby.stable(page);
+    report(`${at} ${where}`, [...await page.evaluate(wordsOf, dialog), ...await page.evaluate(sliding)]);
+    await picture(page, `${at} ${where}`);
+  };
+  await page.click("#btn-open-quickstart");
+  for (let n = 1; n <= 4; n += 1) {
+    await page.click(`#quickstart-dots [data-quickstart-target="${n}"]`);
+    await read(`quick start ${n}`, "#quickstart-modal");
+  }
+  await page.keyboard.press("Escape");
+  for (const [opener, dialog] of [["#btn-open-rules", "#rules-handbook-modal"], ["#btn-open-join", "#lobby-join-modal"], ["#btn-edit-name", "#nickname-modal"], ["#btn-open-multi", "#mt-create-modal"], ["#btn-settings", "#settings-modal"]]) {
+    await page.click(opener);
+    await page.locator(`${dialog}:not(.hidden)`).waitFor();
+    await read(`dialog ${dialog.slice(1)}`, dialog);
+    await page.keyboard.press("Escape");
+    await page.locator(dialog).waitFor({ state: "hidden" });
+  }
+  await page.context().close();
+}
+
+async function tables(size, locale) {
+  const page = await open(size, locale), at = `${size.join("x")} ${locale}`;
+  await page.evaluate(demo.install);
+  for (const [name, situation] of Object.entries(demo.SITUATIONS)) {
+    await page.evaluate((situation) => demo.table(situation), situation);
+    await look(page, `${at} table ${name}`, TABLE);
+    await look(page, `${at} plates ${name}`, INSIDE);
+    if (situation.skill !== "off") await look(page, `${at} tiles ${name}`, TILE);
+  }
+
+  await page.evaluate((situation) => demo.table(situation), demo.SITUATIONS.busy);
+  for (const [name, opener, panel] of [["feed", "#btn-toggle-skill-feed", "#skill-broadcast"], ["intel", "#btn-toggle-opponent-intel", "#opponent-skill-field"], ["energy", "#btn-opponent-energy", "#opponent-energy-pop"]]) {
+    await page.click(opener);
+    await look(page, `${at} open ${name}`, [[name, panel], ["inside", `${panel} button:not([disabled])`, { apart: true }]]);
+    await page.keyboard.press("Escape");
+  }
+
+  await page.evaluate(() => demo.settle({ effects: [{ skillId: "BLOOD_BATTLE", factor: 2, source: "self" }, { skillId: "BLOOD_BATTLE", factor: 2, source: "opponent" }, { skillId: "PROTOCOL_FULL_HOUSE", factor: 2, source: "self" }, { skillId: "DEFENSE", factor: 0.5, source: "opponent" }] }));
+  await page.locator("#hand-settle-modal:not(.hidden)").waitFor();
+  await look(page, `${at} settlement`, SETTLE, { scroll: [".settle-panel"] });
+  report(`${at} settlement size`, await page.evaluate(() => { const panel = document.querySelector(".settle-panel"); return panel.scrollHeight > panel.clientHeight + 1 ? [`the settlement scrolls: ${panel.scrollHeight} in ${panel.clientHeight}`] : []; }));
+  await page.context().close();
+}
+
+try {
+  for (const size of SIZES) for (const locale of LOCALES) await Promise.all([screens(size, locale), dialogs(size, locale), tables(size, locale)]);
+} catch (error) {
+  failures.push(error.stack || String(error));
+} finally {
+  await browser.close();
+}
+console.log(`one screen: ${checks} checks, ${failures.length} failed`);
+failures.forEach((failure) => console.log(` - ${failure}`));
+process.exit(failures.length ? 1 : 0);

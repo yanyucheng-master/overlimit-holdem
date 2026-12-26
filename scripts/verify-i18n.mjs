@@ -112,7 +112,10 @@ async function overflowAudit(page, viewport, label) {
     const overflowX = doc.scrollWidth > innerWidth + 1;
     const clipped = [...document.querySelectorAll("button, .mode-pill, .action-button, .intel-edit-button")]
       .filter((node) => {
-        const rect = node.getBoundingClientRect();
+        // The stops of the raise scale react to more than they show; their words count.
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const rect = (node.matches("[data-stop]") ? words : node).getBoundingClientRect();
         if (rect.width < 2 || rect.height < 2) return false;
         const style = getComputedStyle(node);
         if (style.display === "none" || style.visibility === "hidden") return false;

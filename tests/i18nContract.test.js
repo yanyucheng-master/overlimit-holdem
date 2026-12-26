@@ -20,13 +20,13 @@ const HAND_KEYS = [
   "hand.flush", "hand.fullHouse", "hand.fourOfAKind", "hand.straightFlush", "hand.royalFlush",
 ];
 const ACTION_EN = {
-  "action.fold": "FOLD",
-  "action.check": "CHECK",
-  "action.call": "CALL",
-  "action.bet": "BET",
-  "action.raise": "RAISE",
+  "action.fold": "Fold",
+  "action.check": "Check",
+  "action.call": "Call",
+  "action.bet": "Bet",
+  "action.raise": "Raise",
   "action.raiseTo": "Raise To",
-  "action.allin": "ALL IN",
+  "action.allin": "All In",
 };
 const PLACEHOLDER = /TODO|TRANSLATE|TBD|English text here/i;
 const HAN = /[\u4e00-\u9fff]/;
@@ -167,7 +167,7 @@ describe("i18n contract", () => {
     i18n.setLocale("en-US", { silent: true });
     const t = i18n.t.bind(i18n);
     expect(incoming.localize("玩家 同花王 连接中断", t, "en-US"))
-      .toBe("Player 同花王 disconnected");
+      .toBe("同花王 lost connection. Waiting for them to return");
     expect(incoming.localize("同花王 发动「深呼吸」", t, "en-US"))
       .toBe("同花王 launched Deep Breath");
     expect(incoming.localize("同花王 宣告「公平」：清除未完成技能状态，并封锁后续技能与结束恢复", t, "en-US"))
@@ -183,7 +183,8 @@ describe("i18n contract", () => {
     expect(i18n.detectBrowserLanguage(["en-US"])).toBe("en-US");
     expect(i18n.detectBrowserLanguage(["ja-JP"])).toBe("en-US");
     expect(i18n.detectBrowserLanguage(["zh-TW"])).toBe("en-US");
-    expect(i18n.detectBrowserLanguage([])).toBe("zh-CN");
+    // An empty list would ask `navigator`, which newer Node versions have as well.
+    expect(i18n.detectBrowserLanguage([""])).toBe("zh-CN");
   });
 
   test("缺失 key 可诊断", () => {

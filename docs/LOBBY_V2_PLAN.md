@@ -1,5 +1,7 @@
 # Lobby V2 执行计划与依赖审阅
 
+> 2026-12-26：界面已整体重做，本文写的是旧版，其中的文件（`style.css`、`salon.css`、`table-v2.css`、`lobby-v2.css`、`lobby-feedback.*` 等）都已删除。现行说明见 `UI_DESIGN.md`。
+
 日期：2026-09-11。基线：本地与 GitHub master 均为 `4f9b55540d9e4a5195476a06d844268024686e43`。
 
 GitHub 交付授权（2026-09-12）：用户追加要求“提交github”，授权将本次 Lobby V2 重构、一屏适配及对应测试提交并推送到 `master`。提交范围为文末列出的 25 个文件；既有技能规则文档改动、`artifacts/` 与 `scripts/__pycache__/` 不纳入提交。下文“未提交／未推送”描述的是各轮验收完成时的状态。

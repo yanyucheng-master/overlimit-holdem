@@ -238,8 +238,8 @@
     if ((m = raw.match(/^强运：额外恢复 1 能量。$/))) return t("private.fortuneEnergy");
     if ((m = raw.match(/^重启完成：(.+)$/))) return t("private.restart", { detail: m[1] });
     if ((m = raw.match(/^感知 · (.+)$/))) return t("perception.prefix", { message: localize(m[1], t, locale) });
-    if ((m = raw.match(/^玩家 (.+) 连接中断$/))) return t("toast.playerDropped", { playerId: m[1] });
-    if ((m = raw.match(/^玩家 (.+) 已离开$/))) return t("toast.playerLeft", { playerId: m[1] });
+    if ((m = raw.match(/^玩家 (.+) 连接中断$/))) return t("toast.playerDropped", { name: m[1] });
+    if ((m = raw.match(/^玩家 (.+) 已离开$/))) return t("toast.playerLeft", { name: m[1] });
     if ((m = raw.match(/^最小加注到 (.+)$/))) return t("action.minValue", { value: m[1] });
 
     return localizeHands(localizeQuotedSkills(raw, t), t);

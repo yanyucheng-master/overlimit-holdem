@@ -1,0 +1,833 @@
+/* The 1v1 table. Cards lie on the cloth; people and buttons stay off it: the opponent at the
+   far rail, you at the near one, skills to your left and actions to your right.
+   Positions are fixed in the 1440x900 plan (or the 390-wide upright one) and scale as a whole.
+   The multiplayer table reuses the seat, card and action parts. */
+
+.game-screen {
+  --card-hole: 106;
+  --card-board: 116;
+  --card-foe: 80;
+  /* A window that is higher than the plan (a tablet on its side) lets skills and actions sink
+     below your plate, which cannot shrink as far as they do. */
+  --sink: clamp(0px, (100dvh - 900 * var(--u)) / 2, max(56px, 56 * var(--u)));
+}
+.game-screen, .multi-screen {
+  --pot-h: calc(42 * var(--u));
+  /* The feed sits in the plan but keeps to the left side of the window. */
+  --half: calc(720 * var(--u));
+  --side: calc(var(--edge) - 50vw + var(--half) + var(--safe-l));
+}
+
+/* ---- Bar --------------------------------------------------------------------- */
+.table-bar {
+  position: absolute;
+  z-index: 6;
+  top: calc(14 * var(--u) + var(--safe-t));
+  right: calc(var(--edge) + max(46px, 50 * var(--u)) + var(--safe-r));
+  left: calc(var(--edge) - 4 * var(--u) + var(--safe-l));
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  pointer-events: none;
+}
+
+.table-bar > * { pointer-events: auto; }
+.table-mode { margin-left: auto; color: var(--text-3); font-size: var(--fs-1); white-space: nowrap; }
+.table-runtime-data { display: none; }
+
+/* ---- Plan ----------------------------------------------------------------------- */
+.poker-board {
+  position: absolute;
+  top: calc(50% - 450 * var(--u));
+  left: calc(50% - 720 * var(--u));
+  width: calc(1440 * var(--u));
+  height: calc(900 * var(--u));
+}
+
+/* A player's zone covers the whole plan, so a skill can shove all of it at once. */
+.player-zone { position: absolute; inset: 0; pointer-events: none; }
+.player-zone > *, .table-center > * { position: absolute; }
+.player-zone > * { pointer-events: auto; }
+
+.cards-row, .community-row { display: flex; width: fit-content; margin-inline: auto; }
+.self-cards { --card-w: calc(var(--card-hole) * var(--u)); gap: calc(10 * var(--u)); }
+.opponent-cards { --card-w: calc(var(--card-foe) * var(--u)); gap: calc(8 * var(--u)); }
+
+/* ---- Player plates ------------------------------------------------------------------ */
+.player-console {
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  height: calc(60 * var(--u));
+  padding: 0 calc(16 * var(--u)) 0 calc(9 * var(--u));
+  border: 1px solid var(--line);
+  border-radius: calc(30 * var(--u));
+  background: #12111f;
+  box-shadow: 0 calc(6 * var(--u)) calc(18 * var(--u)) rgb(0 0 0 / .45);
+  transform: translateX(-50%);
+  transition: border-color 240ms ease;
+}
+
+.active-turn .player-console { border-color: rgb(88 225 240 / .5); }
+.opponent-zone.active-turn .player-console { border-color: rgb(185 176 255 / .5); }
+
+.player-main { display: grid; flex: 1 1 0; min-width: 0; }
+
+.player-main strong {
+  overflow: hidden;
+  font: 600 var(--fs-3)/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-status { display: none; color: var(--text-3); font-size: var(--fs-1); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-status:is(.is-offline, .is-model) { display: block; }
+.mini-status.is-offline { color: #ffb0b8; }
+.mini-status .status-dot { display: none; }
+
+.player-chip-metric strong { font: 700 calc(max(18px, 22 * var(--u)))/1 var(--font-num); font-variant-numeric: tabular-nums; }
+
+/* What a player is doing only shows when it says something: folded, all in, away. */
+.player-state { flex: 0 0 auto; padding: 4px 10px; border-radius: 99px; background: rgb(200 194 255 / .1); color: var(--text-2); font: 600 var(--fs-1)/1.2 var(--font-ui); white-space: nowrap; }
+.player-state[data-state="allin"] { background: rgb(255 95 168 / .2); color: #ffb3d5; }
+.player-state[data-state="disconnected"] { background: rgb(255 106 120 / .18); color: #ffc2c8; }
+.player-state.is-quiet { display: none; }
+
+.opponent-zone .player-console { top: calc(8 * var(--u)); width: calc(380 * var(--u)); }
+.self-zone .player-console { top: calc(708 * var(--u)); width: clamp(312 * var(--u), 248px, 352 * var(--u)); }
+
+.opponent-energy-metric {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  min-height: max(30px, calc(34 * var(--u)));
+  padding: 0 calc(10 * var(--u)) 0 calc(6 * var(--u));
+  border-radius: 99px;
+  background: rgb(88 225 240 / .12);
+  color: #b5f4fb;
+  font: 700 var(--fs-3)/1 var(--font-num);
+}
+
+.opponent-energy-metric .icon { width: 1.05em; height: 1.05em; color: var(--cyan); }
+.opponent-energy-metric.is-inferred { background: rgb(139 124 255 / .22); color: #ddd8ff; }
+.opponent-energy-metric.is-inferred::after { content: "?"; margin-left: 1px; color: var(--violet-soft); }
+
+.hand-hint { flex: 0 0 auto; max-width: 44%; padding-right: calc(4 * var(--u)); text-align: right; }
+.hand-hint strong { display: block; overflow: hidden; color: var(--text-2); font: 500 var(--fs-2)/1.2 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+
+.fairness-lock-badge { display: grid; flex: 0 0 auto; place-items: center; width: max(26px, calc(28 * var(--u))); height: max(26px, calc(28 * var(--u))); border-radius: 50%; background: rgb(255 238 190 / .13); color: #ffeebe; }
+.fairness-lock-badge svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.player-zone.is-out-of-hand .cards-row { opacity: .38; }
+
+/* ---- Hole cards and bets ------------------------------------------------------------------ */
+/* Both sides mirror each other across the board: cards at the rail, the bet in front of them. */
+.opponent-cards { top: calc(88 * var(--u)); left: 0; right: 0; }
+.self-cards { top: calc(485 * var(--u)); left: 0; right: 0; }
+
+.player-bet-metric {
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: calc(26 * var(--u));
+  color: var(--text);
+  font: 700 max(16px, calc(20 * var(--u)))/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  transition: opacity 180ms ease;
+}
+
+.player-bet-metric.is-empty { opacity: 0; }
+.opponent-zone .player-bet-metric { top: calc(206 * var(--u)); }
+.self-zone .player-bet-metric { top: calc(456 * var(--u)); }
+
+.speech {
+  top: calc(76 * var(--u));
+  left: calc(50% + 100 * var(--u));
+  z-index: 4;
+  max-width: calc(300 * var(--u));
+  padding: calc(9 * var(--u)) calc(14 * var(--u));
+  border-radius: 4px var(--r-2) var(--r-2) var(--r-2);
+  background: #f1eff8;
+  color: #1c1a30;
+  font: 500 var(--fs-2)/1.45 var(--font-ui);
+  text-wrap: pretty;
+  animation: chip-in 220ms var(--out) both;
+  transform-origin: 0 0;
+}
+
+/* ---- Centre: pot, street, board, deck --------------------------------------------------------- */
+.skill-fx-stage-anchor { top: calc(284 * var(--u)); left: calc(420 * var(--u)); width: calc(600 * var(--u)); height: calc(163 * var(--u)); }
+
+.board-potline {
+  top: calc(236 * var(--u));
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: calc(18 * var(--u));
+  height: var(--pot-h);
+}
+
+.board-street { color: var(--text-2); font: 500 var(--fs-2)/var(--pot-h) var(--font-ui); white-space: nowrap; }
+
+.pot-core { display: inline-flex; align-items: baseline; gap: calc(9 * var(--u)); color: var(--text-2); font: 500 var(--fs-2)/1 var(--font-ui); white-space: nowrap; }
+.pot-core strong { color: var(--gold); font: 700 max(26px, calc(36 * var(--u)))/1 var(--font-num); font-variant-numeric: tabular-nums; }
+
+.board-midline { top: calc(284 * var(--u)); left: 0; right: 0; }
+.community-row { --card-w: calc(var(--card-board) * var(--u)); gap: calc(12 * var(--u)); }
+
+.deck-fx-anchor { position: absolute; top: calc(40 * var(--u)); left: calc(50% + 356 * var(--u)); width: calc(58 * var(--u)); height: calc(81 * var(--u)); }
+
+.deck-stack,
+.deck-stack::before {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(5 * var(--u));
+  background: var(--card-back) center / 100% 100%;
+  box-shadow: 0 calc(3 * var(--u)) calc(9 * var(--u)) rgb(0 0 0 / .5);
+}
+
+.deck-stack::before { content: ""; transform: translate(calc(-2 * var(--u)), calc(-3 * var(--u))); }
+
+/* What holds for both players stands beside the pot; what holds for one, beside that player. */
+.table-effects { top: calc(243 * var(--u)); left: calc(50% + 150 * var(--u)); }
+.table-effects:has(> :nth-child(2)) [data-brief] { font-size: 0; }
+.table-effects:has(> :nth-child(2)) [data-brief]::after { font-size: var(--fs-1); content: attr(data-brief); }
+.opponent-zone > .active-effects { top: calc(24 * var(--u)); right: calc(50% + 204 * var(--u)); justify-content: flex-end; max-width: calc(270 * var(--u)); }
+
+/* The cards that make your hand are underlined, on the board and in your own two. */
+.card.is-made::before {
+  position: absolute;
+  right: 24%;
+  bottom: calc(-6 * var(--u));
+  left: 24%;
+  height: max(2px, calc(2.5 * var(--u)));
+  border-radius: 3px;
+  background: var(--cyan);
+  content: "";
+  animation: made-in 320ms 240ms var(--out) both;
+}
+
+@keyframes made-in { from { transform: scaleX(0); opacity: 0; } }
+
+.skill-board-target-bar {
+  z-index: 5;
+  top: calc(465.5 * var(--u));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 3px 3px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: #15142a;
+  box-shadow: 0 calc(8 * var(--u)) calc(24 * var(--u)) rgb(0 0 0 / .5);
+  font-size: var(--fs-2);
+  line-height: 1;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.skill-board-target-bar strong { font-weight: 600; }
+.skill-board-target-bar .button { min-height: 32px; padding: 0 14px; border-radius: 99px; font-size: inherit; }
+
+/* Aiming a skill at a card: the cards that can be hit stand out, nothing else changes. */
+.card.is-nullify-target { cursor: crosshair; box-shadow: 0 0 0 2px var(--cyan), 0 0 calc(18 * var(--u)) rgb(88 225 240 / .5); }
+.card.is-nullify-target.card-slot { background: rgb(88 225 240 / .1); }
+@media (hover: hover) { .card.is-nullify-target:hover { transform: translateY(calc(-5 * var(--u))); } }
+.game-screen.is-nullify-targeting :is(.community-row, .can-nullify-hole .opponent-cards) { z-index: 5; }
+
+/* ---- What is known about the opponent's build ----------------------------------------------------- */
+.opponent-intel-cluster { top: calc(12 * var(--u)); left: calc(50% + 202 * var(--u)); z-index: 7; }
+.no-skills .opponent-intel-cluster { display: none; }
+
+.opponent-intel-summary {
+  display: flex;
+  align-items: center;
+  gap: calc(9 * var(--u));
+  height: calc(52 * var(--u));
+  min-height: calc(40 * var(--d));
+  padding: 0 calc(12 * var(--u)) 0 calc(18 * var(--u));
+  border: 1px solid var(--line);
+  border-radius: calc(26 * var(--u));
+  background: #12111f;
+  color: var(--text-2);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.opponent-intel-summary.has-intel-tags { padding-left: calc(9 * var(--u)); }
+@media (hover: hover) { .opponent-intel-summary:hover { background: #1b1930; } }
+.opponent-intel-summary[aria-expanded="true"] { border-color: var(--line-2); background: #1b1930; }
+.opponent-intel-summary-copy { display: grid; }
+.opponent-intel-summary-copy small { color: var(--text-3); font-size: var(--fs-1); line-height: 1.3; }
+.opponent-intel-summary-copy strong { font: 500 var(--fs-2)/1.3 var(--font-ui); white-space: nowrap; }
+.opponent-intel-summary.has-intel-tags .opponent-intel-summary-copy { display: none; }
+.opponent-intel-chevron .icon { width: calc(16 * var(--d)); height: calc(16 * var(--d)); transition: transform 200ms var(--out); }
+.opponent-intel-summary[aria-expanded="true"] .opponent-intel-chevron .icon { transform: rotate(180deg); }
+.opponent-intel-tags { display: flex; gap: calc(6 * var(--u)); }
+.opponent-intel-tags.is-empty { display: none; }
+
+.opponent-intel-tag {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: max(30px, calc(36 * var(--u)));
+  height: max(30px, calc(36 * var(--u)));
+  padding: calc(5 * var(--d));
+  border-radius: 27%;
+  background: color-mix(in srgb, var(--skill, #b9b2ff) 17%, #100f1e);
+  color: var(--skill, #b9b2ff);
+}
+
+.opponent-intel-tag.is-suspected { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--skill, #b9b2ff) 45%, transparent); opacity: .85; }
+.opponent-intel-tag.is-suspected::after { position: absolute; top: calc(-5 * var(--d)); right: calc(-4 * var(--d)); display: grid; place-items: center; width: calc(15 * var(--d)); height: calc(15 * var(--d)); border-radius: 50%; background: var(--violet); color: var(--on-bright); font: 700 calc(12 * var(--d))/1 var(--font-num); content: "?"; }
+
+.opponent-skill-field {
+  position: absolute;
+  top: calc(100% + calc(8 * var(--d)));
+  left: 0;
+  display: none;
+  width: max(300px, calc(330 * var(--u)));
+  padding: calc(16 * var(--u));
+}
+
+.opponent-skill-field.is-mobile-open { display: grid; gap: calc(12 * var(--d)); animation: pop-in 180ms var(--out) both; transform-origin: 20% 0; }
+@keyframes pop-in { from { transform: scale(.96) translateY(-6px); opacity: 0; } }
+.intel-status { color: var(--text-3); font-size: var(--fs-1); }
+.opponent-skill-bar { display: grid; gap: calc(4 * var(--d)); }
+
+.intel-skill-card { display: flex; align-items: center; gap: calc(12 * var(--d)); width: 100%; min-height: calc(50 * var(--d)); padding: calc(6 * var(--d)) calc(8 * var(--d)); border-radius: var(--r-2); transition: background-color 140ms ease; }
+@media (hover: hover) { button.intel-skill-card:hover { background: rgb(200 194 255 / .07); } }
+.intel-skill-card .skill-badge { width: calc(38 * var(--d)); height: calc(38 * var(--d)); }
+.intel-card-copy { display: grid; flex: 1; min-width: 0; }
+.intel-card-name { font: 600 var(--fs-3)/1.3 var(--font-ui); }
+.intel-card-meta { color: var(--text-2); font-size: var(--fs-1); line-height: 1.4; }
+.intel-card-source { flex: 0 0 auto; color: var(--text-3); font-size: var(--fs-1); }
+.intel-skill-card.is-suspected .skill-badge { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--skill, #b9b2ff) 45%, transparent); }
+.intel-empty { padding: calc(4 * var(--d)) calc(8 * var(--d)) calc(6 * var(--d)); color: var(--text-2); font-size: var(--fs-2); }
+.intel-privacy { color: var(--text-3); font-size: var(--fs-1); line-height: 1.45; }
+
+.opponent-energy-pop { position: fixed; z-index: 235; display: grid; gap: calc(10 * var(--d)); width: calc(272 * var(--d)); padding: calc(16 * var(--d)); animation: pop-in 180ms var(--out) both; }
+.opponent-energy-pop h3 { font: 400 calc(18 * var(--d))/1.2 var(--font-display); }
+.opponent-energy-pop p { display: flex; justify-content: space-between; color: var(--text-2); font-size: calc(14 * var(--d)); }
+.opponent-energy-pop p strong { color: var(--text); font: 700 calc(17 * var(--d))/1.2 var(--font-num); }
+.opponent-energy-pop .intel-privacy { display: block; font-size: calc(12 * var(--d)); }
+.energy-pop-infer { display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--d)); color: var(--text-2); font-size: calc(14 * var(--d)); }
+.energy-pop-infer input { width: calc(104 * var(--d)) !important; text-align: right; }
+
+/* ---- Own skills ----------------------------------------------------------------------------------- */
+.own-skill-arsenal {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(20 * var(--u) - var(--sink));
+  left: calc(140 * var(--u));
+  width: calc(398 * var(--u));
+}
+
+.no-skills .own-skill-arsenal { display: none; }
+.skill-hud { display: grid; gap: calc(9 * var(--u)); }
+
+/* Your own effects stand under your plate. */
+.own-skill-arsenal > .active-effects { position: absolute; bottom: calc(104 * var(--u) + var(--sink)); left: calc(580 * var(--u)); justify-content: center; width: calc(340 * var(--u)); transform: translate(-50%, 100%); }
+
+.skill-energy-row { display: flex; align-items: center; gap: calc(12 * var(--u)); min-height: calc(28 * var(--u)); }
+.skill-energy-meter { display: inline-flex; align-items: baseline; gap: 4px; color: var(--cyan); }
+.skill-energy-meter > .icon-box { align-self: center; font-size: max(15px, calc(17 * var(--u))); }
+.skill-energy-meter strong { color: var(--text); font: 700 max(19px, calc(24 * var(--u)))/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.skill-energy-meter small { color: var(--text-3); font: 500 var(--fs-2)/1 var(--font-num); }
+.energy-pips { display: inline-flex; align-self: center; gap: 4px; margin-left: calc(9 * var(--u)); }
+.energy-pips i { width: max(9px, calc(13 * var(--u))); height: max(5px, calc(6 * var(--u))); border-radius: 3px; background: rgb(200 194 255 / .14); transition: background-color 220ms ease; }
+.energy-pips i.is-on { background: #46b6c4; }
+.skill-silence-flag { padding: 4px 10px; border-radius: 99px; background: rgb(255 106 120 / .16); color: #ffc2c8; font: 600 var(--fs-1)/1.2 var(--font-ui); white-space: nowrap; }
+
+.loan-summary-button { position: relative; flex: 0 1 auto; min-width: 0; min-height: calc(28 * var(--d)); padding: 0 calc(11 * var(--d)); border-radius: 99px; background: rgb(243 207 134 / .13); color: #f7dfae; font: 600 var(--fs-1)/1.25 var(--font-ui); white-space: nowrap; }
+.loan-summary-button::after { position: absolute; inset: -8px -4px; content: ""; }
+.loan-summary-button.is-locked { background: rgb(255 106 120 / .16); color: #ffc2c8; }
+
+.skill-bar { display: flex; gap: calc(10 * var(--u)); }
+.skill-slot { position: relative; flex: 0 0 calc(92 * var(--u)); }
+
+/* Tiles stay dark; only the sign carries the skill's colour, and only while it can be used. */
+.skill-use-btn {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: calc(4 * var(--u));
+  width: 100%;
+  height: calc(94 * var(--u));
+  padding: calc(13 * var(--u)) 1px calc(9 * var(--u));
+  border: 1px solid var(--line);
+  border-radius: calc(16 * var(--u));
+  background: #0f0e1b;
+  color: var(--text-3);
+  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, transform 120ms var(--out);
+}
+
+.skill-use-btn .skill-use-art { display: grid; place-items: center; width: calc(40 * var(--u)); height: calc(40 * var(--u)); color: color-mix(in srgb, var(--skill) 34%, #55536b); transition: color 180ms ease; }
+.skill-use-btn .skill-use-art { max-height: 100%; }
+/* A long name takes a second line; the sign gives way. */
+.skill-use-name { display: -webkit-box; max-width: 100%; overflow: hidden; font: 600 max(12px, calc(13.5 * var(--u)))/1.15 var(--font-ui); text-align: center; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+.skill-use-btn.is-ready { border-color: rgb(200 194 255 / .26); background: #191730; color: var(--text); }
+.skill-use-btn.is-ready .skill-use-art { color: color-mix(in srgb, var(--skill) 88%, #b1afc4); }
+.skill-use-btn.is-passive { border-color: transparent; color: var(--text-2); }
+.skill-use-btn.is-passive .skill-use-art { color: color-mix(in srgb, var(--skill) 60%, #5b5972); }
+@media (hover: hover) { .skill-use-btn.is-ready:hover { border-color: rgb(200 194 255 / .42); background: #232041; } }
+.skill-use-btn.is-ready:active { transform: scale(.95); }
+.skill-use-btn:is(.is-targeting, .is-armed) { border-color: var(--skill); box-shadow: 0 0 0 1px var(--skill); }
+
+.skill-use-cost { position: absolute; top: calc(6 * var(--u)); right: calc(8 * var(--u)); color: #7fd6e2; font: 700 max(13px, calc(15 * var(--u)))/1 var(--font-num); }
+.skill-use-btn:not(.is-ready) .skill-use-cost { color: var(--text-3); }
+.skill-use-passive { position: absolute; top: calc(6 * var(--u)); right: calc(7 * var(--u)); color: var(--text-3); font: 500 12px/1 var(--font-ui); }
+@media (max-width: 1240px) { :lang(en) .skill-use-passive:not(.secret-guard-state) { display: none; } }
+
+.skill-zoom-button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: max(26px, calc(30 * var(--u)));
+  height: max(26px, calc(30 * var(--u)));
+  border-radius: 50%;
+  color: var(--text-3);
+  opacity: .75;
+  transition: color 140ms ease, opacity 140ms ease;
+}
+
+.skill-zoom-button .icon { width: 16px; height: 16px; }
+@media (hover: hover) { .skill-zoom-button:hover { color: var(--text); opacity: 1; } }
+
+/* ---- Feed: the last few lines, or all of them on request ------------------------------------------------ */
+.table-telemetry { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
+.no-skills :is(.table-telemetry, .feed-tab) { display: none; }
+
+.skill-broadcast .popover-head, .feed-history { display: none; }
+.skill-broadcast { position: absolute; top: calc(74 * var(--u)); left: var(--side); width: calc(212 * var(--u)); pointer-events: none; }
+.skill-log { display: grid; gap: calc(7 * var(--u)); }
+
+.skill-feed-entry { display: flex; gap: 9px; color: var(--text-2); font-size: var(--fs-1); line-height: 1.4; }
+.skill-feed-entry .skill-feed-art { flex: 0 0 auto; width: 18px; height: 18px; color: var(--skill, #b9b2ff); }
+.skill-feed-entry div { min-width: 0; }
+.skill-feed-label { display: none; }
+.skill-feed-entry strong { display: -webkit-box; overflow: hidden; font-weight: 500; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.skill-feed-entry.is-self strong { color: var(--text); }
+.skill-feed-empty { display: none; }
+
+.table-telemetry:not(.is-feed-open) .skill-feed-entry { animation: feed-in 260ms var(--out) both; }
+.table-telemetry:not(.is-feed-open) .skill-feed-entry:nth-child(n + 4) { display: none; }
+.table-telemetry:not(.is-feed-open) .skill-feed-entry:nth-child(2) { opacity: .7; }
+.table-telemetry:not(.is-feed-open) .skill-feed-entry:nth-child(3) { opacity: .42; }
+@keyframes feed-in { from { transform: translateX(-10px); opacity: 0; } }
+
+.table-telemetry.is-feed-open { z-index: 8; }
+
+.table-telemetry.is-feed-open .skill-broadcast {
+  top: calc(72 * var(--u));
+  bottom: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  width: calc(372 * var(--u));
+  max-width: calc(100vw - 24px);
+  max-height: calc(560 * var(--u));
+  padding: calc(14 * var(--u)) calc(8 * var(--u)) calc(14 * var(--u)) calc(18 * var(--u));
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-3);
+  background: #13121f;
+  box-shadow: 0 calc(18 * var(--u)) calc(50 * var(--u)) rgb(0 0 0 / .55);
+  pointer-events: auto;
+  animation: pop-in 180ms var(--out) both;
+  transform-origin: 20% 0;
+}
+
+.table-telemetry.is-feed-open .popover-head { display: flex; }
+.table-telemetry.is-feed-open .skill-log { flex-direction: column; gap: 14px; overflow-y: auto; padding-right: 10px; overscroll-behavior: contain; }
+.table-telemetry.is-feed-open .skill-feed-label { display: block; color: var(--text-3); font-size: var(--fs-1); }
+.table-telemetry.is-feed-open .skill-feed-entry strong { font-size: var(--fs-2); -webkit-line-clamp: 6; }
+.table-telemetry.is-feed-open .skill-feed-empty { display: block; padding: 6px 0 10px; color: var(--text-2); font-size: var(--fs-2); }
+.skill-feed-empty strong { font-weight: 500; }
+
+/* ---- Actions --------------------------------------------------------------------------------------------- */
+/* Three rows: whose turn it is and all in, the raise scale, the three big buttons.
+   One press acts, always. Colour means "you can press this now"; the rest of the time the
+   buttons are as dark as the plates. */
+.action-dock {
+  position: absolute;
+  z-index: 5;
+  right: calc(50% - 580 * var(--u));
+  bottom: max(calc(20 * var(--u) + var(--safe-b)), calc(50% - 430 * var(--u) - var(--sink, 0px)));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: calc(14 * var(--u));
+  width: calc(398 * var(--u));
+}
+
+.turn-status { grid-row: 1; grid-column: 1; min-width: 0; }
+.turn-status strong { display: block; overflow: hidden; color: var(--text-2); font: 500 var(--fs-3)/1.3 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.is-my-turn .turn-status strong { color: var(--text); font-weight: 600; }
+
+.action-countdown { grid-row: 1; grid-column: 2; min-width: 2ch; color: var(--text-2); font: 700 max(18px, calc(22 * var(--u)))/1 var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+.is-my-turn .action-countdown { color: var(--cyan); }
+.action-countdown.urgent { color: var(--magenta) !important; }
+
+.poker-actions-layer, .primary-actions { display: contents; }
+
+.bet-scale {
+  --thumb: max(20px, calc(22 * var(--u)));
+  --stop: max(54px, calc(64 * var(--u)));
+  position: relative;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  padding: calc(9 * var(--u)) 0 calc(7 * var(--u));
+}
+
+.bet-scale input { position: relative; z-index: 1; display: block; height: max(26px, calc(28 * var(--u))); }
+.bet-scale input::-webkit-slider-runnable-track { background: linear-gradient(90deg, #7b6fd0 var(--fill), #2c2a44 var(--fill)); }
+.bet-scale input::-moz-range-track { background: #2c2a44; }
+.bet-scale input::-moz-range-progress { background: #7b6fd0; }
+.bet-scale input:disabled { opacity: .5; }
+.bet-scale.is-off { visibility: hidden; }
+
+/* Each name hangs under its place on the line; its notch shows through the track. */
+.bet-stops { display: flex; justify-content: space-between; margin: 0 calc((var(--thumb) - var(--stop)) / 2); }
+.bet-stops button { position: relative; width: var(--stop); min-height: max(24px, calc(26 * var(--u))); color: var(--text-2); font: 500 var(--fs-1)/1 var(--font-ui); text-align: center; white-space: nowrap; transition: color 140ms ease; }
+.bet-stops button::before { position: absolute; top: calc(max(13px, 14 * var(--u)) * -1 - 5px); left: calc(50% - 1px); width: 2px; height: 10px; border-radius: 1px; background: #4a4770; content: ""; }
+.bet-stops button.is-on { color: var(--text); font-weight: 600; }
+.bet-stops button:disabled { color: rgb(135 133 160 / .5); }
+@media (hover: hover) { .bet-stops button:hover:not(:disabled) { color: var(--text); } }
+
+.dock-row { display: grid; grid-row: 3; grid-column: 1 / -1; grid-template-columns: 1fr 1.2fr 1.35fr; gap: calc(9 * var(--u)); }
+
+.action-button {
+  --fill-a: #17162a;
+  --fill-b: #100f1e;
+  --edge-c: rgb(200 194 255 / .08);
+  --ink: #69677f;
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: max(48px, calc(62 * var(--u)));
+  padding: 4px 8px;
+  border: 1px solid var(--edge-c);
+  border-radius: var(--r-3);
+  background: linear-gradient(170deg, var(--fill-a), var(--fill-b));
+  color: var(--ink);
+  font: 600 var(--fs-4)/1.15 var(--font-ui);
+  text-align: center;
+  white-space: nowrap;
+  transition: filter 140ms ease, transform 100ms var(--out);
+}
+
+.action-button b { font-weight: 600; }
+.action-button small { font: 700 var(--fs-3)/1 var(--font-num); font-variant-numeric: tabular-nums; opacity: .86; }
+.action-button small:empty { display: none; }
+
+.action-button.fold:not(:disabled) { --fill-a: #4b1423; --fill-b: #2b0b14; --edge-c: #77293d; --ink: #f6bac4; }
+.action-button:is(.check, .call):not(:disabled) { --fill-a: #10484a; --fill-b: #0a2a2f; --edge-c: #24756f; --ink: #bdf0ea; }
+.action-button.raise:not(:disabled) { --fill-a: #30256a; --fill-b: #1c1540; --edge-c: #5848a2; --ink: #dad3ff; }
+.action-button.allin:not(:disabled) { --fill-a: #551348; --fill-b: #300a2c; --edge-c: #8d3170; --ink: #fac4e2; }
+
+@media (hover: hover) { .action-button:hover:not(:disabled) { filter: brightness(1.22); } }
+.action-button:active:not(:disabled) { filter: brightness(1.3); transform: scale(.975); }
+
+/* All in never moves: a button that acts at once must not turn up where another one was. */
+.action-button.allin {
+  display: inline-flex;
+  grid-row: 1;
+  grid-column: 3;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: calc(128 * var(--u));
+  min-height: max(38px, calc(42 * var(--u)));
+  padding: 0 calc(16 * var(--u));
+  border-radius: var(--r-2);
+  font-size: var(--fs-3);
+}
+
+.endgame-window-actions { display: grid; grid-row: 3; grid-column: 1 / -1; grid-template-columns: 1fr 1.7fr; gap: calc(9 * var(--u)); }
+.endgame-window-actions .action-button.allin { --fill-a: #6d3410; --fill-b: #40190a; --edge-c: #b2652a; --ink: #ffd9b0; display: grid; grid-row: auto; grid-column: auto; min-height: max(48px, calc(62 * var(--u))); border-radius: var(--r-3); font-size: var(--fs-4); }
+
+/* ---- Places for skill effects --------------------------------------------------------------------------- */
+/* Nothing to see here. "seat" is what a player takes up on this table; "plate" is the free
+   space for the line about a skill, "note" the same for the small ones that run beside it
+   (energy back, a warning). Measured by skill-fx-engine.js and skill-fx-manager.js. The
+   ends of a plate fade out, so they may reach over the edge of a card. */
+.player-zone > .fx-spot { height: 2px; visibility: hidden; pointer-events: none; }
+.opponent-zone > [data-fx-spot="seat"] { top: calc(8 * var(--u)); left: calc(530 * var(--u)); width: calc(380 * var(--u)); height: calc(192 * var(--u)); }
+.opponent-zone > [data-fx-spot="plate"] { top: calc(146 * var(--u)); left: calc(775 * var(--u)); width: calc(390 * var(--u)); }
+.opponent-zone > [data-fx-spot="note"] { top: calc(146 * var(--u)); left: calc(335 * var(--u)); width: calc(320 * var(--u)); }
+.self-zone > [data-fx-spot="seat"] { top: calc(485 * var(--u)); left: calc(564 * var(--u)); width: calc(312 * var(--u)); height: calc(283 * var(--u)); }
+.self-zone > [data-fx-spot="plate"] { top: calc(560 * var(--u)); left: calc(800 * var(--u)); width: calc(400 * var(--u)); }
+.self-zone > [data-fx-spot="note"] { top: calc(700 * var(--u)); left: calc(140 * var(--u)); width: calc(320 * var(--u)); }
+
+/* ---- Hand is over ------------------------------------------------------------------------------------------- */
+.poker-board { transition: opacity 260ms ease; }
+.poker-board.settle-dim { opacity: .5; }
+
+/* ---- Small window ------------------------------------------------------------------------------------------------ */
+/* Type has reached its smallest size while the plan goes on shrinking: short words, bigger tiles. */
+@media (min-aspect-ratio: 11/10) and (max-width: 1240px) {
+  .effect-chip [data-brief] { font-size: 0; }
+  .effect-chip [data-brief]::after { font-size: 12px; content: attr(data-brief); }
+  .opponent-zone > .active-effects:has(> :nth-child(3)) .effect-chip { padding: 0 5px; font-size: 0; }
+  .opponent-zone > .active-effects:has(> :nth-child(3)) .skill-icon { width: 18px; height: 18px; }
+  .skill-slot { flex-basis: max(64px, calc(92 * var(--u))); }
+  .skill-use-btn { padding-inline: 2px; }
+  .secret-guard-state { width: 10px; height: 10px; border: 1.5px solid var(--text-3); border-radius: 50%; font-size: 0; }
+  .is-armed .secret-guard-state { border-color: var(--skill); background: var(--skill); }
+}
+
+/* ---- Upright ---------------------------------------------------------------------------------------------------- */
+/* Everything hangs from the top edge or stands on --dock (base.css); the pot and the board
+   take the middle of whatever is left between the two pairs of cards. */
+@media (max-aspect-ratio: 11/10) {
+  .game-screen { --card-hole: 76; --card-board: 64; --card-foe: 54; }
+  .game-screen, .multi-screen { --pot-h: calc(32 * var(--u)); }
+  .game-screen { --mid: calc((100dvh + var(--safe-t) - var(--dock) - var(--skills) - 191 * var(--u)) / 2); }
+
+  .poker-board { top: 0; left: calc(50% - 195 * var(--u)); width: calc(390 * var(--u)); height: 100%; }
+  .table-bar { top: calc(6 * var(--u) + var(--safe-t)); left: calc(6 * var(--u)); right: calc(6 * var(--u)); gap: 0; }
+  .settings-trigger { top: calc(8 * var(--u) + var(--safe-t)); right: calc(8 * var(--u)); }
+  .table-mode { display: none; }
+
+  /* One more button fits outside the table's corner: the feed, which also leads to the
+     history, or the history itself when there are no skills. */
+  .table-bar .icon-button { position: absolute; top: calc(2 * var(--u)); left: calc(2 * var(--u)); }
+  .table-bar .bar-button { position: absolute; top: max(46px, calc(48 * var(--u))); left: calc(2 * var(--u)); justify-content: center; width: max(40px, calc(42 * var(--u))); min-height: max(40px, calc(42 * var(--u))); padding: 0; font-size: max(16px, calc(17 * var(--u))); }
+  .table-bar .bar-button span { display: none; }
+  .table-bar .bar-button small { position: absolute; top: 0; right: -2px; background: var(--ink-3); }
+  .game-screen:not(.no-skills) #btn-hand-history { display: none; }
+  .game-screen:not(.no-skills) .feed-history { display: flex; }
+
+  .player-console { gap: calc(8 * var(--u)); height: calc(46 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc(5 * var(--u)); border-radius: calc(23 * var(--u)); }
+  .seat-avatar { width: calc(35 * var(--u)); height: calc(35 * var(--u)); }
+  .player-main strong { font-size: max(13px, calc(14 * var(--u))); }
+  .player-chip-metric strong { font-size: max(16px, calc(18 * var(--u))); }
+  .player-state { padding: 3px 7px; }
+
+  .opponent-zone .player-console { top: calc(5 * var(--u) + var(--safe-t)); width: calc(272 * var(--u)); }
+  .opponent-energy-metric { min-height: calc(30 * var(--u)); padding: 0 8px 0 4px; font-size: max(14px, calc(15 * var(--u))); }
+  .opponent-energy-metric::before { position: absolute; inset: -8px -4px; content: ""; }
+  .opponent-cards { top: calc(63 * var(--u) + var(--safe-t)); gap: calc(6 * var(--u)); }
+  .opponent-zone .player-bet-metric { top: calc(117 * var(--u) + var(--safe-t)); right: calc(50% + 66 * var(--u)); left: auto; height: calc(22 * var(--u)); font-size: max(14px, calc(16 * var(--u))); transform: none; }
+  .opponent-zone > .active-effects { top: calc(66 * var(--u) + var(--safe-t)); right: calc(50% + 64 * var(--u)); max-width: calc(76 * var(--u)); gap: calc(3 * var(--u)); }
+  .opponent-zone > .active-effects .effect-chip { height: calc(24 * var(--u)); padding: 0 calc(7 * var(--u)) 0 calc(5 * var(--u)); }
+  /* Two short words fit above the bet. English names and more than two are shown by their sign, like the known skills on the other side. */
+  :is(:lang(en) .opponent-zone > .active-effects, .opponent-zone > .active-effects:has(> :nth-child(3))) .effect-chip { padding: 0 calc(5 * var(--u)); font-size: 0; }
+  :is(:lang(en) .opponent-zone > .active-effects, .opponent-zone > .active-effects:has(> :nth-child(3))) .skill-icon { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+  .speech { top: calc(66 * var(--u) + var(--safe-t)); left: calc(50% - 170 * var(--u)); max-width: calc(340 * var(--u)); z-index: 9; }
+
+  .opponent-intel-cluster { top: calc(64 * var(--u) + var(--safe-t)); left: calc(50% + 64 * var(--u)); }
+  .opponent-intel-summary { gap: 2px; height: 44px; padding: 0 4px 0 6px; border: 0; background: none; }
+  .opponent-intel-summary-copy small { display: none; }
+  .opponent-intel-tags { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; }
+  .opponent-intel-tags.is-empty { display: none; }
+  .opponent-intel-tag { width: calc(32 * var(--u)); height: calc(32 * var(--u)); padding: 4px; }
+  .opponent-intel-summary.has-intel-tags { height: auto; min-height: 44px; padding: 4px; border-radius: 14px; }
+  .opponent-intel-summary.has-intel-tags .opponent-intel-chevron { display: none; }
+  .opponent-skill-field { right: auto; left: calc(-251 * var(--u)); width: calc(374 * var(--u)); transform-origin: 78% 0; }
+
+  .board-potline { top: var(--mid); gap: calc(12 * var(--u)); }
+  .pot-core strong { font-size: max(24px, calc(28 * var(--u))); }
+  .board-midline { top: calc(var(--mid) + 32 * var(--u)); }
+  .community-row { gap: calc(6 * var(--u)); }
+  .deck-fx-anchor { top: calc(-36 * var(--u)); right: calc(30 * var(--u)); left: auto; width: calc(24 * var(--u)); height: calc(34 * var(--u)); }
+  .deck-stack, .deck-stack::before { border-radius: 3px; }
+  .skill-fx-stage-anchor { top: calc(var(--mid) + 26 * var(--u)); left: calc(20 * var(--u)); width: calc(350 * var(--u)); height: calc(102 * var(--u)); }
+  .table-effects { top: calc(var(--mid) + 28 * var(--u)); right: auto; left: calc(22 * var(--u)); flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 4px; transform: translateY(-100%); }
+  .effect-chip [data-brief] { font-size: 0; }
+  .effect-chip [data-brief]::after { font-size: max(12px, calc(12.5 * var(--u))); content: attr(data-brief); }
+  :lang(en) .table-effects .effect-chip { padding: 0 calc(8 * var(--u)); }
+  :lang(en) .table-effects .skill-icon { display: none; }
+  .skill-board-target-bar { top: calc(var(--mid) + 152 * var(--u)); padding: 5px 5px 5px 18px; }
+  .skill-board-target-bar .button { min-height: 38px; }
+
+  .self-cards { top: auto; bottom: calc(var(--dock) + var(--skills) + 71 * var(--u)); gap: calc(7 * var(--u)); }
+  .self-zone .player-bet-metric { top: auto; bottom: calc(var(--dock) + var(--skills) + 183 * var(--u)); height: calc(22 * var(--u)); font-size: max(14px, calc(16 * var(--u))); }
+  .self-zone .player-console { top: auto; bottom: calc(var(--dock) + var(--skills) + 3 * var(--u)); width: calc(374 * var(--u)); }
+
+  .opponent-zone > [data-fx-spot="seat"] { top: calc(5 * var(--u) + var(--safe-t)); left: calc(59 * var(--u)); width: calc(272 * var(--u)); height: calc(134 * var(--u)); }
+  .opponent-zone > :is([data-fx-spot="plate"], [data-fx-spot="note"]) { top: calc((var(--mid) + 139 * var(--u) + var(--safe-t)) / 2); left: 0; width: 100%; }
+  .self-zone > [data-fx-spot="seat"] { top: auto; bottom: calc(var(--dock) + var(--skills) + 3 * var(--u)); left: calc(8 * var(--u)); width: calc(374 * var(--u)); height: calc(174 * var(--u)); }
+  .self-zone > :is([data-fx-spot="plate"], [data-fx-spot="note"]) { top: calc((var(--mid) + 100dvh - var(--dock) - var(--skills) - 74 * var(--u)) / 2); left: 0; width: 100%; }
+
+  .own-skill-arsenal { bottom: calc(var(--dock) + 3 * var(--u)); left: calc(8 * var(--u)); width: calc(374 * var(--u)); }
+  .own-skill-arsenal > .active-effects { bottom: calc(100% + 102 * var(--u)); left: calc(18 * var(--u)); flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; width: calc(84 * var(--u)); gap: 4px; transform: none; }
+  :lang(en) .own-skill-arsenal > .active-effects .effect-chip { padding: 0 calc(7 * var(--u)); }
+  :lang(en) .own-skill-arsenal > .active-effects .skill-icon { display: none; }
+  .skill-hud { gap: calc(4 * var(--u)); }
+  .skill-energy-row { height: calc(24 * var(--u)); min-height: 0; gap: 10px; }
+  .skill-energy-row > :is(.skill-silence-flag, .loan-summary-button) { display: grid; place-items: center; height: 100%; min-height: 0; padding-block: 0; }
+  .loan-summary-button::after { top: -14px; }
+  .skill-energy-row > .fairness-lock-badge { width: auto; height: 100%; aspect-ratio: 1; }
+  .skill-energy-row:has(.loan-summary-button:not(.hidden)) .energy-pips i { width: calc(9 * var(--u)); }
+  .skill-energy-meter strong { font-size: max(17px, calc(19 * var(--u))); }
+  .energy-pips i { width: calc(13 * var(--u)); }
+  .skill-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(7 * var(--u)); }
+  .skill-use-btn { height: calc(60 * var(--u)); padding: calc(6 * var(--u)) calc(4 * var(--u)) calc(6 * var(--u)); gap: 1px; border-radius: calc(13 * var(--u)); }
+  .skill-use-btn .skill-use-art { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+  .skill-use-name { font-size: max(12px, calc(12.5 * var(--u))); }
+  .skill-use-cost { top: calc(5 * var(--u)); right: calc(7 * var(--u)); }
+  .skill-use-passive { top: calc(5 * var(--u)); right: calc(5 * var(--u)); }
+  .skill-use-passive:not(.secret-guard-state) { display: none; }
+  /* No room for the word: a dot, filled while the guard is on. */
+  .secret-guard-state { width: 10px; height: 10px; border: 1.5px solid var(--text-3); border-radius: 50%; font-size: 0; }
+  .is-armed .secret-guard-state { border-color: var(--skill); background: var(--skill); }
+
+  /* On a phone the feed is a button; the lines would sit on the cards. */
+  .table-telemetry:not(.is-feed-open) .skill-broadcast { display: none; }
+  .table-telemetry.is-feed-open .skill-broadcast { top: calc(56 * var(--u) + var(--safe-t)); left: calc(8 * var(--u)); width: calc(374 * var(--u)); max-height: 60%; }
+
+  .action-dock { right: calc(50% - 187 * var(--u)); bottom: calc(8 * var(--u) + var(--safe-b)); column-gap: calc(12 * var(--u)); width: calc(374 * var(--u)); }
+  .bet-scale { padding: calc(6 * var(--u)) 0 calc(6 * var(--u)); }
+  .bet-scale input { height: max(26px, calc(28 * var(--u))); }
+  .bet-stops button { min-height: max(20px, calc(20 * var(--u))); font-size: max(12px, calc(12.5 * var(--u))); }
+  .bet-stops button::after { position: absolute; inset: 0 0 -6px; content: ""; }
+  .dock-row { gap: calc(8 * var(--u)); }
+  .action-button { min-height: max(46px, calc(54 * var(--u))); }
+  .action-button.allin { min-width: calc(116 * var(--u)); min-height: max(36px, calc(38 * var(--u))); padding: 0 calc(12 * var(--u)); }
+  .endgame-window-actions .action-button.allin { min-height: max(46px, calc(54 * var(--u))); }
+}
+
+/* A short upright window has no height for lists: two facts about the table and four of your
+   own are shown by their signs. */
+@media (min-aspect-ratio: 52/100) and (max-aspect-ratio: 11/10) {
+  .table-effects .skill-icon { display: none; }
+  .table-effects:has(> :nth-child(2)) { flex-direction: row; }
+  .own-skill-arsenal > .active-effects:has(> :nth-child(4)) { flex-flow: row wrap; width: calc(86 * var(--u)); }
+  :is(.table-effects:has(> :nth-child(2)), .own-skill-arsenal > .active-effects:has(> :nth-child(4))) .effect-chip { padding: 0 calc(7 * var(--u)); font-size: 0; }
+  :is(.table-effects:has(> :nth-child(2)), .own-skill-arsenal > .active-effects:has(> :nth-child(4))) .effect-chip :is(span, [data-brief])::after { content: none; }
+  :is(.table-effects:has(> :nth-child(2)), .own-skill-arsenal > .active-effects:has(> :nth-child(4))) .effect-chip .skill-icon { display: block; width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+}
+
+/* The smallest phones: type stops shrinking at 12px, so signs and margins give way. */
+@media (max-aspect-ratio: 11/10) and (max-width: 350px) {
+  .table-effects .effect-chip { padding: 0 calc(7 * var(--u)); }
+  .table-effects .skill-icon { display: none; }
+  .own-skill-arsenal > .active-effects { left: calc(14 * var(--u)); }
+  .skill-use-btn { padding-inline: 2px; }
+  :lang(en) .skill-use-name { letter-spacing: -.01em; }
+}
+
+/* ---- Phone on its side ------------------------------------------------------------------------------------------------ */
+/* Three columns: skills under the left thumb, the table, actions under the right thumb. */
+@media (min-aspect-ratio: 11/10) and (max-height: 520px) {
+  .game-screen { --card-hole: 56; --card-board: 54; --card-foe: 38; }
+  .game-screen, .multi-screen { --pot-h: calc(24 * var(--u)); --half: calc(422 * var(--u)); }
+
+  .table-bar { top: calc(6 * var(--u)); left: calc(8 * var(--u) + var(--safe-l)); }
+  .settings-trigger { top: calc(6 * var(--u)); right: calc(8 * var(--u) + var(--safe-r)); }
+  .table-mode { display: none; }
+  .bar-button { width: 40px; padding: 0; justify-content: center; }
+  .bar-button span { display: none; }
+  .bar-button small { margin-left: -6px; }
+
+  .poker-board { top: 0; left: calc(50% - 422 * var(--u)); width: calc(844 * var(--u)); height: 100%; }
+  .player-console { height: calc(36 * var(--u)); gap: calc(7 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc(4 * var(--u)); border-radius: calc(18 * var(--u)); }
+  .seat-avatar { width: calc(27 * var(--u)); height: calc(27 * var(--u)); font-size: 13px; }
+  .player-main strong { font-size: 13px; }
+  .player-chip-metric strong { font-size: 16px; }
+  .opponent-zone .player-console { top: calc(2 * var(--u)); width: calc(248 * var(--u)); }
+  .opponent-energy-metric { min-height: 28px; font-size: 14px; }
+  .opponent-cards { top: calc(47 * var(--u)); gap: calc(4 * var(--u)); }
+  .opponent-zone .player-bet-metric { top: calc(77 * var(--u)); right: auto; left: calc(50% + 48 * var(--u)); height: 20px; font-size: 15px; transform: none; }
+  .opponent-zone > .active-effects { top: calc(8 * var(--u)); right: calc(50% + 132 * var(--u)); max-width: calc(140 * var(--u)); }
+  .opponent-zone > .active-effects:has(> :nth-child(3)) .effect-chip { padding: 0 5px; font-size: 0; }
+  .opponent-zone > .active-effects:has(> :nth-child(3)) .skill-icon { width: 18px; height: 18px; }
+  .speech { top: calc(44 * var(--u)); left: calc(50% + 46 * var(--u)); max-width: calc(200 * var(--u)); }
+  .opponent-intel-cluster { top: calc(1 * var(--u)); left: calc(50% + 130 * var(--u)); }
+  .opponent-intel-summary { height: 38px; min-height: 38px; padding: 0 6px 0 12px; }
+  .opponent-intel-summary.has-intel-tags { padding-left: 5px; }
+  .opponent-intel-summary-copy small { display: none; }
+  .opponent-intel-tag { width: 28px; height: 28px; padding: 4px; }
+  .opponent-skill-field { position: fixed; top: calc(46 * var(--u)); right: calc(8 * var(--u) + var(--safe-r)); left: auto; max-height: calc(100dvh - 54 * var(--u)); overflow-y: auto; }
+
+  .board-potline { top: calc(103 * var(--u)); gap: 12px; }
+  .pot-core strong { font-size: 21px; }
+  .board-midline { top: calc(130 * var(--u)); }
+  .community-row { gap: calc(5 * var(--u)); }
+  .deck-fx-anchor { top: calc(21 * var(--u)); left: calc(50% + 154 * var(--u)); width: calc(24 * var(--u)); height: calc(34 * var(--u)); }
+  .deck-stack, .deck-stack::before { border-radius: 3px; }
+  .skill-fx-stage-anchor { top: calc(124 * var(--u)); left: calc(272 * var(--u)); width: calc(300 * var(--u)); height: calc(84 * var(--u)); }
+  .table-effects { top: calc(127 * var(--u)); right: calc(50% + 78 * var(--u)); left: auto; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 3px; transform: translateY(-100%); }
+  .effect-chip [data-brief] { font-size: 0; }
+  .effect-chip [data-brief]::after { font-size: 12px; content: attr(data-brief); }
+  /* Over the skills: between board and hand there is no room for it. */
+  .skill-board-target-bar { top: calc(206 * var(--u)); left: calc(10 * var(--u) + var(--safe-l)); transform: translateY(-50%); }
+  .skill-board-target-bar .button { min-height: 38px; }
+
+  .self-zone .player-bet-metric { top: calc(236 * var(--u)); right: auto; left: calc(50% + 66 * var(--u)); height: 20px; font-size: 15px; transform: none; }
+  .self-cards { top: calc(230 * var(--u)); gap: calc(5 * var(--u)); }
+  .self-zone .player-console { top: calc(346 * var(--u)); width: calc(248 * var(--u)); }
+
+  /* The table is full; the lines stand in the columns beside it. */
+  .opponent-zone > [data-fx-spot="seat"] { top: calc(2 * var(--u)); left: calc(298 * var(--u)); width: calc(248 * var(--u)); height: calc(98 * var(--u)); }
+  .opponent-zone > [data-fx-spot="plate"] { top: calc(96 * var(--u)); left: calc(618 * var(--u)); width: calc(226 * var(--u)); }
+  .opponent-zone > [data-fx-spot="note"] { top: calc(160 * var(--u)); left: calc(618 * var(--u)); width: calc(226 * var(--u)); }
+  .self-zone > [data-fx-spot="seat"] { top: calc(230 * var(--u)); left: calc(298 * var(--u)); width: calc(248 * var(--u)); height: calc(152 * var(--u)); }
+  .self-zone > [data-fx-spot="plate"] { top: calc(104 * var(--u)); left: 0; width: calc(226 * var(--u)); }
+  .self-zone > [data-fx-spot="note"] { top: calc(178 * var(--u)); left: 0; width: calc(226 * var(--u)); }
+
+  .own-skill-arsenal { bottom: calc(7 * var(--u)); left: calc(10 * var(--u) + var(--safe-l)); width: calc(202 * var(--u)); }
+  .own-skill-arsenal > .active-effects { bottom: calc(100% + 8 * var(--u)); left: 0; justify-content: flex-start; width: 100%; transform: none; }
+  .skill-hud { gap: 5px; }
+  .skill-energy-row { flex-wrap: wrap-reverse; min-height: 24px; gap: 6px 8px; }
+  .skill-energy-meter strong { font-size: 18px; }
+  .energy-pips { gap: 3px; margin-left: 5px; }
+  .skill-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .skill-use-btn { grid-template-rows: none; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 6px; height: calc(48 * var(--u)); padding: 0 8px 0 7px; border-radius: 12px; }
+  .skill-use-btn .skill-use-art { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
+  .skill-use-name { font-size: 13px; }
+  /* English names need the whole width, under the sign. */
+  :lang(en) .skill-use-btn { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); justify-items: center; gap: 0; padding: 4px 3px 5px; }
+  :lang(en) .skill-use-btn .skill-use-art { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+  :lang(en) .skill-use-name { font-size: 12px; }
+  .skill-slot .skill-zoom-button, .skill-use-passive:not(.secret-guard-state) { display: none; }
+  .secret-guard-state { width: 10px; height: 10px; border: 1.5px solid var(--text-3); border-radius: 50%; font-size: 0; }
+  .is-armed .secret-guard-state { border-color: var(--skill); background: var(--skill); }
+  .table-telemetry:not(.is-feed-open) .skill-broadcast { display: none; }
+  .table-telemetry.is-feed-open .skill-broadcast { top: 52px; width: 340px; max-height: calc(100dvh - 64px); }
+
+  .action-dock { right: calc(10 * var(--u) + var(--safe-r)); bottom: calc(7 * var(--u) + var(--safe-b)); column-gap: 7px; width: calc(202 * var(--u)); }
+  .turn-status strong { font-size: 13px; }
+  .action-countdown { font-size: 19px; }
+  .bet-scale { --stop: 46px; padding: 4px 0; }
+  .bet-stops button { min-height: 20px; font-size: 12px; }
+  .bet-stops button::after { position: absolute; inset: 0 0 -5px; content: ""; }
+  .dock-row { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .action-button { min-height: 44px; font-size: 15px; border-radius: 13px; }
+  .action-button small { font-size: 14px; }
+  .action-button.raise { grid-column: 1 / -1; }
+  .dock-row .action-button:not(.fold) { grid-auto-flow: column; align-items: baseline; justify-content: center; gap: 7px; }
+  .action-button.allin { min-width: 0; min-height: 38px; padding: 0 10px; border-radius: 11px; font-size: 13px; }
+  .action-button.allin small { font-size: 13px; }
+  .endgame-window-actions .action-button.allin { min-height: 44px; font-size: 15px; }
+}
+
+/* The smallest phones on their side. As above, type stops shrinking, so signs, margins and
+   what stands elsewhere on the table give way. */
+@media (min-aspect-ratio: 11/10) and (max-height: 520px) and (max-width: 760px) {
+  .opponent-zone > .active-effects { right: calc(50% + 127 * var(--u)); gap: 3px; }
+  .opponent-zone > .active-effects .effect-chip { gap: 0; padding: 0 4px; font-size: 0; }
+  .opponent-zone > .active-effects .skill-icon { width: 17px; height: 17px; }
+  .table-effects { right: calc(50% + 90 * var(--u)); }
+  .table-effects .effect-chip { padding: 0 8px; }
+  .table-effects .skill-icon { display: none; }
+  .skill-use-btn { gap: 4px; padding: 0 6px; }
+  .skill-use-btn .skill-use-art { width: 18px; height: 18px; }
+  .skill-use-name { font-size: 12px; }
+  .action-button.allin small { display: none; }
+}

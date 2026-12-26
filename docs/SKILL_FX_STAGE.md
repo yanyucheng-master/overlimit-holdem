@@ -1,6 +1,6 @@
 # 技能动画舞台：现行说明
 
-2026-12-23 完成。34 个技能（24 个普通技能、9 个协议、终局）的动画和音效全部重做。用户的要求是：效果直接作用在牌桌上的真实牌、底池、筹码和面板；每个技能各有各的动作；比旧版更有冲击力，时长更长。旧方案见 `SKILL_FX_POLISH_PLAN.md`，已停用。
+2026-12-23 完成，2026-12-26 随界面重做换了锚点和牌面，动作、节拍和音效没有改。34 个技能（24 个普通技能、9 个协议、终局）的动画和音效全部重做。用户的要求是：效果直接作用在牌桌上的真实牌、底池、筹码和面板；每个技能各有各的动作；比旧版更有冲击力，时长更长。旧方案见 `SKILL_FX_POLISH_PLAN.md`，已停用。
 
 ## 怎么看
 
@@ -11,15 +11,27 @@
 
 | 文件 | 职责 |
 |---|---|
-| `skill-fx-profiles.js` | 每个技能的时长、档位、颜色、可见范围，以及名牌放哪一侧（`plateAway`） |
+| `skill-fx-profiles.js` | 每个技能的时长、档位、颜色、可见范围，以及竖屏时名牌放哪一侧（`plateAway`） |
 | `skill-fx-art.js` | 材质：全部 GLSL 着色器，按名字取用 |
-| `skill-fx-engine.js` | WebGL2 舞台：时钟、粒子、画牌、接管和还原页面元素 |
+| `skill-fx-engine.js` | WebGL2 舞台：时钟、粒子、接管和还原页面元素。牌面来自 `card-art.js`，和页面上的牌一样 |
 | `skill-fx-scenes.js` | 编排：每个技能一个场景函数，协议和倍率在 `SETTLEMENT` |
 | `skill-fx-audio.js` | 音效：全部实时合成，没有音频文件，每个技能一份按节拍写的谱 |
 | `skill-fx-manager.js` | 是否播放、给谁看、排队、名牌、超时收尾 |
 | `skill-fx-gallery.js` | 审阅画廊 |
 | `client.js` | 把服务器事件变成场景数据（`skillFxSceneData`）、锚点（`skillFxAnchor`）、名牌文字（`skillFxPlateText`）；结算和终局的播放时机 |
-| `skill-fx-art.css`、`skill-effects.css` | 名牌、画布、静态版本、持续状态标记、画廊面板 |
+| `skill-fx-art.css`、`skill-effects.css` | 名牌、画布、静态版本、画廊面板 |
+
+一直生效到手牌结束的效果（血战、防守、禁止弃牌等）不归动画管，由 `client.js` 的 `renderActiveEffects` 在牌桌上显示成 `.effect-chip` 标签。
+
+## 动画的位置
+
+每个玩家区域里有三个看不见的元素 `.fx-spot`，在 `table.css` 里定位：
+
+- `seat`：这位玩家的名牌加手牌，动画打在「人」身上时用。
+- `plate`：说明技能的那一行字。
+- `note`：旁边的小提示，例如能量恢复、警觉。
+
+它们避开了牌和名牌。挪动名牌、手牌或操作区以后，要把对应的 `.fx-spot` 一起挪，再运行 `npm run verify:skill-fx`。
 
 ## 一次播放的过程
 
@@ -85,7 +97,6 @@ S.STEAL = (fx) => {
 - `npm run verify:skill-fx`（先启动服务器）：在真实浏览器里播放画廊全部条目，包括对手视角、手机、低画质和没有 WebGL 的情况。CI 会运行它。
 - `npm run verify:top-secret-ui`：绝密按钮和它的动画。
 - 以上都在没有显卡的机器上通过。真实显卡的流畅度和真实手机还没有测过。
-- `npm test` 里有两项失败早于这次改动，和动画无关：`i18nContract` 的「浏览器首选语言检测」（Node 21 以上才会失败，CI 用的是 20）和 `integration.socket` 的贷款重连。
 
 ## 旧文件
 

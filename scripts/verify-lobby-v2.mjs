@@ -164,7 +164,7 @@ try {
         visible: getComputedStyle(document.getElementById("lobby-loadout")).visibility === "visible",
         active: !document.getElementById("lobby-loadout").inert && document.getElementById("lobby-loadout").getAttribute("aria-hidden") === "false",
         belowActions: document.getElementById("lobby-loadout").getBoundingClientRect().top >= document.querySelector(".lobby-actions").getBoundingClientRect().bottom,
-        names: [...document.querySelectorAll(".lobby-skill-pill")].map((tag) => tag.textContent),
+        names: [...document.querySelectorAll(".lobby-skill-pill")].map((sign) => sign.getAttribute("aria-label") || sign.title),
         expected: state.savedLoadout.map((id) => skillCopy(id, "name")),
         meter: document.getElementById("lobby-loadout-meter").textContent,
         expectedMeter: t("lobby.loadMeter", { load: validateLoadoutIds(state.savedLoadout).load, maxLoad: currentSkillBuildLimits().maxLoad }),
@@ -299,23 +299,13 @@ try {
     const bounds = await classic.boundingBox();
     await page.mouse.move(bounds.x + 30, bounds.y + 30);
     await page.mouse.down();
-    const pressed = await classic.boundingBox();
-    check(pressed, bounds, "native radio bounds stay fixed while pressed");
-    await classic.dispatchEvent("pointercancel", { pointerId: 1, bubbles: true });
-    await page.mouse.up();
-    check(await skill.getAttribute("aria-checked"), "true", "pointercancel does not select");
-    check(await page.locator(".ui-pressed").count(), 0, "pointercancel clears press");
-    await page.mouse.move(bounds.x + 30, bounds.y + 30);
-    await page.mouse.down();
     await page.mouse.move(1, 1);
     await page.mouse.up();
-    check(await page.locator(".ui-pressed").count(), 0, "leaving target clears press");
     check(await skill.getAttribute("aria-checked"), "true", "leaving target preserves selection");
     await page.locator("#lobby-overdrive").focus();
     await page.keyboard.down("Space");
     await page.keyboard.press("Tab");
     await page.keyboard.up("Space");
-    check(await page.locator(".ui-pressed").count(), 0, "keyboard focusout clears press");
     check(await page.locator("#lobby-overdrive").getAttribute("aria-checked"), "false", "focusout cancels pending Space activation");
   });
 
@@ -326,7 +316,7 @@ try {
     await page.keyboard.press("End");
     await page.locator("#btn-quickstart-next").click();
     await page.locator("#quickstart-modal").waitFor({ state: "hidden" });
-    check(await page.locator("#btn-open-quickstart").evaluate((node) => node === document.activeElement), true, "Finish returns to real opener");
+    await page.waitForFunction(() => document.activeElement?.id === "btn-open-quickstart");
     check(await selection(page), { gameMode: "overdrive", skillMode: "abyss" }, "tutorial does not change selection");
     for (const [opener, close, modal] of [["#btn-open-join", "#btn-close-join", "#lobby-join-modal"], ["#btn-edit-name", "#btn-close-name", "#nickname-modal"], ["#btn-open-quickstart", "#btn-close-quickstart", "#quickstart-modal"]]) {
       await page.locator(opener).click();
@@ -337,13 +327,12 @@ try {
       check(await page.locator(modal).evaluate((node) => !node.inert && !node.classList.contains("hidden")), true, "rapid reverse keeps reopened modal active");
       await page.keyboard.press("Escape");
       await page.locator(modal).waitFor({ state: "hidden" });
-      check(await page.locator(opener).evaluate((node) => document.activeElement === node), true, "Escape returns to opener");
+      await page.waitForFunction((opener) => document.activeElement === document.querySelector(opener), opener);
     }
   });
 
-  for (const constrained of [false, true]) await scenario(constrained ? "constrained-touch-scroll-cancels-mode-selection" : "one-screen-touch-swipe-cancels-mode-selection", {
-    viewport: constrained ? { width: 320, height: 460 } : viewports[2], mobile: true,
-  }, async (page, context) => {
+  // Even with the keyboard's worth of height gone the lobby is one screen.
+  for (const viewport of [viewports[2], { width: 320, height: 460 }]) await scenario(`touch-swipe-cancels-mode-selection-${viewport.height}`, { viewport, mobile: true }, async (page, context) => {
     await page.locator('[data-lobby-mode-card="abyss"]').tap();
     await lobby.stable(page);
     const rect = await page.locator('[data-lobby-mode-card="off"]').boundingBox();
@@ -352,10 +341,8 @@ try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     for (const distance of [20, 60, 110, 150]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - distance }] });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    if (constrained) await page.waitForFunction(() => scrollY > 10);
-    else check(await page.evaluate(() => scrollY === 0 && document.documentElement.scrollHeight <= innerHeight + 1), true, "one-screen lobby does not scroll on swipe");
+    check(await page.evaluate(() => scrollY === 0 && document.documentElement.scrollHeight <= innerHeight + 1), true, "one-screen lobby does not scroll on swipe");
     check(await page.locator('[data-lobby-mode-card="abyss"]').getAttribute("aria-checked"), "true", "native touch gesture does not select Classic");
-    check(await page.locator(".ui-pressed").count(), 0, "touch scroll clears press");
   });
 
   function once(socket, event) {

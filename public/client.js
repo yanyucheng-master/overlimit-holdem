@@ -26,7 +26,6 @@ const ENDGAME_DECLARE_VIBRATION = Object.freeze([60, 40, 110]);
 const ENDGAME_KILL_VIBRATION = Object.freeze([130, 50, 210, 60, 330]);
 const SKILL_FX_STALE_MS = 2500;
 const ALL_IN_STYLES = Object.freeze(["abyss", "verdict", "royal", "singularity"]);
-const PRO_FONT_STYLES = Object.freeze(["broadcast", "neonrail", "chrome", "classic"]);
 const QUICKSTART_PAGE_COUNT = 4;
 const QUICKSTART_IMAGE_MIN_SCALE = 1;
 const QUICKSTART_IMAGE_MAX_SCALE = 4;
@@ -49,6 +48,7 @@ const STORAGE = Object.freeze({
   playerName: "abyss_player_name",
   settings: "abyss_ui_settings_v2",
   skillLoadout: "abyss_skill_loadout_v2",
+  loadoutPresets: "abyss_skill_loadout_presets_v1",
   suspectedSkills: "abyss_suspected_skills_v1",
   inferredEnergy: "abyss_inferred_energy_v1",
   inferredEnergyHand: "abyss_inferred_energy_hand_v1",
@@ -204,8 +204,6 @@ function loadSettings() {
   const defaults = {
     animation: window.OverlimitVisualQuality.resolveStoredQuality(null, Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)),
     allInStyle: "abyss",
-    proPlayerMode: false,
-    proFontStyle: "broadcast",
     sfx: 55,
     music: 35,
     skillExpertText: false,
@@ -229,11 +227,6 @@ function loadSettings() {
     allInStyle: ALL_IN_STYLES.includes(stored.allInStyle)
       ? stored.allInStyle
       : defaults.allInStyle,
-    proPlayerMode:
-      typeof stored.proPlayerMode === "boolean" ? stored.proPlayerMode : defaults.proPlayerMode,
-    proFontStyle: PRO_FONT_STYLES.includes(stored.proFontStyle)
-      ? stored.proFontStyle
-      : defaults.proFontStyle,
     sfx: clampStoredNumber(stored.sfx, 0, 100, defaults.sfx),
     music: clampStoredNumber(stored.music, 0, 100, defaults.music),
     skillExpertText:
@@ -272,6 +265,7 @@ const state = {
   skillCatalogStatus: "idle",
   selectedLoadout: [],
   savedLoadout: [],
+  loadoutPresets: { active: 0, builds: [[], [], []] },
   skillLabFilter: "all",
   suspectedSkillProfiles: loadSuspectedSkillProfiles(),
   suspectedSkillIds: [],
@@ -304,6 +298,7 @@ const state = {
   myCards: [],
   showdownCards: {},
   bestFiveCodes: new Set(),
+  winningCodes: new Set(),
   communityCards: [],
   pot: 0,
   chipViewHidden: false,
@@ -378,14 +373,12 @@ const el = {
   toastRegion: byId("toast-region"),
   chipFx: byId("chip-fx-layer"),
   skillEffectLayer: byId("skill-effect-layer"),
-  skillStateLayer: byId("skill-state-layer"),
   skillFxLive: byId("skill-fx-live"),
   flash: byId("flash-allin"),
   flashEndgameDeclare: byId("flash-endgame-declare"),
   flashEndgameKill: byId("flash-endgame-kill"),
   riverOverload: byId("river-overload"),
   protocolBurst: byId("protocol-burst"),
-  resultBanner: byId("result-banner"),
   btnSettings: byId("btn-settings"),
   settingsModal: byId("settings-modal"),
   btnCloseSettings: byId("btn-close-settings"),
@@ -436,9 +429,6 @@ const el = {
   langButtons: [...document.querySelectorAll(".lang-btn")],
   settingAllInStyles: [...document.querySelectorAll('input[name="allin-style"]')],
   btnPreviewAllIn: byId("btn-preview-allin"),
-  settingProMode: byId("setting-pro-mode"),
-  settingProFont: byId("setting-pro-font"),
-  settingProFontRow: byId("setting-pro-font-row"),
   settingSfx: byId("setting-sfx"),
   settingSfxValue: byId("setting-sfx-value"),
   settingMusic: byId("setting-music"),
@@ -451,6 +441,7 @@ const el = {
   gameOverModal: byId("game-over-modal"),
   gameOverTitle: byId("game-over-title"),
   gameOverMsg: byId("game-over-msg"),
+  gameOverLoadouts: byId("game-over-loadouts"),
   rematchBox: byId("rematch-box"),
   rematchStatus: byId("rematch-status"),
   rematchCountdown: byId("rematch-countdown"),
@@ -523,6 +514,10 @@ const el = {
   skillLabHint: byId("skill-lab-hint"),
   skillLabStatus: byId("skill-lab-status"),
   labLoadMeter: byId("lab-load-meter"),
+  labLoadBar: byId("lab-load-bar"),
+  labSlots: byId("lab-slots"),
+  labDetail: byId("lab-detail"),
+  labPresets: byId("lab-presets"),
   lobbyConnection: byId("lobby-connection"),
   inputWaitPassword: byId("input-wait-password"),
   btnSetRoomPassword: byId("btn-set-room-password"),
@@ -538,27 +533,33 @@ const el = {
   waitAiModels: byId("wait-ai-models"),
   waitGuestName: byId("wait-guest-name"),
   waitGuestState: byId("wait-guest-state"),
-  waitModeBadge: byId("wait-mode-badge"),
   waitModeName: byId("wait-mode-name"),
-  waitInitialChips: byId("wait-initial-chips"),
-  waitRoomStatus: byId("wait-room-status"),
-  waitModeBrief: byId("wait-mode-brief"),
+  waitHostInitial: byId("wait-host-initial"),
+  waitGuestSlot: byId("wait-guest-slot"),
+  waitGuestInitial: byId("wait-guest-initial"),
   btnBackGame: byId("btn-back-game"),
   gameRoomId: byId("game-room-id"),
   gameModeBadge: byId("game-mode-badge"),
   btnHandHistory: byId("btn-hand-history"),
+  btnFeedHistory: byId("btn-feed-history"),
   handHistoryModal: byId("hand-history-modal"),
   handHistoryList: byId("hand-history-list"),
   handHistoryEmpty: byId("hand-history-empty"),
   btnHistoryClose: byId("btn-history-close"),
   gameConnection: byId("game-connection"),
   fairnessSummary: byId("fairness-summary"),
+  stage: byId("stage"),
+  worldTable: byId("world-table"),
   board: byId("board"),
   tableCenter: byId("table-center"),
   skillFxStageAnchor: byId("skill-fx-stage-anchor"),
   opponentArea: byId("opponent-area"),
-  overdriveStage: byId("overdrive-stage"),
   opponentName: byId("opponent-name"),
+  opponentAvatar: byId("opponent-avatar"),
+  opponentDealer: byId("opponent-dealer"),
+  opponentEffects: byId("opponent-effects"),
+  tableEffects: byId("table-effects"),
+  selfEffects: byId("self-effects"),
   opponentConnection: byId("opponent-connection"),
   opponentChips: byId("opponent-chips"),
   opponentBet: byId("opponent-bet"),
@@ -586,10 +587,6 @@ const el = {
   commitmentShort: byId("commitment-short"),
   fairnessHandId: byId("fairness-hand-id"),
   fairnessResult: byId("fairness-result"),
-  overdriveProfile: byId("overdrive-profile"),
-  overdriveProfileLabel: byId("overdrive-profile-label"),
-  waitSkillMode: byId("wait-skill-mode"),
-  waitInitialEnergy: byId("wait-initial-energy"),
   skillDraftPanel: byId("skill-draft-panel"),
   draftLoadMeter: byId("draft-load-meter"),
   draftStatus: byId("draft-status"),
@@ -600,6 +597,7 @@ const el = {
   btnCancelSkillTarget: byId("btn-cancel-skill-target"),
   selfEnergy: byId("self-energy"),
   selfEnergyCap: byId("self-energy-cap"),
+  selfEnergyPips: byId("self-energy-pips"),
   opponentEnergy: byId("opponent-energy"),
   skillSilenceFlag: byId("skill-silence-flag"),
   selfFairnessLock: byId("self-fairness-lock"),
@@ -621,7 +619,6 @@ const el = {
   btnCloseSkillFeed: byId("btn-close-skill-feed"),
   tableTelemetry: byId("table-telemetry"),
   skillChoiceModal: byId("skill-choice-modal"),
-  skillChoiceEyebrow: byId("skill-choice-eyebrow"),
   skillChoiceStep: byId("skill-choice-step"),
   skillChoiceTitle: byId("skill-choice-title"),
   skillChoiceFilters: byId("skill-choice-filters"),
@@ -630,10 +627,12 @@ const el = {
   skillChoiceBody: byId("skill-choice-body"),
   btnSkillChoiceCancel: byId("btn-skill-choice-cancel"),
   btnSkillChoiceConfirm: byId("btn-skill-choice-confirm"),
+  skillTip: byId("skill-tip"),
   skillPrivateModal: byId("skill-private-modal"),
   skillPrivateText: byId("skill-private-text"),
   btnSkillPrivateClose: byId("btn-skill-private-close"),
   skillPreviewModal: byId("skill-preview-modal"),
+  skillPreviewIcon: byId("skill-preview-icon"),
   skillPreviewTitle: byId("skill-preview-title"),
   skillPreviewMeta: byId("skill-preview-meta"),
   skillPreviewDescription: byId("skill-preview-description"),
@@ -646,6 +645,8 @@ const el = {
   selfArea: byId("self-area"),
   selfHandType: byId("self-hand-type"),
   selfName: byId("self-name"),
+  selfAvatar: byId("self-avatar"),
+  selfDealer: byId("self-dealer"),
   selfConnection: byId("self-connection"),
   selfChips: byId("self-chips"),
   selfBet: byId("self-bet"),
@@ -658,17 +659,15 @@ const el = {
   callAmount: byId("call-amount"),
   raiseValue: byId("raise-value"),
   raiseLabel: byId("raise-label"),
-  raiseInput: byId("raise-input"),
-  raiseMinLabel: byId("raise-min-label"),
-  raiseMaxLabel: byId("raise-max-label"),
-  raiseConsole: document.querySelector("#screen-game .raise-console"),
+  raiseScale: byId("raise-scale"),
   endgameWindowActions: byId("endgame-window-actions"),
   btnEndgameFire: byId("btn-endgame-fire"),
   btnEndgameSkip: byId("btn-endgame-skip"),
   btnRaise: byId("btn-raise"),
-  btnRaiseOptions: byId("btn-raise-options"),
+  btnAllIn: document.querySelector('#screen-game [data-action="allin"]'),
+  allInAmount: byId("allin-amount"),
+  actionDock: document.querySelector("#screen-game .action-dock"),
   actionButtons: document.querySelectorAll(".action-button[data-action]"),
-  raisePresets: document.querySelectorAll("[data-raise-preset]"),
 };
 
 const modalLayers = [...document.querySelectorAll(".modal-layer")];
@@ -681,8 +680,7 @@ function visibleModalLayers() {
 function setModalVisible(modal, visible) {
   if (!modal) return;
   modal.classList.toggle("hidden", !visible);
-  // Isolation changes with intent, before focus is restored. A closing visual
-  // may remain painted for 120ms, but must never keep receiving input.
+  // The page behind has to be reachable again before focus goes back to it.
   syncModalIsolation();
 }
 
@@ -702,13 +700,13 @@ function syncModalIsolation() {
   modalLayers.forEach((modal) => {
     const hidden = modal.classList.contains("hidden");
     const covered = !hidden && modal !== top;
-    modal.inert = covered || (hidden && modal.hasAttribute("data-ui-modal"));
+    modal.inert = covered || hidden;
     modal.setAttribute("aria-hidden", hidden || covered ? "true" : "false");
   });
   if (top && !top.contains(document.activeElement)) {
     requestAnimationFrame(() => {
       if (top.classList.contains("hidden") || top.contains(document.activeElement)) return;
-      const target = modalFocusables(top)[0] || top.querySelector(".modal-panel");
+      const target = top.querySelector("[data-autofocus]") || modalFocusables(top)[0] || top.querySelector(".modal-panel");
       if (target) {
         if (!target.hasAttribute("tabindex") && target.matches(".modal-panel")) {
           target.setAttribute("tabindex", "-1");
@@ -723,6 +721,11 @@ if (typeof MutationObserver === "function") {
   const modalObserver = new MutationObserver(syncModalIsolation);
   modalLayers.forEach((modal) => modalObserver.observe(modal, { attributes: true, attributeFilter: ["class"] }));
 }
+
+// Enter held down repeats; a button is pressed once.
+document.addEventListener("keydown", (event) => {
+  if (event.repeat && event.key === "Enter" && event.target.closest?.("button")) event.preventDefault();
+}, true);
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Tab") return;
@@ -745,6 +748,9 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+// One drawing for every card back: the page, the deck and the skill canvas share it.
+document.documentElement.style.setProperty("--card-back", window.OverlimitCardArt.backUrl());
+
 const PHASE_LABELS = Object.freeze({
   waiting: "等待",
   pre_flop: "翻牌前",
@@ -761,7 +767,7 @@ const ACTION_LABELS = Object.freeze({
   check: "过牌",
   call: "跟注",
   raise: "加注",
-  allin: "ALL IN",
+  allin: "全押",
   win_by_fold: "赢得底池",
 });
 
@@ -994,27 +1000,18 @@ function saveSettings() {
 function applySettings() {
   document.documentElement.dataset.animation = state.settings.animation;
   document.documentElement.dataset.allinStyle = state.settings.allInStyle;
-  document.documentElement.dataset.proFont = state.settings.proFontStyle;
   skillFxManager?.refreshQuality();
-  document.body.classList.toggle("pro-player-mode", Boolean(state.settings.proPlayerMode));
   el.settingAnimation.value = state.settings.animation;
   el.flash.dataset.allinStyle = state.settings.allInStyle;
   el.settingAllInStyles.forEach((input) => {
     input.checked = input.value === state.settings.allInStyle;
   });
-  if (el.settingProMode) el.settingProMode.checked = Boolean(state.settings.proPlayerMode);
-  if (el.settingProFont) {
-    el.settingProFont.value = state.settings.proFontStyle;
-    el.settingProFont.disabled = !state.settings.proPlayerMode;
-  }
-  if (el.settingProFontRow) {
-    el.settingProFontRow.classList.toggle("is-disabled", !state.settings.proPlayerMode);
-  }
   if (el.settingLanguage) el.settingLanguage.value = state.settings.language === "en-US" ? "en-US" : "zh-CN";
   el.settingSfx.value = String(state.settings.sfx);
   el.settingSfxValue.textContent = String(state.settings.sfx) + "%";
   el.settingMusic.value = String(state.settings.music);
   el.settingMusicValue.textContent = String(state.settings.music) + "%";
+  [el.settingSfx, el.settingMusic].forEach((slider) => slider.style.setProperty("--fill", slider.value + "%"));
   updateAmbientAudio();
   renderMusicStatus();
   if (el.game?.classList.contains("active")) renderActions();
@@ -1143,32 +1140,90 @@ function showToast(message, tone) {
 function showScreen(name) {
   const target = el[name];
   if (target?.classList.contains("active") && document.body.dataset.screen === name) return;
-  const previous = document.querySelector(".screen.active");
   [el.auth, el.wait, el.game, el.skillLab, el.multi].forEach((screen) => {
     if (screen) screen.classList.remove("active");
   });
   if (target) target.classList.add("active");
-  const settingsParent = name === "auth" ? el.lobbyNavigation : document.body;
-  if (el.btnSettings.parentElement !== settingsParent) settingsParent.append(el.btnSettings);
   if (name === "auth") syncLobbySelection();
   document.body.dataset.screen = name;
+  hideSkillTip();
+  if (name !== "game" && name !== "multi") lightTurn(null);
   updateAmbientAudio();
-  window.OverlimitUIFeedback?.enterScreen(target, previous);
   if (name === "game" || name === "multi") el.toastRegion.textContent = "";
 }
 
+// The light on the rail stands in front of whoever has to act. Positions run clockwise
+// round the rail from its right end: 25 is the near side, 50 the left, 75 the far side.
+let turnLightAt = 25;
+/**
+ * The groove between rail and cloth, as a path that starts on the right and runs clockwise.
+ * It is drawn for the table's real size, which changes with the window on a phone.
+ */
+let rimBox = { width: 0, height: 0, round: 0, inset: 0 };
+function drawRim() {
+  const table = el.worldTable;
+  const [width, height] = [table?.offsetWidth || 0, table?.offsetHeight || 0];
+  if (!width || !height) return;
+  const style = getComputedStyle(table);
+  const unit = width / Number(style.getPropertyValue("--tw"));
+  const inset = (Number(style.getPropertyValue("--rail")) - Number(style.getPropertyValue("--lip")) / 2) * unit;
+  const round = Math.min(Number(style.getPropertyValue("--round")) * unit, width / 2, height / 2) - inset;
+  rimBox = { width, height, round, inset };
+  const [left, top, right, bottom] = [inset, inset, width - inset, height - inset];
+  const corner = (x, y) => `A${round} ${round} 0 0 1 ${x} ${y}`;
+  const path = `M${right} ${height / 2}V${bottom - round}${corner(right - round, bottom)}H${left + round}${corner(left, bottom - round)}`
+    + `V${top + round}${corner(left + round, top)}H${right - round}${corner(right, top + round)}Z`;
+  table.querySelectorAll(".world-rim path").forEach((node) => node.setAttribute("d", path));
+}
+
+/** How far along the rail, in hundredths, the light has to stand to be in front of an element. */
+function rimPosition(node) {
+  const table = el.worldTable;
+  const { width, height, round, inset } = rimBox;
+  if (!round) return 25;
+  // Where the table comes to rest; the camera may still be moving when a match begins.
+  const style = getComputedStyle(table);
+  const unit = width / Number(style.getPropertyValue("--tw"));
+  const spot = node.getBoundingClientRect();
+  const dx = spot.left + spot.width / 2 - table.offsetLeft - width / 2 - Number(style.getPropertyValue("--tx")) * unit;
+  const dy = spot.top + spot.height / 2 - table.offsetTop - height / 2 - Number(style.getPropertyValue("--ty")) * unit;
+  // Within one quarter: along the short side, around the corner, along the long side.
+  const [flatX, flatY, arc] = [width / 2 - inset - round, height / 2 - inset - round, (Math.PI / 2) * round];
+  const [outX, outY] = [Math.abs(dx) - flatX, Math.abs(dy) - flatY];
+  let along;
+  if (outX > 0 && outY > 0) along = flatY + Math.atan2(outY, outX) * round;
+  else if (outX > outY) along = Math.min(flatY, Math.abs(dy));
+  else along = flatY + arc + Math.max(0, flatX - Math.abs(dx));
+  const part = (along / (flatX + flatY + arc)) * 25;
+  if (dy >= 0) return dx >= 0 ? part : 50 - part;
+  return dx < 0 ? 50 + part : 100 - part;
+}
+
+/** Skills and all-ins stir the nebula in the cloth for a moment. */
+let awakeTimer = 0;
+function wakeTable(duration = 1600) {
+  clearTimeout(awakeTimer);
+  el.worldTable?.classList.add("is-awake");
+  awakeTimer = setTimeout(() => el.worldTable?.classList.remove("is-awake"), duration);
+}
+
+if (window.ResizeObserver && el.worldTable) new ResizeObserver(drawRim).observe(el.worldTable);
+drawRim();
+
+function lightTurn(position, who = "other") {
+  if (!el.worldTable) return;
+  if (position == null) {
+    delete el.worldTable.dataset.turn;
+    el.worldTable.classList.remove("is-urgent");
+    return;
+  }
+  turnLightAt = position + Math.round((turnLightAt - position) / 100) * 100; // the short way round
+  el.worldTable.style.setProperty("--turn-at", String(turnLightAt));
+  el.worldTable.dataset.turn = who;
+}
+
 function modeInfo(mode) {
-  return mode === GAME_MODE.OVERDRIVE
-    ? {
-        name: t("lobby.overdrive"),
-        code: t("lobby.tagOverdrive"),
-        brief: t("wait.overdriveBrief"),
-      }
-    : {
-        name: t("lobby.standard"),
-        code: t("lobby.tagStandard"),
-        brief: t("wait.standardShuffle"),
-      };
+  return { name: t(mode === GAME_MODE.OVERDRIVE ? "lobby.overdrive" : "lobby.standard") };
 }
 
 function setMode(mode) {
@@ -1268,6 +1323,16 @@ function fillOpponentEnergyPop({ resetInput = false } = {}) {
   }
 }
 
+/** Puts a floating panel under a box, or over it when there is no room, always inside the window. */
+function placeBeside(node, box, gap = 10) {
+  const { width, height } = node.getBoundingClientRect();
+  const left = Math.max(12, Math.min(window.innerWidth - width - 12, box.left + box.width / 2 - width / 2));
+  const below = box.bottom + gap;
+  const top = below + height + 12 <= window.innerHeight ? below : box.top - gap - height;
+  node.style.left = Math.round(left) + "px";
+  node.style.top = Math.round(Math.max(12, top)) + "px";
+}
+
 function closeOpponentEnergyPop() {
   el.opponentEnergyPop?.classList.add("hidden");
   el.btnOpponentEnergy?.setAttribute("aria-expanded", "false");
@@ -1277,6 +1342,8 @@ function openOpponentEnergyPop() {
   if (state.skillMode !== "abyss") return;
   fillOpponentEnergyPop({ resetInput: true });
   el.opponentEnergyPop?.classList.remove("hidden");
+  const anchor = el.handSettleModal.classList.contains("hidden") ? el.btnOpponentEnergy : el.settleOppEnergy;
+  placeBeside(el.opponentEnergyPop, anchor.getBoundingClientRect());
   el.btnOpponentEnergy?.setAttribute("aria-expanded", "true");
   el.energyPopInfer?.focus();
 }
@@ -1340,33 +1407,63 @@ function createCard(card, options) {
     node.setAttribute("aria-hidden", "true");
     return node;
   }
+  node.setAttribute("role", "img");
   if (settings.back || !card || !card.rank) {
     node.classList.add("back");
+    node.style.backgroundImage = "var(--card-back)";
     node.setAttribute("aria-label", t("a11y.hiddenHole"));
-    const glyph = document.createElement("span");
-    glyph.textContent = "◇";
-    node.appendChild(glyph);
     return node;
   }
+  // The face is a picture; rank and suit stay in the page as text.
   const rank = document.createElement("strong");
   const suit = document.createElement("span");
   rank.textContent = card.rank === "T" ? "10" : card.rank;
   suit.textContent = suitText(card.suit);
   node.append(rank, suit);
+  node.style.backgroundImage = window.OverlimitCardArt.faceUrl(card);
   node.setAttribute("aria-label", rank.textContent + suit.textContent);
   if (card.code) node.dataset.cardCode = card.code;
   if (card.suit === "H" || card.suit === "D") node.classList.add("red");
-  if (state.bestFiveCodes.has(card.code)) node.classList.add("glow-gold");
   if (settings.nullified || (settings.nullifiedCodes || []).includes(card.code)) {
     node.classList.add("nullified");
-    node.classList.remove("glow-gold");
     const badge = document.createElement("em");
     badge.className = "nullified-badge";
     badge.textContent = t("game.nullified");
     node.appendChild(badge);
   }
-  if (settings.reveal) node.classList.add("flip-reveal");
   return node;
+}
+
+// Cards make their hand with a line underneath while it is played, and stand in gold
+// once it has won. Only classes change, so a card in motion is never rebuilt.
+function markCards(container, { made = null, won = null } = {}) {
+  [...container.children].forEach((node) => {
+    const code = node.dataset.cardCode;
+    const usable = Boolean(code) && !node.classList.contains("nullified");
+    node.classList.toggle("is-made", Boolean(usable && made?.has(code)));
+    node.classList.toggle("glow-gold", Boolean(usable && won?.has(code)));
+  });
+}
+
+// A new hand: the three rows are empty again, so what comes next is dealt, not swapped.
+function clearDealtCards() {
+  [el.selfCards, el.opponentCards, el.community].forEach((row) => {
+    delete row.dataset.rowSignature;
+    delete row.dataset.shown;
+  });
+}
+
+// New cards fly in from the deck and turn over on the way.
+function dealCards(nodes, order = (index) => index, source = el.deckFxAnchor) {
+  const deck = source?.getBoundingClientRect();
+  if (!nodes.length || !deck?.width || state.settings.animation === "low") return;
+  nodes.forEach((node, index) => {
+    const rect = node.getBoundingClientRect();
+    node.style.setProperty("--deal-x", Math.round(deck.left + deck.width / 2 - rect.left - rect.width / 2) + "px");
+    node.style.setProperty("--deal-y", Math.round(deck.top + deck.height / 2 - rect.top - rect.height / 2) + "px");
+    node.style.setProperty("--deal-i", String(order(index)));
+  });
+  nodes.forEach((node) => node.classList.add("is-dealt"));
 }
 
 function renderCardRow(container, cards, options) {
@@ -1379,7 +1476,6 @@ function renderCardRow(container, cards, options) {
     padTo,
     settings.slot ? "slot" : "",
     settings.back ? "back" : "",
-    settings.reveal ? "reveal" : "",
     settings.indexed ? "indexed" : "",
     settings.targetZone || "",
     isNullifyTargeting() ? (currentSkillEnergy() >= 7 ? "nullify-hole" : "nullify") : "",
@@ -1387,10 +1483,8 @@ function renderCardRow(container, cards, options) {
     currentLocale(),
   ].join("|");
   if (container.dataset.rowSignature === signature) return;
-  // A skill may swap or mark one card of a row. The others were not dealt again,
-  // so they stay still while the effect plays.
-  const before = String(container.dataset.rowSignature || "").split("|")[0].split(",");
-  const sameRow = before.length === list.length;
+  // What this hand has already put on the table: a number of cards, or "back" for hidden ones.
+  const shown = container.dataset.shown || "0";
   container.dataset.rowSignature = signature;
   container.textContent = "";
   const stampTarget = (node, index) => {
@@ -1426,7 +1520,6 @@ function renderCardRow(container, cards, options) {
       slot: false,
       nullified: (settings.nullifiedCodes || []).includes(card?.code),
     });
-    if (sameRow && card?.code && card.code === before[index]) node.classList.add("is-settled");
     container.appendChild(stampTarget(node, index));
   });
   for (let index = list.length; index < padTo; index += 1) {
@@ -1436,6 +1529,16 @@ function renderCardRow(container, cards, options) {
         index
       )
     );
+  }
+  container.dataset.shown = list.length ? String(list.length) : settings.slot ? "0" : "back";
+  const nodes = [...container.children];
+  if (settings.deal && !list.length && shown === "0") dealCards(nodes, settings.dealOrder);
+  else if (settings.deal && list.length > Number(shown)) dealCards(nodes.slice(Number(shown), list.length), settings.dealOrder);
+  else if (settings.reveal && list.length && shown === "back" && state.settings.animation !== "low") {
+    nodes.forEach((node, index) => {
+      node.style.setProperty("--deal-i", String(index));
+      node.classList.add("is-revealed");
+    });
   }
 }
 
@@ -1449,272 +1552,276 @@ function playerStateLabel(player) {
   return t("player.ready");
 }
 
+// Numbers count to their new value instead of jumping. The attribute holds the real one.
+const numberRolls = new WeakMap();
+function rollNumber(node, value, format = String) {
+  const target = Math.round(Number(value));
+  cancelAnimationFrame(numberRolls.get(node));
+  if (value == null || !Number.isFinite(target)) {
+    delete node.dataset.value;
+    node.textContent = "—";
+    return;
+  }
+  const from = Number(node.dataset.value);
+  node.dataset.value = String(target);
+  if (!Number.isFinite(from) || from === target || state.settings.animation === "low" || document.hidden) {
+    node.textContent = format(target);
+    return;
+  }
+  const startedAt = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, Math.max(0, now - startedAt) / 260);
+    node.textContent = format(Math.round(from + (target - from) * (1 - (1 - progress) ** 3)));
+    if (progress < 1) numberRolls.set(node, requestAnimationFrame(step));
+  };
+  numberRolls.set(node, requestAnimationFrame(step));
+}
+
+function fillAvatar(node, player, fallback = "?") {
+  const plainBot = Boolean(player?.isBot && !player.aiModel);
+  const initial = plainBot ? "bot" : [...displayPlayerName(player, fallback)][0] || fallback;
+  if (node.dataset.initial === initial) return;
+  node.dataset.initial = initial;
+  if (plainBot) node.innerHTML = window.OverlimitIcons.ui("bot");
+  else node.textContent = initial;
+}
+
+function renderSeat(player, seat) {
+  const own = seat === "self";
+  const area = own ? el.selfArea : el.opponentArea;
+  const chips = own ? el.selfChips : el.opponentChips;
+  const bet = own ? el.selfBet : el.opponentBet;
+  const label = own ? el.selfState : el.opponentState;
+  const connection = own ? el.selfConnection : el.opponentConnection;
+  fillAvatar(own ? el.selfAvatar : el.opponentAvatar, player, own ? "·" : "?");
+  rollNumber(chips, state.chipViewHidden ? null : player?.chips);
+  const wager = state.chipViewHidden ? null : Number(player?.streetBet ?? 0);
+  rollNumber(bet, wager);
+  bet.closest(".player-bet-metric").classList.toggle("is-empty", wager === 0);
+  (own ? el.selfDealer : el.opponentDealer).classList.toggle("hidden", !player || state.dealer !== player.playerId);
+
+  // "Ready" and "acting" are already said by the light on the rail and the clock.
+  const status = player?.isAllIn ? "allin" : (player?.status || "standby").toLowerCase();
+  label.textContent = playerStateLabel(player);
+  label.dataset.state = status;
+  label.classList.toggle("is-quiet", ["active", "standby", "ready", "waiting"].includes(status));
+
+  const offline = Boolean(player && !player.isConnected && !player.isBot);
+  const text = player?.aiModel ? player.aiModel.name
+    : player?.isBot ? t("game.bot") : offline ? t(own ? "game.offline" : "game.disconnected") : t("game.online");
+  connection.textContent = text;
+  connection.title = text;
+  connection.classList.toggle("is-bot", Boolean(player?.isBot));
+  connection.classList.toggle("is-model", Boolean(player?.aiModel));
+  connection.classList.toggle("is-offline", offline);
+  area.classList.toggle("disconnected", offline);
+  area.classList.toggle("is-out-of-hand", ["folded", "out"].includes(status));
+  area.classList.toggle("active-turn", Boolean(player && state.currentTurnPlayerId === player.playerId));
+}
+
 function renderPlayers() {
   const me = getMe();
   const opponent = getOpponent();
   el.selfName.textContent = me?.name || state.myName || t("game.you");
-  el.selfChips.textContent = state.chipViewHidden ? "—" : String(me?.chips ?? "—");
-  el.selfBet.textContent = state.chipViewHidden ? "—" : String(me?.streetBet ?? 0);
-  el.selfState.textContent = playerStateLabel(me);
-  el.selfState.dataset.state = me?.isAllIn ? "allin" : (me?.status || "standby").toLowerCase();
-  el.selfConnection.innerHTML = "";
-  const selfDot = document.createElement("i");
-  selfDot.className = "status-dot " + (me?.isConnected ? "online" : "");
-  const selfConnectionLabel = document.createElement("span");
-  selfConnectionLabel.className = "mini-status-label";
-  selfConnectionLabel.textContent = me?.isConnected ? t("game.online") : t("game.offline");
-  el.selfConnection.append(selfDot, selfConnectionLabel);
-
   el.opponentName.textContent = displayPlayerName(opponent, t("game.waitingOpponent"));
-  el.opponentChips.textContent = state.chipViewHidden ? "—" : String(opponent?.chips ?? "—");
-  el.opponentBet.textContent = state.chipViewHidden ? "—" : String(opponent?.streetBet ?? 0);
-  el.opponentState.textContent = playerStateLabel(opponent);
-  el.opponentState.dataset.state = opponent?.isAllIn
-    ? "allin"
-    : (opponent?.status || "standby").toLowerCase();
-  el.opponentConnection.innerHTML = "";
-  const opponentDot = document.createElement("i");
-  opponentDot.className = "status-dot " + (opponent?.isConnected || opponent?.isBot ? "online" : "");
-  const connectionText = opponent?.aiModel ? opponent.aiModel.name : opponent?.isBot ? t("game.bot") : opponent?.isConnected ? t("game.online") : t("game.disconnected");
-  const opponentConnectionLabel = document.createElement("span");
-  opponentConnectionLabel.className = "mini-status-label";
-  opponentConnectionLabel.textContent = connectionText;
-  el.opponentConnection.append(opponentDot, opponentConnectionLabel);
-  el.opponentConnection.classList.toggle("is-bot", Boolean(opponent?.isBot));
-  el.opponentConnection.classList.toggle(
-    "is-offline",
-    Boolean(opponent && !opponent.isConnected && !opponent.isBot)
-  );
-  el.opponentConnection.title = connectionText;
-  el.opponentConnection.setAttribute("aria-label", connectionText);
+  renderSeat(me, "self");
+  renderSeat(opponent, "opponent");
   renderOpponentEnergy();
-  el.selfArea.classList.toggle("active-turn", state.currentTurnPlayerId === state.playerId);
-  el.opponentArea.classList.toggle(
-    "active-turn",
-    Boolean(state.currentTurnPlayerId && state.currentTurnPlayerId !== state.playerId)
-  );
-  el.selfArea.classList.toggle("disconnected", Boolean(me && !me.isConnected));
-  el.opponentArea.classList.toggle(
-    "disconnected",
-    Boolean(opponent && !opponent.isConnected && !opponent.isBot)
-  );
+  renderActiveEffects();
+  if (el.game?.classList.contains("active")) {
+    const mine = state.currentTurnPlayerId === state.playerId;
+    lightTurn(!state.currentTurnPlayerId || state.handSettling ? null : mine ? 25 : 75, mine ? "self" : "other");
+  }
+}
+
+// Effects that hold for this hand stand beside whoever they belong to, in words.
+const OPPONENT_LASTING_EFFECTS = ["DESPERATION", "BLOOD_BATTLE", "DEAD_END", "DEFENSE"];
+function renderActiveEffects() {
+  const on = state.skillMode === "abyss" && !state.handSettling;
+  const self = on ? state.skillSelf || {} : {};
+  const room = on ? state.skillState || {} : {};
+  const mine = [
+    ["DEEP_BREATH", self.breathArmed], ["DEFENSE", self.defenseActive], ["COUNTER", self.counterArmed],
+    ["BLOOD_BATTLE", self.bloodBattleActive], ["DESPERATION", self.desperationActive], ["DEAD_END", self.deadEndActive],
+    ["RETREAT", self.retreatActive], ["PROBE", self.probeActive],
+  ].filter(([, active]) => active).map(([id]) => id);
+  const theirs = on ? OPPONENT_LASTING_EFFECTS.filter((id) => (getOpponent()?.skills?.publicEffects || []).includes(id)) : [];
+  // Phones show the short form of these two.
+  const table = [["INTIMIDATION", room.noFoldActive, "table.noFold"], ["DISGUISE", room.disguiseActive, "table.masked"]]
+    .filter(([, active]) => active).map(([id, , key]) => [id, t(key), t(`${key}Short`)]);
+  const fill = (node, entries) => {
+    if (!node) return;
+    const list = entries.map((entry) => (Array.isArray(entry) ? entry : [entry, skillCopy(entry, "name")]));
+    const signature = JSON.stringify(list);
+    if (node.dataset.signature === signature) return;
+    node.dataset.signature = signature;
+    node.replaceChildren(...list.map(([id, label, brief]) => {
+      const chip = document.createElement("span");
+      chip.className = "effect-chip";
+      chip.dataset.effectId = id;
+      chip.setAttribute("role", "listitem");
+      chip.innerHTML = window.OverlimitIcons.skill(id);
+      const text = document.createElement("span");
+      text.textContent = label;
+      if (brief) text.dataset.brief = brief;
+      chip.append(text);
+      paintSkill(chip, id);
+      return chip;
+    }));
+  };
+  fill(el.selfEffects, mine);
+  el.game.classList.toggle("has-own-effects", mine.length > 0);
+  fill(el.opponentEffects, theirs);
+  fill(el.tableEffects, table);
 }
 
 function renderCards() {
   const opponent = getOpponent();
-  renderCardRow(el.selfCards, state.myCards, {
-    padTo: 2,
-    slot: false,
-    reveal: state.handSettling,
-  });
-
+  // During play the line marks your own hand; high card alone is not worth marking.
+  const made = !state.handSettling && state.handCategory > 0 ? state.bestFiveCodes : null;
+  const won = state.handSettling ? state.winningCodes : null;
+  renderCardRow(el.selfCards, state.myCards, { padTo: 2, deal: true, dealOrder: (index) => index * 2 });
   const showdown = state.showdownCards[opponent?.playerId] || [];
   renderCardRow(el.opponentCards, showdown, {
     padTo: 2,
-    slot: false,
-    reveal: state.handSettling && showdown.length > 0,
+    deal: !showdown.length,
+    dealOrder: (index) => index * 2 + 1,
+    reveal: showdown.length > 0,
     targetZone: "hole",
   });
   renderCardRow(el.community, state.communityCards, {
     padTo: 5,
     slot: true,
-    reveal: true,
+    deal: state.communityCards.length > 0,
     indexed: true,
     nullifiedCodes: state.nullifiedCommunityCardIds,
   });
+  [el.selfCards, el.opponentCards, el.community].forEach((row) => markCards(row, { made, won }));
   renderSkillHud();
 }
 
-function clampRaise(value) {
-  if (state.chipViewHidden) {
-    const next = Math.round(Number(value) || 0);
-    return Number.isFinite(next) && next > 0 ? next : 0;
-  }
-  const min = Number(state.minRaise || 0);
-  const max = Number(state.maxBet || 0);
-  if (max <= 0 || max < min) return 0;
-  return Math.max(min, Math.min(max, Math.round(Number(value) || min)));
+// The amount on the raise button is what one press raises to.
+const raiseScale = new window.OverlimitBetScale.BetScale(el.raiseScale, (amount) => { el.raiseValue.textContent = String(amount); });
+let raiseTurn = null; // the turn the amount was chosen for
+const RAISE_UNIT = 5;
+// Under Disguise a player sees no chip counts, so the scale offers fixed amounts that give
+// nothing away; the server pulls whatever is sent into the legal range.
+const BLIND_RAISES = [100, 300, 800, 2000];
+
+/** Everything this player would put in, as the total for this street. */
+function allInTotal() {
+  const me = getMe();
+  return state.chipViewHidden || !me ? "" : String(Number(me.chips || 0) + Number(me.streetBet || 0));
 }
 
-function setRaiseValue(value) {
-  const target = clampRaise(value);
-  el.raiseInput.value = String(target);
-  el.raiseValue.textContent = String(target || 0);
-}
-
-function setRaiseExpanded(expanded) {
-  if (!el.raiseConsole) return;
-  el.raiseConsole.classList.toggle("collapsed", !expanded);
-  el.raiseConsole.classList.toggle("expanded", expanded);
-  if (el.raiseLabel) el.raiseLabel.textContent = t("action.raise");
-  if (el.btnRaiseOptions) {
-    el.btnRaiseOptions.setAttribute("aria-expanded", expanded ? "true" : "false");
-    el.btnRaiseOptions.title = expanded ? t("action.collapseRaise") : t("action.adjustRaise");
-  }
+function setActionStatus(kicker, message) {
+  el.turnKicker.textContent = kicker;
+  el.turnMessage.textContent = message;
 }
 
 function renderActions() {
   const me = getMe();
-  if (state.presentationBarrier) {
-    el.endgameWindowActions?.classList.add("hidden");
-    if (el.btnEndgameFire) el.btnEndgameFire.disabled = true;
-    if (el.btnEndgameSkip) el.btnEndgameSkip.disabled = true;
-    el.actionButtons.forEach((button) => {
-      button.classList.remove("hidden");
-      button.disabled = true;
-    });
-    if (el.raiseConsole) {
-      el.raiseConsole.classList.remove("hidden");
-      el.raiseConsole.classList.add("collapsed");
-    }
-    el.raiseInput.disabled = true;
-    if (el.btnRaise) el.btnRaise.disabled = true;
-    if (el.btnRaiseOptions) el.btnRaiseOptions.disabled = true;
-    el.raisePresets.forEach((button) => { button.disabled = true; });
-    el.turnKicker.textContent = state.settings.proPlayerMode ? "PRESENTATION" : t("game.hold");
-    el.turnMessage.textContent = state.settings.proPlayerMode ? "RESOLVING..." : t("game.settling");
-    return;
-  }
-  const endgameMine = Boolean(
-    state.endgameWindow
-    && socket.connected
+  const setButton = (button, shown, enabled) => {
+    if (!button) return;
+    button.classList.toggle("hidden", !shown);
+    button.disabled = !enabled;
+  };
+  const button = (action) => [...el.actionButtons].find((entry) => entry.dataset.action === action);
+  const holds = Boolean(state.presentationBarrier);
+  const myMove = Boolean(
+    socket.connected
     && me?.isConnected !== false
     && state.currentTurnPlayerId === state.playerId
+    && !holds
     && !state.handSettling
     && !state.gameOver
     && !state.uiPending.action
   );
+  const endgameMine = myMove && Boolean(state.endgameWindow);
+  const isMyTurn = myMove && !endgameMine && ACTIVE_PHASES.has(state.phase);
+  el.actionDock.classList.toggle("is-my-turn", isMyTurn || endgameMine);
+
   el.endgameWindowActions?.classList.toggle("hidden", !endgameMine);
   if (el.btnEndgameFire) el.btnEndgameFire.disabled = !endgameMine;
   if (el.btnEndgameSkip) el.btnEndgameSkip.disabled = !endgameMine;
+  el.raiseScale.classList.toggle("is-off", endgameMine);
   if (endgameMine) {
-    el.actionButtons.forEach((button) => {
-      button.classList.add("hidden");
-      button.disabled = true;
-    });
-    if (el.raiseConsole) el.raiseConsole.classList.add("hidden");
-    el.turnKicker.textContent = state.settings.proPlayerMode ? "ENDGAME" : t("game.endgameWindow");
-    el.turnMessage.textContent = state.settings.proPlayerMode ? "FIRE OR SKIP" : t("game.endgameChoice");
+    el.actionButtons.forEach((entry) => setButton(entry, false, false));
+    setActionStatus(t("game.endgameWindow"), t("game.endgameChoice"));
     return;
   }
-  if (el.raiseConsole) el.raiseConsole.classList.remove("hidden");
-  const isMyTurn =
-    socket.connected &&
-    me?.isConnected !== false &&
-    state.currentTurnPlayerId === state.playerId &&
-    ACTIVE_PHASES.has(state.phase) &&
-    !state.handSettling &&
-    !state.gameOver &&
-    !state.uiPending.action;
+
+  const can = (action) => isMyTurn && state.validActions.includes(action);
   const toCall = state.chipViewHidden
     ? 0
-    : Number.isFinite(state.toCall)
+    : isMyTurn && Number.isFinite(state.toCall)
       ? state.toCall
       : Math.max(0, Number(state.currentBet || 0) - Number(me?.streetBet || 0));
-  const canCheck = isMyTurn && state.validActions.includes("check");
-  const canCall = isMyTurn && state.validActions.includes("call");
-
+  // The middle button is always there: "check" when it is free, "call" with its price.
+  const calling = can("call") || (!can("check") && toCall > 0);
+  setButton(button("fold"), true, can("fold"));
+  setButton(button("check"), !calling, can("check"));
+  setButton(button("call"), calling, can("call"));
   el.callLabel.textContent = t("action.call");
-  el.callAmount.textContent = state.chipViewHidden || !(toCall > 0) ? "—" : String(toCall);
-  el.actionButtons.forEach((button) => {
-    const action = button.dataset.action;
-    if (action === "check") {
-      button.classList.toggle("hidden", !canCheck);
-      button.disabled = !canCheck;
-      return;
-    }
-    if (action === "call") {
-      button.classList.toggle("hidden", !canCall);
-      button.disabled = !canCall;
-      return;
-    }
-    if (action === "raise") {
-      // Raise availability handled below with expand UX.
-      return;
-    }
-    button.classList.remove("hidden");
-    button.disabled = !(isMyTurn && state.validActions.includes(action));
-  });
+  el.callAmount.textContent = state.chipViewHidden || !(toCall > 0) ? "" : String(Math.min(toCall, Number(me?.chips ?? toCall)));
 
-  const canRaise =
-    isMyTurn &&
-    state.validActions.includes("raise") &&
-    (state.chipViewHidden || (Number(state.maxBet) > 0 && Number(state.maxBet) >= Number(state.minRaise)));
-  if (el.btnRaise) el.btnRaise.disabled = !canRaise;
-  if (el.btnRaiseOptions) el.btnRaiseOptions.disabled = !canRaise;
-  el.raiseInput.disabled = !canRaise;
-  const pro = Boolean(state.settings.proPlayerMode);
-  if (canRaise && !state.chipViewHidden) {
-    el.raiseInput.min = String(state.minRaise);
-    el.raiseInput.max = String(state.maxBet);
-    el.raiseMinLabel.textContent = (pro ? "MIN " : t("action.min") + " ") + state.minRaise;
-    el.raiseMaxLabel.textContent = (pro ? "MAX " : t("action.max") + " ") + state.maxBet;
-  } else if (canRaise && state.chipViewHidden) {
-    el.raiseInput.min = "0";
-    el.raiseInput.max = "999999";
-    el.raiseMinLabel.textContent = pro ? "MIN —" : t("action.min") + " —";
-    el.raiseMaxLabel.textContent = pro ? "MAX —" : t("action.max") + " —";
-  } else {
-    el.raiseInput.min = "0";
-    el.raiseInput.max = "0";
-    el.raiseMinLabel.textContent = pro ? "MIN —" : t("action.min") + " —";
-    el.raiseMaxLabel.textContent = pro ? "MAX —" : t("action.max") + " —";
-    setRaiseExpanded(false);
+  const canRaise = can("raise")
+    && (state.chipViewHidden || (Number(state.maxBet) > 0 && Number(state.maxBet) >= Number(state.minRaise)));
+  setButton(el.btnRaise, true, canRaise);
+  // Before anybody has bet, putting chips in is a bet, not a raise.
+  const raiseWord = t(Number(state.currentBet) > 0 || state.chipViewHidden ? "action.raiseTo" : "action.bet");
+  el.raiseLabel.textContent = raiseWord;
+  if (raiseTurn !== state.turnId) {
+    raiseTurn = state.turnId;
+    raiseScale.reset();
   }
-  el.raisePresets.forEach((button) => {
-    button.disabled = !canRaise || state.chipViewHidden;
-  });
   if (canRaise) {
-    const existing = Number(el.raiseInput.value);
-    if (state.chipViewHidden) {
-      el.raiseValue.textContent = existing > 0 ? String(existing) : "—";
-    } else {
-      setRaiseValue(existing >= state.minRaise && existing <= state.maxBet ? existing : state.minRaise);
-    }
-  } else if (!state.chipViewHidden) {
-    setRaiseValue(0);
+    const blind = Boolean(state.chipViewHidden);
+    const pot = Number(state.pot || 0), bet = Number(state.currentBet || 0);
+    raiseScale.open({
+      amounts: blind ? BLIND_RAISES : [state.minRaise, bet + Math.max(1, Math.round(pot / 2)), bet + pot, state.maxBet].map(Number),
+      labels: blind ? BLIND_RAISES.map(String) : ["min", "halfPot", "pot", "max"].map((name) => t(`action.${name}`)),
+      unit: RAISE_UNIT,
+      describe: (amount) => `${raiseWord} ${amount}`,
+    });
+    el.raiseValue.textContent = String(raiseScale.amount);
+  } else {
+    raiseScale.close();
+    el.raiseValue.textContent = "";
   }
 
-  if (isMyTurn) {
-    el.turnKicker.textContent = pro ? "YOUR TURN" : t("game.yourTurn");
-    el.turnMessage.textContent = pro ? "SELECT AN ACTION" : t("game.chooseAction");
-  } else if (state.currentTurnPlayerId) {
-    el.turnKicker.textContent = pro ? "OPPONENT" : t("game.oppTurn");
-    el.turnMessage.textContent =
-      getOpponent()?.status === "disconnected"
-        ? pro
-          ? "WAITING FOR RECONNECT"
-          : t("game.oppReconnect")
-        : pro
-          ? "THINKING..."
-          : t("game.oppActing");
-  } else {
-    el.turnKicker.textContent = pro ? "HOLD" : t("game.hold");
-    el.turnMessage.textContent = state.handSettling
-      ? pro
-        ? "SHOWDOWN"
-        : t("game.settling")
-      : pro
-        ? "AWAITING ACTION"
-        : t("game.waitCommand");
-  }
+  const canAllIn = can("allin");
+  setButton(el.btnAllIn, true, canAllIn);
+  el.allInAmount.textContent = canAllIn ? allInTotal() : "";
+
+  if (holds) setActionStatus(t("game.hold"), t("game.settling"));
+  else if (isMyTurn) setActionStatus(t("game.yourTurn"), t("game.yourTurn"));
+  else if (state.currentTurnPlayerId && state.currentTurnPlayerId !== state.playerId) {
+    setActionStatus(t("game.oppTurn"), getOpponent()?.status === "disconnected" ? t("game.oppReconnect") : t("game.oppActing"));
+  } else setActionStatus(t("game.hold"), state.handSettling ? t("game.settling") : "");
 }
 
 function updateActionCountdown() {
   if (state.actionCountdownRaf) cancelAnimationFrame(state.actionCountdownRaf);
   state.actionCountdownRaf = 0;
+  const setUrgent = (urgent) => {
+    el.actionCountdown.classList.toggle("urgent", urgent);
+    el.game.classList.toggle("is-urgent", urgent);
+    el.worldTable.classList.toggle("is-urgent", urgent);
+  };
   if (state.presentationBarrier || !state.actionDeadline || !ACTIVE_PHASES.has(state.phase)) {
-    el.actionCountdownValue.textContent = "—";
-    el.actionCountdown.style.setProperty("--countdown-progress", "0");
+    el.actionCountdownValue.textContent = "";
+    [el.selfAvatar, el.opponentAvatar].forEach((avatar) => avatar.style.setProperty("--ring", "0"));
+    setUrgent(false);
     return;
   }
+  const avatar = state.currentTurnPlayerId === state.playerId ? el.selfAvatar : el.opponentAvatar;
   const tick = () => {
     const remaining = Math.max(0, state.actionDeadline - Date.now());
-    const seconds = Math.ceil(remaining / 1000);
-    const progress = Math.max(0, Math.min(1, remaining / 30000));
-    el.actionCountdownValue.textContent = String(seconds);
-    el.actionCountdown.style.setProperty("--countdown-progress", String(progress));
-    el.actionCountdown.classList.toggle("urgent", remaining <= 7000);
+    const seconds = String(Math.ceil(remaining / 1000));
+    if (el.actionCountdownValue.textContent !== seconds) el.actionCountdownValue.textContent = seconds;
+    avatar.style.setProperty("--ring", Math.min(1, remaining / 30000).toFixed(3));
+    setUrgent(remaining <= 7000);
     if (remaining > 0 && ACTIVE_PHASES.has(state.phase)) {
       state.actionCountdownRaf = requestAnimationFrame(tick);
     }
@@ -1724,40 +1831,22 @@ function updateActionCountdown() {
 
 function animatePot(value) {
   if (state.chipViewHidden) {
-    el.pot.textContent = "—";
+    rollNumber(el.pot, null);
     el.potCore.setAttribute("aria-label", t("a11y.potHidden"));
     return;
   }
   const next = Math.max(0, Number(value || 0));
-  el.pot.textContent = String(next);
-  const energy = Math.min(1, next / 2000);
-  el.potCore.style.setProperty("--pot-energy", String(energy));
+  rollNumber(el.pot, next);
   el.potCore.setAttribute("aria-label", t("a11y.potValue", { amount: next }));
 }
 
 function renderMode() {
-  const info = modeInfo(state.gameMode);
-  if (el.waitModeBadge) {
-    el.waitModeBadge.textContent = info.code;
-    el.waitModeBadge.className = "mode-pill " + state.gameMode;
-  }
-  if (el.gameModeBadge) {
-    el.gameModeBadge.textContent = info.name;
-    el.gameModeBadge.className = "mode-pill " + state.gameMode;
-  }
-  el.waitModeName.textContent = info.name;
-  el.waitModeBrief.className = "glass-panel mode-brief " + state.gameMode;
-  const briefTitle = el.waitModeBrief.querySelector("h2");
-  const briefCopy = el.waitModeBrief.querySelector("p:not(.eyebrow)");
-  if (briefTitle) briefTitle.textContent = info.name + " · " + info.code;
-  if (briefCopy) briefCopy.textContent = info.brief;
-  el.overdriveProfile.classList.toggle("hidden", state.gameMode !== GAME_MODE.OVERDRIVE);
-  if (state.gameMode === GAME_MODE.OVERDRIVE && el.overdriveProfileLabel) {
-    const raw = el.overdriveProfileLabel.dataset.raw || "";
-    el.overdriveProfileLabel.textContent = localizeIncoming(raw) || t("game.overdriveHot");
-  }
-  document.body.classList.toggle("overdrive", state.gameMode === GAME_MODE.OVERDRIVE);
-  el.board.classList.toggle("overdrive", state.gameMode === GAME_MODE.OVERDRIVE);
+  const overdrive = state.gameMode === GAME_MODE.OVERDRIVE;
+  const names = [modeInfo(state.gameMode).name, state.skillMode === "abyss" ? t("lobby.overlimitSkills") : t("lobby.noSkills")];
+  el.gameModeBadge.textContent = listJoin(names);
+  el.waitModeName.textContent = listJoin(names);
+  document.body.classList.toggle("overdrive", overdrive);
+  el.board.classList.toggle("overdrive", overdrive);
 }
 
 function renderWaitingRoom() {
@@ -1768,17 +1857,11 @@ function renderWaitingRoom() {
   el.waitHostState.textContent = host?.isReady ? t("wait.ready") : host ? t("wait.notReady") : t("wait.checking");
   el.waitHostState.classList.toggle("muted", !host?.isReady);
   el.waitGuestName.textContent = displayPlayerName(guest, t("wait.waitingJoin"));
-  el.waitGuestState.textContent = guest?.isReady ? t("wait.ready") : guest ? t("wait.notReady") : t("wait.idle");
+  el.waitGuestState.textContent = guest?.isReady ? t("wait.ready") : guest ? t("wait.notReady") : t("wait.vacant");
   el.waitGuestState.classList.toggle("muted", !guest?.isReady);
-  el.waitInitialChips.textContent = "1000";
-  el.waitRoomStatus.textContent =
-    state.phase === "drafting"
-      ? t("wait.drafting")
-      : state.phase === "waiting"
-        ? t("wait.waiting")
-        : phaseLabel(state.phase) || state.phase;
-  if (el.waitSkillMode) el.waitSkillMode.textContent = state.skillMode === "abyss" ? t("lobby.overlimitSkills") : t("wait.skillsOff");
-  if (el.waitInitialEnergy) el.waitInitialEnergy.textContent = state.skillMode === "abyss" ? "4" : "—";
+  el.waitGuestSlot.classList.toggle("is-open", !guest);
+  fillAvatar(el.waitHostInitial, host, "·");
+  fillAvatar(el.waitGuestInitial, guest, "+");
   if (el.waitPasswordStatus) {
     el.waitPasswordStatus.textContent = state.hasPassword ? t("wait.pwdOn") : t("wait.pwdOff");
   }
@@ -1875,7 +1958,6 @@ function renderState() {
   el.selfHandType.textContent = displayHandHint(state.handHint);
   animatePot(state.pot);
   updateActionCountdown();
-  syncSkillFxStates();
 }
 
 function connectionStatusCopy(connected) {
@@ -1923,9 +2005,10 @@ function setConnectionUI(connected, _message, options = {}) {
   if (el.matchQueueHint) el.matchQueueHint.textContent = t(connected ? "modal.matchHint" : "modal.matchHintOffline");
   if (relocalize) return;
   if (connected) {
+    const wasLost = el.connectionBanner.classList.contains("offline");
     el.connectionBanner.classList.remove("offline");
-    el.connectionBanner.classList.remove("hidden");
-    connectionBannerTimer = setTimeout(() => {
+    el.connectionBanner.classList.toggle("hidden", !wasLost);
+    if (wasLost) connectionBannerTimer = setTimeout(() => {
       el.connectionBanner.classList.add("hidden");
       connectionBannerTimer = 0;
     }, 1100);
@@ -1944,12 +2027,6 @@ function setConnectionUI(connected, _message, options = {}) {
 
 function logAction(message) {
   el.actionLog.textContent = message || "";
-}
-
-function setBanner(message, win) {
-  el.resultBanner.textContent = message;
-  el.resultBanner.className = "result-banner " + (win ? "win" : "lose");
-  setTimeout(() => el.resultBanner.classList.add("hidden"), 1800);
 }
 
 function animateChipFlow(fromElement, toElement, count = 4) {
@@ -1995,11 +2072,12 @@ function awardPot(winnerId) {
 function pulseBoard(className, duration) {
   const previousTimer = boardPulseTimers.get(className);
   if (previousTimer) clearTimeout(previousTimer);
-  el.board.classList.remove(className);
+  const nodes = [el.board, el.worldTable];
+  nodes.forEach((node) => node.classList.remove(className));
   void el.board.offsetWidth;
-  el.board.classList.add(className);
+  nodes.forEach((node) => node.classList.add(className));
   const timer = setTimeout(() => {
-    el.board.classList.remove(className);
+    nodes.forEach((node) => node.classList.remove(className));
     boardPulseTimers.delete(className);
   }, duration || 700);
   boardPulseTimers.set(className, timer);
@@ -2049,7 +2127,10 @@ function playAllInEffect(_actorId, { preview = false } = {}) {
     void document.body.offsetWidth;
     document.body.classList.add("shake");
   }
-  if (!preview) pulseBoard("allin-overload", ALL_IN_BOARD_PULSE_MS);
+  if (!preview) {
+    pulseBoard("allin-overload", ALL_IN_BOARD_PULSE_MS);
+    wakeTable(ALL_IN_BOARD_PULSE_MS);
+  }
   allInEffectTimer = setTimeout(() => {
     el.flash.classList.add("hidden");
     el.flash.classList.remove("is-preview");
@@ -2115,7 +2196,7 @@ function getSkillFxStage() {
   if (!skillFxStage && window.OverlimitSkillFxEngine && el.skillEffectLayer) {
     skillFxStage = new window.OverlimitSkillFxEngine.FxStage({
       host: el.skillEffectLayer,
-      board: () => (allowFxShake() ? el.board : null),
+      board: () => (allowFxShake() ? el.stage : null),
     });
   }
   return skillFxStage;
@@ -2127,7 +2208,6 @@ function getSkillFxManager() {
   }
   skillFxManager = window.OverlimitSkillFx.createSkillFxManager({
     effectLayer: el.skillEffectLayer,
-    stateLayer: el.skillStateLayer,
     stage: getSkillFxStage(),
     getAnchor: skillFxAnchor,
     getSettings: () => ({
@@ -2151,7 +2231,11 @@ function getSkillFxManager() {
     }),
     playSound: (kind, job) => playSkillFxSound(kind, job),
     playHaptics: (pattern) => playFxHaptics(pattern),
-    announce: (text) => { if (el.skillFxLive) el.skillFxLive.textContent = text; },
+    // Called once as an effect begins.
+    announce: (text) => {
+      if (el.skillFxLive) el.skillFxLive.textContent = text;
+      if (text) wakeTable();
+    },
   });
   return skillFxManager;
 }
@@ -2196,6 +2280,10 @@ function skillFxAnchor(name) {
     case "deck": return el.deckFxAnchor || el.deckStack;
     case "self": return el.selfArea;
     case "opponent": return el.opponentArea;
+    case "selfPlate": case "selfNote": case "opponentPlate": case "opponentNote": {
+      const [, side, spot] = /^(self|opponent)(Plate|Note)$/.exec(head);
+      return (side === "self" ? el.selfArea : el.opponentArea)?.querySelector(`[data-fx-spot="${spot.toLowerCase()}"]`);
+    }
     case "selfPanel": return el.selfArea?.querySelector(".player-console") || el.selfArea;
     case "opponentPanel": return el.opponentArea?.querySelector(".player-console") || el.opponentArea;
     case "selfCards": return el.selfCards;
@@ -3054,7 +3142,7 @@ function resetTransientUi() {
   state.actionCountdownRaf = 0;
   boardPulseTimers.forEach((timer, className) => {
     clearTimeout(timer);
-    el.board.classList.remove(className);
+    [el.board, el.worldTable].forEach((node) => node.classList.remove(className));
   });
   boardPulseTimers.clear();
   modalLayers.forEach((modal) => modal.classList.add("hidden"));
@@ -3063,10 +3151,8 @@ function resetTransientUi() {
   clearSkillFxQueue();
   el.riverOverload.classList.add("hidden");
   el.protocolBurst.classList.add("hidden");
-  el.resultBanner.classList.add("hidden");
   el.chipFx.textContent = "";
   document.body.classList.remove("shake", "shake-hard", "river-phase");
-  setRaiseExpanded(false);
   try {
     navigator.vibrate?.(0);
   } catch (_error) {
@@ -3162,83 +3248,67 @@ function settleActorLabel(source, viewerWon) {
 }
 
 function describeSettleEffect(effect, viewerWon, hideAmounts) {
-  const skillName = skillCopy(effect.skillId, "name") || effect.skillId;
-  const actor = settleActorLabel(effect.source, viewerWon);
-  if (effect.skillId === "DEFENSE") {
-    return t("settle.defenseHalf", { actor, skill: skillName });
-  }
-  if (effect.skillId === "PROBE") {
-    return hideAmounts
-      ? t("settle.probeHidden", { actor, skill: skillName })
-      : t("settle.probeAmount", { actor, skill: skillName, amount: formatChipAmount(effect.amount) });
-  }
-  if (Number(effect.factor) > 1) {
-    return t("settle.multiply", { actor, skill: skillName, factor: Number(effect.factor) });
-  }
-  if (Number(effect.factor) > 0 && Number(effect.factor) < 1) {
-    return t("settle.factor", { actor, skill: skillName, factor: Number(effect.factor) });
-  }
-  return t("settle.involved", { actor, skill: skillName });
+  const label = t("settle.rowEffect", {
+    actor: settleActorLabel(effect.source, viewerWon),
+    skill: skillCopy(effect.skillId, "name") || effect.skillId,
+  });
+  if (effect.skillId === "DEFENSE") return [label, "½"];
+  if (effect.skillId === "PROBE") return [label, hideAmounts ? "" : "+" + formatChipAmount(effect.amount)];
+  const factor = Number(effect.factor);
+  return [label, factor > 0 && factor !== 1 ? (factor === 0.5 ? "½" : "×" + factor) : ""];
 }
 
 function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = false } = {}) {
   if (!el.settleChipLedger || !el.settleChipSteps) return;
   const settlement = payload?.skillSettlement;
-  const steps = [];
+  const steps = []; // [what, how much]
   let effectStart = 0;
+  const amount = (value, sign = "") => sign + formatChipAmount(value);
   if (payload?.pot != null || hideAmounts) {
-    steps.push(hideAmounts ? t("settle.potHidden") : t("settle.pot", { amount: formatChipAmount(payload.pot) }));
+    steps.push([t("settle.rowPot"), hideAmounts ? t("settle.hiddenAmount") : amount(payload.pot)]);
   }
   if (settlement && (settlement.baseTransfer != null || (settlement.effects || []).length || settlement.handRankBonusApplied)) {
-    if (!hideAmounts && settlement.standardPokerNet != null) {
-      steps.push(t("settle.standardNet", { amount: formatChipAmount(settlement.standardPokerNet) }));
+    const bonus = Number(settlement.handRankBonusValue) || 0;
+    if (!hideAmounts && settlement.standardPokerNet != null) steps.push([t("settle.rowStandard"), amount(settlement.standardPokerNet, "+")]);
+    if (!hideAmounts && bonus > 0) {
+      const rank = localizeIncoming(settlement.winningHandName) || t("hand.ranking");
+      steps.push([t("settle.rowRank", { rank }), amount(bonus, "+")]);
     }
-    if (!hideAmounts && Number(settlement.handRankBonusValue) > 0) {
-      const rankName = localizeIncoming(settlement.winningHandName) || t("hand.ranking");
-      steps.push(t("settle.rankBonus", { rank: rankName, amount: formatChipAmount(settlement.handRankBonusValue) }));
-    }
-    if (!hideAmounts && settlement.baseTransfer != null) {
-      const bonus = Number(settlement.handRankBonusValue) || 0;
-      const other = Number(settlement.otherBaseAdditive) || 0;
-      if (bonus > 0 || other > 0) {
-        steps.push(t("settle.baseBefore", { amount: formatChipAmount(settlement.baseTransfer) }));
-      } else {
-        steps.push(t("settle.standardTransfer", { amount: formatChipAmount(settlement.baseTransfer) }));
-      }
+    const effects = settlement.effects || [];
+    // The subtotal is only worth a line when something is about to act on it.
+    if (!hideAmounts && settlement.baseTransfer != null && effects.length) {
+      steps.push([t("settle.rowBase"), amount(settlement.baseTransfer)]);
     }
     effectStart = steps.length;
-    (settlement.effects || []).forEach((effect) => {
-      steps.push(describeSettleEffect(effect, viewerWon, hideAmounts));
-    });
-    if (!hideAmounts && settlement.lossBeforeDefense != null && (settlement.effects || []).some((entry) => entry.skillId === "DEFENSE")) {
-      steps.push(t("settle.defensePath", {
-        before: formatChipAmount(settlement.lossBeforeDefense),
-        after: formatChipAmount(settlement.desiredTransfer),
-      }));
+    effects.forEach((effect) => steps.push(describeSettleEffect(effect, viewerWon, hideAmounts)));
+    if (!hideAmounts && settlement.lossBeforeDefense != null && effects.some((entry) => entry.skillId === "DEFENSE")) {
+      steps.push([t("settle.rowDefense"), amount(settlement.lossBeforeDefense) + " → " + amount(settlement.desiredTransfer)]);
     }
     if (!hideAmounts && settlement.preFearCapTransfer != null) {
-      steps.push(t("settle.fearCap", {
-        skill: skillCopy("INTIMIDATION", "name"),
-        before: formatChipAmount(settlement.preFearCapTransfer),
-        cap: formatChipAmount(settlement.preCapStandardTransfer),
-      }));
+      steps.push([
+        t("settle.rowFear", { skill: skillCopy("INTIMIDATION", "name") }),
+        amount(settlement.preFearCapTransfer) + " → " + amount(settlement.preCapStandardTransfer),
+      ]);
     }
     if (!hideAmounts && settlement.lossCapApplied && settlement.preCapStandardTransfer != null) {
-      steps.push(t("settle.cap", { amount: formatChipAmount(settlement.preCapStandardTransfer) }));
+      steps.push([t("settle.rowCap"), amount(settlement.preCapStandardTransfer)]);
     }
-    if (!hideAmounts && Number(settlement.directGain) > 0) {
-      steps.push(t("settle.direct", { amount: formatChipAmount(settlement.directGain) }));
-    }
+    if (!hideAmounts && Number(settlement.directGain) > 0) steps.push([t("settle.rowDirect"), amount(settlement.directGain, "+")]);
   } else if (payload.reason === "steal_kill") {
-    steps.push(t("settle.stealKill"));
-  } else if (state.skillMode === "abyss") {
-    steps.push(t("settle.noSkillFix"));
+    steps.push([t("settle.stealKill"), ""]);
   }
   el.settleChipSteps.textContent = "";
   el.settleChipSteps.dataset.effectStart = String(effectStart);
-  steps.forEach((text) => {
+  steps.forEach(([label, value]) => {
     const item = document.createElement("li");
-    item.textContent = text;
+    const text = document.createElement("span");
+    text.textContent = label;
+    item.append(text);
+    if (value) {
+      const number = document.createElement("b");
+      number.textContent = value;
+      item.append(number);
+    }
     el.settleChipSteps.appendChild(item);
   });
   const net = settlement?.finalTransfer;
@@ -3257,6 +3327,8 @@ function renderSettleChipLedger(payload, { hideAmounts = false, viewerWon = fals
   } else {
     el.settleChipTotal.textContent = "";
   }
+  // A sentence, not an amount: it is set like text.
+  el.settleChipTotal.classList.toggle("is-note", !/\d/.test(el.settleChipTotal.textContent));
   el.settleChipLedger.classList.toggle("hidden", steps.length === 0 && !el.settleChipTotal.textContent);
 }
 
@@ -3280,6 +3352,7 @@ function syncHandHistoryButton() {
   if (count) el.btnHandHistory.dataset.count = String(count);
   else el.btnHandHistory.removeAttribute("data-count");
   el.btnHandHistory.disabled = liveSettle;
+  if (el.btnFeedHistory) el.btnFeedHistory.disabled = liveSettle;
   el.btnHandHistory.setAttribute(
     "aria-label",
     liveSettle ? t("settle.playingShort") : count ? t("settle.historyCount", { count }) : t("settle.historyEmpty")
@@ -3315,7 +3388,7 @@ function renderHandHistoryList() {
           : entry.reason === "steal_kill" ? t("settle.stealKill") : t("settle.reasonSettle");
     const potText = entry.pot == null ? t("settle.potHiddenShort") : t("settle.pot", { amount: entry.pot });
     const effects = (entry.skillSettlement?.effects || []).map((item) => skillCopy(item.skillId, "name")).filter(Boolean);
-    detail.textContent = [reason, potText].concat(effects.length ? [t("settle.skillsLine", { names: effects.join(" / ") })] : []).join(" · ");
+    detail.textContent = listJoin([reason, potText].concat(effects.length ? [t("settle.skillsLine", { names: effects.join(" / ") })] : []));
     button.append(title, detail);
     button.addEventListener("click", () => {
       closeHandHistoryModal();
@@ -3380,7 +3453,7 @@ function settlementPlateText(effects) {
     const factor = Number(effect.factor);
     if (!factor) return effect.amount && !state.chipViewHidden ? `${name} +${effect.amount}` : name;
     return `${name} ${factor < 1 ? "½" : "×" + factor}`;
-  }).join(" · ");
+  }).join(listSeparator());
 }
 
 function playSettlementSkillFx(payload) {
@@ -3499,6 +3572,7 @@ function startHandSettlement(payload, { review = false } = {}) {
     if (player.cards?.length) state.showdownCards[player.playerId] = player.cards;
     (player.bestFive || []).forEach((card) => state.bestFiveCodes.add(card.code));
   });
+  state.winningCodes = winningCardCodes(payload);
   clearKnownOpponentEnergy();
   (payload.players || []).forEach((detail) => {
     if (detail.abyssEnergy == null || !Number.isFinite(Number(detail.abyssEnergy))) return;
@@ -3528,12 +3602,19 @@ function startHandSettlement(payload, { review = false } = {}) {
   }
   updateHandSettleCountdown();
   renderState();
-  setBanner(payload.tie ? t("settle.split") : won ? t("settle.win") : t("settle.lose"), payload.tie || won);
   playTone(payload.tie || won ? "win" : "lose");
   document.dispatchEvent(new CustomEvent("overlimit:presentation", {
     detail: { stage: "settlementUiShown", kind: executionKill ? "ENDGAME_EXECUTION" : "STANDARD" },
   }));
   state.handSettleTimer = setTimeout(clearHandSettlement, Number(payload.settleMs || HAND_SETTLE_MS) + 700);
+}
+
+/** The five cards that took the pot; both hands on a split. */
+function winningCardCodes(payload) {
+  if (payload?.reason !== "showdown") return new Set();
+  return new Set((payload.players || [])
+    .filter((player) => payload.tie || player.playerId === payload.winner)
+    .flatMap((player) => (player.bestFive || []).map((card) => card.code)));
 }
 
 function showHandSettlementReview(payload) {
@@ -3583,17 +3664,23 @@ function fillHandSettleModal(payload, { review = false } = {}) {
   renderCardRow(el.settleCommunity, payload.communityCards || [], {
     padTo: 5,
     slot: true,
-    reveal: true,
     nullifiedCodes: payload.nullifiedCommunityCardIds || [],
   });
-  renderCardRow(el.settleSelfCards, meDetail?.cards || (review ? [] : state.myCards), { reveal: true });
-  renderCardRow(el.settleOppCards, opponentDetail?.cards || [], { reveal: true });
+  renderCardRow(el.settleSelfCards, meDetail?.cards || (review ? [] : state.myCards));
+  // A folded hand stays closed: two backs, not an empty space.
+  renderCardRow(el.settleOppCards, opponentDetail?.cards || [], { padTo: 2 });
+  const best = winningCardCodes(payload);
+  [el.settleCommunity, el.settleSelfCards, el.settleOppCards].forEach((row) => markCards(row, { won: best }));
+  el.settleBoard.classList.toggle("has-best", best.size > 0);
+  el.settleSelfCards.closest(".settle-hand").classList.toggle("is-winner", won || Boolean(payload.tie));
+  el.settleOppCards.closest(".settle-hand").classList.toggle("is-winner", !won);
+  el.handSettleModal.querySelector(".settle-panel").classList.toggle("is-won", won);
   el.settleSelfHand.textContent = localizeIncoming(meDetail?.handName) || "—";
   el.settleOppHand.textContent = localizeIncoming(opponentDetail?.handName) || (opponentDetail?.folded ? t("hand.folded") : t("hand.hidden"));
   const types = [];
   if (meDetail?.handName) types.push(t("settle.youPrefix", { hand: localizeIncoming(meDetail.handName) }));
   if (opponentDetail?.handName) types.push(t("settle.oppPrefix", { name: displayPlayerName(opponent, t("fx.opponent")), hand: localizeIncoming(opponentDetail.handName) }));
-  el.settleHandName.textContent = types.join(currentLocale() === "en-US" ? " | " : " ｜ ");
+  el.settleHandName.textContent = listJoin(types, "semicolon");
   if (
     payload.reason === "showdown"
     && !payload.tie
@@ -3603,9 +3690,7 @@ function fillHandSettleModal(payload, { review = false } = {}) {
       rank: localizeIncoming(payload.skillSettlement.winningHandName) || t("hand.ranking"),
       amount: formatChipAmount(payload.skillSettlement.handRankBonusValue),
     });
-    el.settleHandName.textContent = el.settleHandName.textContent
-      ? el.settleHandName.textContent + " ｜ " + bonusLine
-      : bonusLine;
+    el.settleHandName.textContent = listJoin([el.settleHandName.textContent, bonusLine].filter(Boolean), "semicolon");
   }
   const settleEnergy = opponentDetail?.abyssEnergy;
   if (el.settleOppEnergy) {
@@ -3687,17 +3772,20 @@ function fillGameOverCopy(payload) {
       : won
         ? t("modal.chipsGone", { name: displayPlayerName(payload.loserName || opponent, t("fx.opponent")) })
         : t("modal.wonMatch", { name: displayPlayerName(payload.winnerName || opponent, t("fx.opponent")) });
-  if (Array.isArray(payload.loadouts) && payload.loadouts.length) {
-    const lines = payload.loadouts.map((entry) => {
-      const owner = state.players.find((player) => player.playerId === entry.playerId);
-      const names = (entry.skillIds || []).map((skillId) => skillCopy(skillId, "name") || skillId);
-      return t("modal.loadoutLine", {
-        name: displayPlayerName(owner || entry.name, entry.playerId),
-        skills: names.join(" / ") || t("modal.noneSkill"),
-      });
-    });
-    el.gameOverMsg.textContent += t("modal.fullLoadouts", { lines: listJoin(lines, "semicolon") });
-  }
+  el.gameOverLoadouts.replaceChildren(...(Array.isArray(payload.loadouts) ? payload.loadouts : []).map((entry) => {
+    const owner = state.players.find((player) => player.playerId === entry.playerId);
+    const row = document.createElement("div");
+    row.className = "game-over-loadout";
+    const name = document.createElement("span");
+    name.textContent = displayPlayerName(owner || entry.name, entry.playerId);
+    const build = document.createElement("div");
+    build.setAttribute("role", "list");
+    const ids = entry.skillIds || [];
+    build.append(...ids.map((id) => skillBadge(id, { role: "listitem" })));
+    if (!ids.length) build.textContent = t("modal.noneSkill");
+    row.append(name, build);
+    return row;
+  }));
 }
 
 function showGameOver(payload) {
@@ -3788,13 +3876,6 @@ async function verifyHandReveal(payload) {
         : zonesValid ? t("fairness.fail") : t("fairness.auditFail"),
     result === "verified" && state.fairnessStatus !== "failed" ? "success" : "error"
   );
-  if (payload.profile && state.gameMode === GAME_MODE.OVERDRIVE) {
-    const raw = payload.profile.label || payload.profile.type || "";
-    if (el.overdriveProfileLabel) {
-      el.overdriveProfileLabel.dataset.raw = raw;
-      el.overdriveProfileLabel.textContent = localizeIncoming(raw) || t("game.overdriveHot");
-    }
-  }
   (payload.skillActions || []).forEach((entry) => {
     const name = skillCopy(entry.skillId, "name") || entry.skillId;
     logAction(t("feed.audit", { name, status: entry.status || "SUCCESS" }));
@@ -3814,10 +3895,28 @@ function syncPlayers(players) {
 }
 
 
+/** Gives a node the colour of a skill's own animation. */
+function paintSkill(node, skillId) {
+  node.style.setProperty("--skill", window.OverlimitIcons.skillColor(skillId));
+  return node;
+}
+
+/** A skill as its drawing on a coloured tile; the name goes to the tooltip and to screen readers. */
+function skillBadge(skillId, { role = "" } = {}) {
+  const badge = document.createElement("span");
+  badge.className = "skill-badge";
+  badge.dataset.skillId = skillId;
+  badge.dataset.tipSkill = skillId;
+  badge.innerHTML = window.OverlimitIcons.skill(skillId);
+  if (role) badge.setAttribute("role", role);
+  badge.setAttribute("aria-label", skillCopy(skillId, "name"));
+  return paintSkill(badge, skillId);
+}
+
 function formatRoomLane(gameMode, skillMode) {
   const deal = gameMode === GAME_MODE.OVERDRIVE ? t("lobby.overdrive") : t("lobby.standard");
   const skill = skillMode === "abyss" ? t("lobby.overlimitSkills") : t("lobby.noSkills");
-  return deal + " · " + skill;
+  return listJoin([deal, skill]);
 }
 
 function loadSuspectedSkillProfiles() {
@@ -3981,12 +4080,9 @@ function renderLobbyLoadout() {
   el.lobbyLoadoutSkills.replaceChildren();
   if (ready) {
     for (const id of validation.skillIds) {
-      const tag = document.createElement("span");
-      tag.className = "lobby-skill-pill";
-      tag.setAttribute("role", "listitem");
-      tag.textContent = skillCopy(id, "name");
-      tag.title = tag.textContent;
-      el.lobbyLoadoutSkills.append(tag);
+      const badge = skillBadge(id, { role: "listitem" });
+      badge.classList.add("lobby-skill-pill");
+      el.lobbyLoadoutSkills.append(badge);
     }
   }
   el.lobbyLoadoutSkills.classList.toggle("hidden", !ready);
@@ -4048,6 +4144,8 @@ function openSkillLab(pendingAction = null) {
   if (pendingAction !== null || !state.pendingRoomAction) state.pendingRoomAction = pendingAction;
   const validation = validateLoadoutIds(state.savedLoadout);
   state.selectedLoadout = validation.ok ? [...state.savedLoadout] : [];
+  state.loadoutPresets = loadLoadoutPresets();
+  labFocusSkillId = state.selectedLoadout[0] || "";
   if (state.savedLoadout.length && !validation.ok && state.skillCatalogStatus === "ready") {
     showToast(t("lab.duplicate"), "error");
   }
@@ -4187,9 +4285,53 @@ function skillTypeLabel(skill) {
   return t("skill.active");
 }
 
+function skillMetaLabels(skill) {
+  const meta = [skillTypeLabel(skill), t("skill.load", { load: Number(skill.load || 0) })];
+  const cost = skillCostText(skill);
+  if (cost) meta.push(t("skill.energy", { cost }));
+  (skill.tags || []).forEach((tag) => {
+    const label = skillTagLabel(tag);
+    if (label && !meta.includes(label) && ![t("skill.tagActive"), t("skill.tagPassive")].includes(label)) meta.push(label);
+  });
+  return meta;
+}
+
+/** When it can be used, how often, under what conditions and who gets to know, as <dt>/<dd> pairs. */
+function skillRuleRows(skill) {
+  const phases = (skill.allowedPhases || []).map((phase) => skillPhaseLabel(phase) || phase);
+  const limits = [];
+  if (skill.maxUsesPerHand != null) limits.push(t("skill.perHand", { count: skill.maxUsesPerHand }));
+  if (skill.maxUsesPerGame != null) limits.push(t("skill.perGame", { count: skill.maxUsesPerGame }));
+  const conditions = [];
+  if (skill.requiresActionTurn) conditions.push(t("skill.yourTurnOnly"));
+  if (skill.requiresFirstSkillEvent) conditions.push(t("skill.firstEvent"));
+  if (skill.canBeCountered === false) conditions.push(t("skill.uncounterable"));
+  return [
+    [t("skill.timing"), phases.length ? phases.join(" / ") : skillTypeLabel(skill) === t("skill.passive") ? t("skill.autoWhen") : t("skill.specialWindow")],
+    [t("skill.limits"), limits.length ? listJoin(limits, "semicolon") : t("skill.onlyLimits")],
+    [t("skill.reqs"), conditions.length ? listJoin(conditions, "semicolon") : t("skill.noExtra")],
+    [t("skill.visibility"), skill.visibility === "SECRET" ? t("skill.secretVis") : skill.visibility === "MIXED" ? t("skill.mixedVis") : t("skill.publicVis")],
+  ].flatMap(([term, value]) => {
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = term;
+    dd.textContent = value;
+    return [dt, dd];
+  });
+}
+
+/** "6/7" when the price depends on the target, "" for a passive skill that costs nothing. */
+function skillCostText(skill) {
+  if (skill?.energyCosts) return Object.values(skill.energyCosts).join("/");
+  const passive = (skill?.tags || []).includes("PASSIVE");
+  return passive && !Number(skill?.energyCost) ? "" : String(Number(skill?.energyCost || 0));
+}
+
 function syncSkillPreviewModeButtons() {
-  el.btnSkillPreviewNovice?.classList.toggle("is-active", !state.settings.skillExpertText);
-  el.btnSkillPreviewExpert?.classList.toggle("is-active", Boolean(state.settings.skillExpertText));
+  [[el.btnSkillPreviewNovice, !state.settings.skillExpertText], [el.btnSkillPreviewExpert, Boolean(state.settings.skillExpertText)]].forEach(([button, on]) => {
+    button?.classList.toggle("is-active", on);
+    button?.setAttribute("aria-pressed", String(on));
+  });
 }
 
 function closeSkillPreview() {
@@ -4206,46 +4348,20 @@ function showSkillPreview(skill, trigger) {
   previewingSkill = skill;
   skillPreviewReturnFocus = trigger || document.activeElement;
   el.skillPreviewTitle.textContent = skillCopy(skill, "name") || skill.id || t("skill.preview");
+  el.skillPreviewIcon.innerHTML = window.OverlimitIcons.skill(skill.id);
+  paintSkill(el.skillPreviewIcon, skill.id);
   el.skillPreviewDescription.textContent = skillDescriptionText(skill);
   el.skillPreviewDescription.classList.toggle("is-expert", Boolean(state.settings.skillExpertText));
   el.skillPreviewMeta.textContent = "";
   syncSkillPreviewModeButtons();
 
-  const meta = [skillTypeLabel(skill), t("skill.load", { load: Number(skill.load || 0) })];
-  if (!(skill.tags || []).includes("PASSIVE")) meta.push(t("skill.energy", { cost: Number(skill.energyCost || 0) }));
-  (skill.tags || []).forEach((tag) => {
-    const label = skillTagLabel(tag);
-    if (label && !meta.includes(label) && ![t("skill.tagActive"), t("skill.tagPassive")].includes(label)) meta.push(label);
-  });
-  meta.forEach((label) => {
+  skillMetaLabels(skill).forEach((label) => {
     const chip = document.createElement("span");
     chip.textContent = label;
     el.skillPreviewMeta.appendChild(chip);
   });
 
-  const phases = (skill.allowedPhases || []).map((phase) => skillPhaseLabel(phase) || phase);
-  const limits = [];
-  if (skill.maxUsesPerHand != null) limits.push(t("skill.perHand", { count: skill.maxUsesPerHand }));
-  if (skill.maxUsesPerGame != null) limits.push(t("skill.perGame", { count: skill.maxUsesPerGame }));
-  const conditions = [];
-  if (skill.requiresActionTurn) conditions.push(t("skill.yourTurnOnly"));
-  if (skill.requiresFirstSkillEvent) conditions.push(t("skill.firstEvent"));
-  if (skill.canBeCountered === false) conditions.push(t("skill.uncounterable"));
-
-  const rows = [
-    [t("skill.timing"), phases.length ? phases.join(" / ") : skillTypeLabel(skill) === t("skill.passive") ? t("skill.autoWhen") : t("skill.specialWindow")],
-    [t("skill.limits"), limits.length ? listJoin(limits, "semicolon") : t("skill.onlyLimits")],
-    [t("skill.reqs"), conditions.length ? listJoin(conditions, "semicolon") : t("skill.noExtra")],
-    [t("skill.visibility"), skill.visibility === "SECRET" ? t("skill.secretVis") : skill.visibility === "MIXED" ? t("skill.mixedVis") : t("skill.publicVis")],
-  ];
-  el.skillPreviewRules.textContent = "";
-  rows.forEach(([term, value]) => {
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = term;
-    dd.textContent = value;
-    el.skillPreviewRules.append(dt, dd);
-  });
+  el.skillPreviewRules.replaceChildren(...skillRuleRows(skill));
 
   setModalVisible(el.skillPreviewModal, true);
   el.btnCloseSkillPreview?.focus();
@@ -4255,11 +4371,8 @@ function createSkillZoomButton(skill) {
   const zoom = document.createElement("button");
   zoom.type = "button";
   zoom.className = "skill-zoom-button";
-  zoom.title = t("skill.zoomNamed", { name: skillCopy(skill, "name") });
   zoom.setAttribute("aria-label", t("skill.zoom", { name: skillCopy(skill, "name") }));
-  zoom.innerHTML =
-    '<svg class="skill-zoom-glyph" aria-hidden="true" viewBox="0 0 24 24" focusable="false">' +
-    '<circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21"></path></svg>';
+  zoom.innerHTML = window.OverlimitIcons.ui("info");
   zoom.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -4273,16 +4386,27 @@ function createSkillCatalogCard(skill, { selected = false, disabled = false, onS
   card.className = "skill-card load-" + skill.load;
   card.dataset.skillId = skill.id;
   card.setAttribute("role", "group");
+  paintSkill(card, skill.id);
 
   const select = document.createElement("button");
   select.type = "button";
   select.className = "skill-card-select";
   select.disabled = disabled;
+  const load = document.createElement("span");
+  load.className = "skill-card-load";
+  load.setAttribute("aria-hidden", "true");
+  load.innerHTML = "<i></i>".repeat(Number(skill.load) || 0);
+  const energy = document.createElement("span");
+  energy.className = "skill-card-energy";
+  energy.setAttribute("aria-hidden", "true");
+  const art = document.createElement("span");
+  art.className = "skill-card-art";
+  art.innerHTML = window.OverlimitIcons.skill(skill.id);
   const name = document.createElement("strong");
   const cost = document.createElement("small");
   const description = document.createElement("span");
   description.className = "skill-card-copy skill-card-catalog-summary";
-  select.append(name, cost, description);
+  select.append(load, energy, art, name, cost, description);
   if (typeof onSelect === "function") select.addEventListener("click", onSelect);
 
   const selectedMark = document.createElement("span");
@@ -4295,44 +4419,204 @@ function createSkillCatalogCard(skill, { selected = false, disabled = false, onS
   return card;
 }
 
-function updateSkillCatalogCard(card, skill, selected) {
+function updateSkillCatalogCard(card, skill, selected, blocked = "") {
   const displayName = skillCopy(skill, "name");
   const select = card.querySelector(".skill-card-select");
-  const passive = (skill.tags || []).includes("PASSIVE");
-  const energyHint = skill.energyCosts
-    ? t("lab.energySplit", { costs: Object.values(skill.energyCosts).join("/") })
-    : Number(skill.energyCost || 0) > 0
-      ? passive ? t("lab.triggerCost", { cost: skill.energyCost }) : t("lab.energyHint", { cost: skill.energyCost })
-      : passive ? t("lab.autoTrigger") : t("lab.energyZero");
+  const cost = skillCostText(skill);
   const writeText = (node, value) => { if (node && node.textContent !== value) node.textContent = value; };
   card.setAttribute("aria-label", t("lab.cardAria", { name: displayName }));
   card.classList.toggle("selected", selected);
+  // A skill that no longer fits steps back and says why, instead of refusing the click.
+  card.classList.toggle("is-blocked", Boolean(blocked));
   select.setAttribute("aria-pressed", selected ? "true" : "false");
-  select.setAttribute("aria-label", selected ? t("lab.unequip", { name: displayName }) : t("lab.equip", { name: displayName }));
+  select.setAttribute("aria-label", [selected ? t("lab.unequip", { name: displayName }) : t("lab.equip", { name: displayName }), blocked].filter(Boolean).join(listSeparator()));
   writeText(select.querySelector("strong"), displayName);
-  writeText(select.querySelector("small"), t("skill.load", { load: skill.load }) + energyHint);
+  writeText(select.querySelector("small"), listJoin([t("skill.load", { load: skill.load }), cost ? t("skill.energy", { cost }) : t("skill.passive")]));
   writeText(select.querySelector(".skill-card-copy"), skillCopy(skill, "catalogSummary"));
+  const energy = select.querySelector(".skill-card-energy");
+  const energyText = cost || t("intel.passive");
+  if (energy.dataset.text !== energyText) {
+    energy.dataset.text = energyText;
+    energy.classList.toggle("is-passive", !cost);
+    energy.innerHTML = cost ? window.OverlimitIcons.ui("bolt") : "";
+    energy.append(energyText);
+  }
   writeText(card.querySelector(".skill-selection-mark"), t("lab.selectedMark"));
-  const zoom = card.querySelector(".skill-zoom-button");
-  zoom.title = t("skill.zoomNamed", { name: displayName });
-  zoom.setAttribute("aria-label", t("skill.zoom", { name: displayName }));
+  card.querySelector(".skill-zoom-button").setAttribute("aria-label", t("skill.zoom", { name: displayName }));
 }
 
 const skillLabCardNodes = new Map();
 let skillLabReturnFocus = null;
 
 function toggleLabSkill(skillId) {
-  const { maxEquipped, maxLoad } = currentSkillBuildLimits();
   const index = state.selectedLoadout.indexOf(skillId);
+  labFocusSkillId = skillId;
   if (index >= 0) state.selectedLoadout.splice(index, 1);
-  else if (state.selectedLoadout.length >= maxEquipped) {
-    showToast(t("lab.maxCount", { max: maxEquipped }), "error");
-    return;
-  } else if (loadoutLoad([...state.selectedLoadout, skillId]) > maxLoad) {
-    showToast(t("lab.maxLoad"), "error");
-    return;
-  } else state.selectedLoadout.push(skillId);
+  else {
+    const blocked = loadoutBlockReason(skillId);
+    if (blocked) {
+      showToast(blocked, "error");
+      renderLabDetail();
+      return;
+    }
+    state.selectedLoadout.push(skillId);
+  }
   renderSkillLab();
+}
+
+/** Why this skill cannot join the build right now, or "" when it can. */
+function loadoutBlockReason(skillId, ids = state.selectedLoadout) {
+  if (ids.includes(skillId)) return "";
+  const { maxEquipped, maxLoad } = currentSkillBuildLimits();
+  if (ids.length >= maxEquipped) return t("lab.maxCount", { max: maxEquipped });
+  const left = maxLoad - loadoutLoad(ids);
+  return loadoutLoad([skillId]) > left ? t("lab.blockedLoad", { left }) : "";
+}
+
+// Hands that are rare even to win with once overdrive starts dealing big ones.
+const OVERDRIVE_DEAD_PROTOCOLS = new Set(["PROTOCOL_HIGH_CARD", "PROTOCOL_PAIR", "PROTOCOL_TWO_PAIR", "PROTOCOL_TRIPS"]);
+let labFocusSkillId = "";
+
+function renderLabDetail() {
+  const node = el.labDetail;
+  const skill = state.skillCatalog.find((entry) => entry.id === labFocusSkillId)
+    || state.skillCatalog.find((entry) => entry.id === state.selectedLoadout[0])
+    || visibleSkillLabCatalog()[0];
+  if (!node || !skill) return;
+  const expert = Boolean(state.settings.skillExpertText);
+  const head = document.createElement("div");
+  head.className = "lab-detail-head";
+  const title = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = skillCopy(skill, "name");
+  const meta = document.createElement("small");
+  meta.textContent = listJoin(skillMetaLabels(skill).slice(0, 3));
+  title.append(name, meta);
+  const badge = skillBadge(skill.id);
+  delete badge.dataset.tipSkill;
+  badge.setAttribute("aria-hidden", "true");
+  head.append(badge, title);
+  const copy = document.createElement("p");
+  copy.className = "lab-detail-copy";
+  copy.textContent = skillDescriptionText(skill);
+  const parts = [head, copy];
+  if (state.gameMode === GAME_MODE.OVERDRIVE && OVERDRIVE_DEAD_PROTOCOLS.has(skill.id)) {
+    const warning = document.createElement("p");
+    warning.className = "lab-detail-warning";
+    warning.textContent = t("lab.overdriveProtocol");
+    parts.push(warning);
+  }
+  const depth = document.createElement("div");
+  depth.className = "segmented";
+  depth.setAttribute("role", "group");
+  depth.setAttribute("aria-label", t("modal.skillDetail"));
+  depth.append(...[["common.novice", false], ["common.expert", true]].map(([key, value]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = t(key);
+    button.setAttribute("aria-pressed", String(expert === value));
+    button.addEventListener("click", () => {
+      state.settings.skillExpertText = value;
+      saveSettings();
+      renderLabDetail();
+      node.querySelector('.segmented [aria-pressed="true"]')?.focus({ preventScroll: true });
+    });
+    return button;
+  }));
+  const rules = document.createElement("dl");
+  rules.className = "skill-preview-rules";
+  rules.append(...skillRuleRows(skill));
+  parts.push(depth, rules);
+  node.replaceChildren(...parts);
+  node.scrollTop = 0;
+}
+
+function renderLabBuild(load) {
+  const { maxEquipped, maxLoad } = currentSkillBuildLimits();
+  const shown = new Set([...el.labSlots.querySelectorAll("[data-skill-id]")].map((slot) => slot.dataset.skillId));
+  el.labSlots.replaceChildren(...Array.from({ length: maxEquipped }, (_unused, index) => {
+    const id = state.selectedLoadout[index];
+    const item = document.createElement("li");
+    const slot = document.createElement(id ? "button" : "div");
+    slot.className = "lab-slot " + (id ? "is-filled" : "is-empty");
+    slot.classList.toggle("is-new", Boolean(id) && !shown.has(id));
+    const art = document.createElement("span");
+    art.className = "lab-slot-art";
+    art.innerHTML = id ? window.OverlimitIcons.skill(id) : window.OverlimitIcons.ui("plus");
+    const name = document.createElement("span");
+    name.className = "lab-slot-name";
+    name.textContent = id ? skillCopy(id, "name") : t("lab.slotEmpty");
+    slot.append(art, name);
+    if (id) {
+      paintSkill(slot, id);
+      slot.type = "button";
+      slot.dataset.skillId = id;
+      slot.setAttribute("aria-label", t("lab.unequip", { name: skillCopy(id, "name") }));
+      const remove = document.createElement("span");
+      remove.className = "lab-slot-remove";
+      remove.innerHTML = window.OverlimitIcons.ui("close");
+      slot.append(remove);
+      slot.addEventListener("click", () => {
+        toggleLabSkill(id);
+        (el.labSlots.querySelectorAll("button")[index] || skillLabCardNodes.get(id)?.querySelector(".skill-card-select"))?.focus({ preventScroll: true });
+      });
+    }
+    item.append(slot);
+    return item;
+  }));
+  // One segment per point of load, in the colour of the skill that uses it.
+  const owners = state.selectedLoadout.flatMap((id) => Array(loadoutLoad([id])).fill(id));
+  el.labLoadBar.replaceChildren(...Array.from({ length: maxLoad }, (_unused, index) => {
+    const segment = document.createElement("i");
+    if (owners[index]) {
+      segment.className = "is-on";
+      paintSkill(segment, owners[index]);
+    }
+    return segment;
+  }));
+  if (el.labLoadMeter) el.labLoadMeter.textContent = t("lab.meter", { load, maxLoad });
+}
+
+// Three builds can be kept side by side; the active one is the build that is played.
+const LOADOUT_PRESET_COUNT = 3;
+function loadLoadoutPresets() {
+  let stored = null;
+  try { stored = JSON.parse(safeStorageGet("localStorage", STORAGE.loadoutPresets, "null")); } catch (_error) { stored = null; }
+  const clean = (ids) => (Array.isArray(ids) ? uniqueSkillIds(ids).slice(0, 4) : []);
+  const builds = Array.from({ length: LOADOUT_PRESET_COUNT }, (_unused, index) => clean(stored?.builds?.[index]));
+  const active = Math.min(LOADOUT_PRESET_COUNT - 1, Math.max(0, Math.trunc(Number(stored?.active)) || 0));
+  // The saved build is the truth: older versions only knew that one.
+  builds[active] = clean(state.savedLoadout);
+  return { active, builds };
+}
+
+function saveLoadoutPresets(presets) {
+  safeStorageSet("localStorage", STORAGE.loadoutPresets, JSON.stringify(presets));
+}
+
+function renderLabPresets() {
+  const { active } = state.loadoutPresets;
+  el.labPresets.replaceChildren(...state.loadoutPresets.builds.map((_build, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(index === active));
+    button.tabIndex = index === active ? 0 : -1;
+    button.textContent = t("lab.preset", { n: index + 1 });
+    button.addEventListener("click", () => chooseLoadoutPreset(index));
+    return button;
+  }));
+}
+
+function chooseLoadoutPreset(index) {
+  const { active, builds } = state.loadoutPresets;
+  if (index === active) return;
+  builds[active] = [...state.selectedLoadout];
+  state.loadoutPresets.active = index;
+  state.selectedLoadout = builds[index].filter((id) => state.skillCatalog.some((skill) => skill.id === id));
+  labFocusSkillId = state.selectedLoadout[0] || "";
+  renderSkillLab();
+  el.labPresets.children[index]?.focus({ preventScroll: true });
 }
 
 const SKILL_LAB_FILTERS = Object.freeze([
@@ -4420,30 +4704,20 @@ function renderSkillLabFilters() {
 function renderSkillLab() {
   if (!el.skillLabCatalog) return;
   renderSkillLabFilters();
-  const { maxLoad } = currentSkillBuildLimits();
   const validation = validateLoadoutIds(state.selectedLoadout);
-  const load = state.selectedLoadout.reduce((sum, id) => {
-    const def = state.skillCatalog.find((skill) => skill.id === id);
-    return sum + (def?.load || 0);
-  }, 0);
+  const load = loadoutLoad(state.selectedLoadout);
   const selectedNames = state.selectedLoadout
     .map((id) => skillCopy(id, "name"))
     .filter(Boolean);
   if (el.skillLabHint) el.skillLabHint.textContent = skillBuildRuleText({ compact: true });
-  if (el.labLoadMeter) {
-    el.labLoadMeter.textContent = t("lab.meter", {
-      count: state.selectedLoadout.length,
-      load,
-      maxLoad,
-    });
-  }
+  renderLabPresets();
+  renderLabBuild(load);
+  renderLabDetail();
   if (el.skillLabStatus) {
-    const selectionSummary = selectedNames.length
-      ? t("lab.selectedList", { names: listJoin(selectedNames) })
-      : t("lab.noneSelected");
-    el.skillLabStatus.textContent = validation.ok
-      ? t("lab.selectedValid", { summary: selectionSummary })
-      : t("lab.selectedInvalid", { summary: selectionSummary, error: validation.error || skillBuildRuleText() });
+    const wrong = !validation.ok && state.selectedLoadout.length > 0;
+    el.skillLabStatus.textContent = wrong ? validation.error || skillBuildRuleText()
+      : selectedNames.length ? t("lab.status") : skillBuildRuleText();
+    el.skillLabStatus.classList.toggle("is-wrong", wrong);
   }
   if (el.btnSaveLoadout) el.btnSaveLoadout.disabled = !validation.ok;
   const scrollTop = el.skillLabCatalog.scrollTop;
@@ -4472,7 +4746,7 @@ function renderSkillLab() {
       card = createSkillCatalogCard(skill, { onSelect: () => toggleLabSkill(skill.id) });
       skillLabCardNodes.set(skill.id, card);
     }
-    updateSkillCatalogCard(card, skill, state.selectedLoadout.includes(skill.id));
+    updateSkillCatalogCard(card, skill, state.selectedLoadout.includes(skill.id), loadoutBlockReason(skill.id));
     if (card !== cursor) el.skillLabCatalog.insertBefore(card, cursor);
     cursor = card.nextElementSibling;
   }
@@ -4485,6 +4759,8 @@ function saveLoadoutFromLab() {
   if (!validation.ok) return showToast(validation.error || t("lab.invalid"), "error");
   state.savedLoadout = [...validation.skillIds];
   safeStorageSet("localStorage", STORAGE.skillLoadout, JSON.stringify(state.savedLoadout));
+  state.loadoutPresets.builds[state.loadoutPresets.active] = [...state.savedLoadout];
+  saveLoadoutPresets(state.loadoutPresets);
   renderLobbyLoadout();
   showToast(t("lab.saved"), "success");
   const pending = state.pendingRoomAction;
@@ -4844,6 +5120,21 @@ el.btnBackSkillLab?.addEventListener("click", () => {
   returnFromSkillLab();
 });
 el.btnSaveLoadout?.addEventListener("click", saveLoadoutFromLab);
+// Looking at a skill is enough to read it; choosing it is a click.
+["pointerover", "focusin"].forEach((type) => el.skillLabCatalog?.addEventListener(type, (event) => {
+  if (event.pointerType === "touch") return;
+  const id = event.target.closest?.(".skill-card")?.dataset.skillId;
+  if (!id || id === labFocusSkillId) return;
+  labFocusSkillId = id;
+  renderLabDetail();
+}));
+el.labPresets?.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const count = state.loadoutPresets.builds.length;
+  chooseLoadoutPreset((state.loadoutPresets.active + step + count) % count);
+});
 el.btnClearLoadout?.addEventListener("click", () => {
   state.selectedLoadout = [];
   renderSkillLab();
@@ -4873,19 +5164,106 @@ el.actionButtons.forEach((button) => {
       handId: state.activeCommitment?.handId || null,
       turnId: state.turnId,
     };
-    if (action === "raise") payload.amount = Number(el.raiseInput.value);
+    if (action === "raise") payload.amount = raiseScale.amount;
     if (!beginRealtimeRequest("action", 3000)) return;
     ensureAudioContext();
-    setRaiseExpanded(false);
     if (isNullifyTargeting()) cancelNullifyTargeting({ restoreFocus: false });
     socket.emit("player_action", payload);
   });
 });
 
+// —— 技能提示：鼠标悬停、键盘聚焦或长按任何带 data-tip-skill 的图标 ——
+const SKILL_TIP_DELAY_MS = 140;
+const SKILL_TIP_PRESS_MS = 420;
+let skillTipTimer = 0;
+let skillTipHost = null;
+let skillTipPressed = false;
+let skillTipCast = null; // 刚用鼠标打出的技能：指针离开之前不再弹说明，免得挡住动画
+
+function hideSkillTip() {
+  clearTimeout(skillTipTimer);
+  skillTipHost = null;
+  if (el.skillTip) el.skillTip.hidden = true;
+}
+
+function showSkillTip(host) {
+  const skill = state.skillCatalog.find((entry) => entry.id === host.dataset.tipSkill);
+  if (!skill || !host.isConnected || !host.getClientRects().length) return;
+  const cost = skillCostText(skill);
+  const lines = [
+    ["strong", skillCopy(skill, "name")],
+    ["small", listJoin([cost ? t("skill.energy", { cost }) : t("skill.passive"), t("skill.load", { load: skill.load })])],
+    ["span", skillCopy(skill, "shortDescription") || t("skill.noDesc")],
+  ];
+  const button = host.querySelector(".skill-use-btn");
+  if (button?.dataset.reason) lines.push(["em", button.dataset.reason]);
+  el.skillTip.replaceChildren(...lines.map(([tag, text]) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (tag === "em" && !button.classList.contains("is-ready") && !button.classList.contains("is-passive")) node.className = "is-blocked";
+    return node;
+  }));
+  el.skillTip.hidden = false;
+  placeBeside(el.skillTip, host.getBoundingClientRect());
+}
+
+function requestSkillTip(host, delay) {
+  if (host === skillTipHost) return;
+  hideSkillTip();
+  if (!host) return;
+  skillTipHost = host;
+  skillTipTimer = setTimeout(() => showSkillTip(host), delay);
+}
+
+const tipHostOf = (event) => event.target.closest?.("[data-tip-skill]") || null;
+document.addEventListener("pointerover", (event) => {
+  if (event.pointerType === "touch") return;
+  const host = tipHostOf(event);
+  if (host && host.dataset.tipSkill === skillTipCast) return;
+  skillTipCast = null;
+  requestSkillTip(host, SKILL_TIP_DELAY_MS);
+});
+document.addEventListener("focusin", (event) => {
+  if (event.target.matches?.(":focus-visible")) requestSkillTip(tipHostOf(event), SKILL_TIP_DELAY_MS);
+});
+document.addEventListener("focusout", hideSkillTip);
+document.addEventListener("pointerdown", (event) => {
+  skillTipPressed = false;
+  const host = tipHostOf(event);
+  if (event.pointerType !== "touch") {
+    // 还不能用的技能，说明里写着原因，按下去也留着。
+    if (host?.querySelector(".skill-use-btn:disabled")) return;
+    skillTipCast = host?.dataset.tipSkill || null;
+    hideSkillTip();
+    return;
+  }
+  hideSkillTip();
+  if (!host) return;
+  skillTipHost = host;
+  skillTipTimer = setTimeout(() => {
+    skillTipPressed = true;
+    showSkillTip(host);
+  }, SKILL_TIP_PRESS_MS);
+}, { passive: true });
+["pointerup", "pointercancel"].forEach((type) => document.addEventListener(type, (event) => {
+  if (event.pointerType !== "touch") return;
+  clearTimeout(skillTipTimer);
+  if (skillTipPressed) setTimeout(hideSkillTip, 1600);
+}, { passive: true }));
+// A long press was a question, not an order: it must not also cast the skill.
+document.addEventListener("click", (event) => {
+  if (!skillTipPressed) return;
+  skillTipPressed = false;
+  if (!tipHostOf(event)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+document.addEventListener("contextmenu", (event) => { if (skillTipPressed) event.preventDefault(); });
+
 // —— 牌桌键盘快捷键 ——
 // F 弃牌 · C 过牌/跟注 · R 加注（按当前加注额） · A 全押。
 // 快捷键只是「点击对应按钮」：按钮不可用时不响应，所有校验仍走原有点击流程。
-// 可以免费过牌时的弃牌、以及全押，需要在 1.5 秒内再按一次同一键确认，避免误触。
+// 可以免费过牌时的弃牌、以及全押，需要在 1.5 秒内再按一次同一键确认，避免误触；点按钮则一下就生效。
 const TABLE_HOTKEYS = Object.freeze({ f: "fold", c: "checkOrCall", r: "raise", a: "allin" });
 const HOTKEY_CONFIRM_MS = 1500;
 let pendingHotkeyConfirm = null;
@@ -4912,8 +5290,8 @@ document.addEventListener("keydown", (event) => {
   const button = intent === "checkOrCall" ? hotkeyButton("check") || hotkeyButton("call") : hotkeyButton(intent);
   if (!button) return;
   event.preventDefault();
-  const needsConfirm = intent === "allin" || (intent === "fold" && Boolean(hotkeyButton("check")));
-  if (needsConfirm) {
+  // A key is easier to hit by accident than a button, so these two want a second press.
+  if (intent === "allin" || (intent === "fold" && hotkeyButton("check"))) {
     const now = Date.now();
     const confirmed = pendingHotkeyConfirm
       && pendingHotkeyConfirm.key === key
@@ -4939,21 +5317,6 @@ el.btnEndgameSkip?.addEventListener("click", () => {
     action: "skip_endgame",
     handId: state.activeCommitment?.handId || null,
     turnId: state.turnId,
-  });
-});
-el.btnRaiseOptions?.addEventListener("click", () => {
-  if (el.btnRaiseOptions.disabled) return;
-  setRaiseExpanded(!el.raiseConsole?.classList.contains("expanded"));
-});
-el.raiseInput.addEventListener("input", () => setRaiseValue(el.raiseInput.value));
-el.raisePresets.forEach((button) => {
-  button.addEventListener("click", () => {
-    const preset = button.dataset.raisePreset;
-    let value = state.minRaise;
-    if (preset === "half") value = state.currentBet + Math.max(1, Math.round(state.pot / 2));
-    if (preset === "pot") value = state.currentBet + state.pot;
-    if (preset === "max") value = state.maxBet;
-    setRaiseValue(value);
   });
 });
 el.btnLeaveCancel.addEventListener("click", () => {
@@ -5431,8 +5794,14 @@ window.addEventListener("resize", () => {
   if (isQuickStartImageOpen()) requestAnimationFrame(() => applyQuickStartImageView());
 });
 el.quickStartViewport?.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || event.target.closest("button, a, input, select, textarea, [data-quickstart-zoom]")) return;
+  if (event.button !== 0 || event.target.closest("button, a, input, select, textarea")) return;
   quickStartPointer = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+});
+// A page can be swiped by its picture too: only once the finger moves is it a swipe, and a
+// captured pointer no longer clicks what it started on.
+el.quickStartViewport?.addEventListener("pointermove", (event) => {
+  if (!quickStartPointer || event.pointerId !== quickStartPointer.pointerId || el.quickStartViewport.classList.contains("is-dragging")) return;
+  if (Math.abs(event.clientX - quickStartPointer.x) < 8) return;
   try {
     el.quickStartViewport.setPointerCapture(event.pointerId);
   } catch (_error) {
@@ -5440,6 +5809,7 @@ el.quickStartViewport?.addEventListener("pointerdown", (event) => {
   }
   el.quickStartViewport.classList.add("is-dragging");
 });
+el.quickStartViewport?.addEventListener("dragstart", (event) => event.preventDefault());
 el.quickStartViewport?.addEventListener("pointerup", releaseQuickStartPointer);
 el.quickStartViewport?.addEventListener("pointercancel", (event) => {
   try {
@@ -5480,6 +5850,12 @@ function normalizeRulesText(value) {
     .trim();
 }
 
+/** The drawing a rulebook entry shares with the skill it explains ("skill-dead-end" is DEAD_END). */
+function rulesSkillBadge(entryId) {
+  const id = entryId === "skill-intel" ? "INTEL_ONE" : String(entryId).replace(/^skill-/, "").replace(/-/g, "_").toUpperCase();
+  return `<span class="skill-badge" style="--skill:${window.OverlimitIcons.skillColor(id)}" aria-hidden="true">${window.OverlimitIcons.skill(id)}</span>`;
+}
+
 function rulebookSkillMarkup(skill) {
   const title = `${skill.number} ${skill.name} / ${skill.english}`;
   return `
@@ -5491,6 +5867,7 @@ function rulebookSkillMarkup(skill) {
       data-rule-keywords="${escapeRulesText(skill.keywords || "")}"
     >
       <header class="rules-skill-heading">
+        ${rulesSkillBadge(skill.id)}
         <span class="rules-skill-number">${escapeRulesText(skill.number)}</span>
         <div>
           <h4>${escapeRulesText(skill.name)} <span>/ ${escapeRulesText(skill.english)}</span></h4>
@@ -5514,6 +5891,7 @@ function rulebookProtocolMarkup(protocol, index) {
       data-rule-entry-title="${escapeRulesText(protocol.name + " / " + protocol.english)}"
       data-rule-keywords="${escapeRulesText(protocol.hand)}"
     >
+      ${rulesSkillBadge(protocol.id)}
       <span class="rules-protocol-number">${String(index + 1).padStart(2, "0")}</span>
       <div>
         <h4>${escapeRulesText(protocol.name)}</h4>
@@ -5566,8 +5944,7 @@ function rulebookSectionMarkup(section) {
       data-rule-keywords="${escapeRulesText(section.keywords || "")}"
     >
       <header class="rules-chapter-heading">
-        <span>CHAPTER ${escapeRulesText(section.number)}</span>
-        <h3>${escapeRulesText(section.number)} · ${escapeRulesText(section.title)}</h3>
+        <h3>${escapeRulesText(section.title)}</h3>
       </header>
       ${content}
     </article>
@@ -5665,7 +6042,7 @@ function setActiveRulesToc(sectionId) {
 }
 
 function isRulesMobileLayout() {
-  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
+  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px), (max-aspect-ratio: 11/10)").matches;
 }
 
 function setRulesTocOpen(open) {
@@ -5821,7 +6198,7 @@ function renderRulesSearchResults(matches, rawQuery) {
           data-rule-search-target="${escapeRulesText(entry.anchorId)}"
           data-rule-search-query="${escapeRulesText(rawQuery)}"
         >
-          <span class="rules-search-result-chapter">${escapeRulesText(entry.chapterNumber)} · ${escapeRulesText(entry.chapterTitle)}</span>
+          <span class="rules-search-result-chapter">${escapeRulesText(entry.chapterNumber)} ${escapeRulesText(entry.chapterTitle)}</span>
           <strong>${escapeRulesText(entry.title)}</strong>
           <span class="rules-search-result-snippet">${escapeRulesText(makeRulesSnippet(entry, rawQuery))}</span>
         </button>
@@ -6036,22 +6413,6 @@ el.settingAllInStyles.forEach((input) => {
 el.btnPreviewAllIn?.addEventListener("click", () => {
   playAllInEffect(state.playerId, { preview: true });
 });
-el.settingProMode?.addEventListener("change", () => {
-  state.settings.proPlayerMode = Boolean(el.settingProMode.checked);
-  saveSettings();
-  applySettings();
-  showToast(
-    state.settings.proPlayerMode ? t("settings.proOn") : t("settings.proOff"),
-    "success"
-  );
-});
-el.settingProFont?.addEventListener("change", () => {
-  const next = el.settingProFont.value;
-  if (!PRO_FONT_STYLES.includes(next)) return;
-  state.settings.proFontStyle = next;
-  saveSettings();
-  applySettings();
-});
 el.settingSfx.addEventListener("input", () => {
   state.settings.sfx = Number(el.settingSfx.value);
   saveSettings();
@@ -6074,7 +6435,6 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key !== "Escape") return;
-  setRaiseExpanded(false);
   if (!top) {
     if (el.skillLab?.classList.contains("active")) {
       event.preventDefault();
@@ -6424,6 +6784,8 @@ socket.on("your_cards", (payload) => {
     seenPassiveSkillFxKeys.clear();
     state.gameOver = false;
     state.showdownCards = {};
+    state.communityCards = [];
+    clearDealtCards();
   }
   state.myCards = payload.cards || [];
   state.bestFiveCodes = new Set();
@@ -6508,7 +6870,7 @@ socket.on("action_made", (payload) => {
       ? "allin"
       : payload.action;
   const label = actionLabel(presentedAction) || presentedAction;
-  logAction(t("game.playerAction", { id: payload.playerId, label: label + (payload.amount ? " " + payload.amount : "") }));
+  logAction(t("game.playerAction", { id: payload.playerId === state.playerId ? t("game.you") : displayPlayerName(getOpponent(), t("fx.opponent")), label: label + (payload.amount ? " " + payload.amount : "") }));
   if (["call", "raise", "allin"].includes(payload.action) && payload.amount > 0) {
     flyChip(payload.playerId);
     playTone("chips");
@@ -6601,20 +6963,24 @@ socket.on("player_reconnected", (payload) => {
     playTone("connect");
   }
 });
+/** Read before the player list changes: whoever left may no longer be on it. */
+const playerNameOf = (playerId) => displayPlayerName(state.players.find((player) => player.playerId === playerId), t("fx.opponent"));
 socket.on("player_disconnected", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
+  const name = playerNameOf(payload.playerId);
   if (Array.isArray(payload.players)) syncPlayers(payload.players);
-  showToast(t("toast.playerDropped", { playerId: payload.playerId }), "error");
+  showToast(t("toast.playerDropped", { name }), "error");
   playTone("disconnect");
 });
 socket.on("player_left", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
+  const name = playerNameOf(payload.playerId);
   if (Array.isArray(payload.players)) syncPlayers(payload.players);
   else if (payload.playerId) {
     state.players = state.players.filter((p) => p.playerId !== payload.playerId);
     renderState();
   }
-  showToast(t("toast.playerLeft", { playerId: payload.playerId }), "info");
+  showToast(t("toast.playerLeft", { name }), "info");
 });
 socket.on("room_closed", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
@@ -6718,11 +7084,17 @@ renderState();
 syncTableRailAccessibility();
 window.addEventListener("resize", syncTableRailAccessibility, { passive: true });
 
+// 页面本身从不滚动。手机键盘收起后，浏览器可能把整页留在被推开的位置，这里推回原位。
+function settlePage() {
+  if (document.activeElement?.matches?.("input, textarea")) return;
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+}
+window.addEventListener("scroll", settlePage, { passive: true });
+document.addEventListener("focusout", () => requestAnimationFrame(settlePage));
+
 /* ========== 深渊技能 UI ========== */
 function setSkillMode(mode) {
   state.skillMode = mode === "abyss" ? "abyss" : "off";
-  if (el.waitSkillMode) el.waitSkillMode.textContent = state.skillMode === "abyss" ? t("lobby.overlimitSkills") : t("wait.skillsOff");
-  if (el.waitInitialEnergy) el.waitInitialEnergy.textContent = state.skillMode === "abyss" ? "4" : "—";
   syncLobbySelection();
 }
 
@@ -6749,7 +7121,7 @@ function renderSkillDraft() {
   const load = loadoutLoad(draftIds);
   const { minEquipped, maxEquipped, maxLoad } = currentSkillBuildLimits();
   el.skillDraftPanel.classList.toggle("is-confirmed", confirmed);
-  el.draftLoadMeter.textContent = load + " / " + maxLoad + " · " + draftIds.length + " / " + maxEquipped;
+  el.draftLoadMeter.textContent = load + " / " + maxLoad;
   el.draftStatus.textContent = invalidBuild
     ? t("lab.duplicate")
     : confirmed
@@ -6857,25 +7229,28 @@ function knownOpponentSkillIntel(opponent) {
 
 function createIntelSkillCard(skillId, certainty) {
   const def = skillDefinition(skillId);
+  const known = certainty === "known";
   const card = document.createElement("button");
   card.type = "button";
   card.className = "intel-skill-card is-" + certainty;
   card.dataset.skillId = skillId;
-  card.setAttribute(
-    "aria-label",
-    (certainty === "known" ? t("intel.knownAria", { name: skillCopy(def, "name") }) : t("intel.suspectedAria", { name: skillCopy(def, "name") }))
-  );
-
-  const source = document.createElement("span");
-  source.className = "intel-card-source";
-  source.textContent = certainty === "known" ? "CONFIRMED" : "SUSPECTED";
+  card.setAttribute("aria-label", t(known ? "intel.knownAria" : "intel.suspectedAria", { name: skillCopy(def, "name") }));
+  const badge = skillBadge(skillId);
+  delete badge.dataset.tipSkill;
+  badge.setAttribute("aria-hidden", "true");
+  const copy = document.createElement("span");
+  copy.className = "intel-card-copy";
   const name = document.createElement("strong");
   name.className = "intel-card-name";
   name.textContent = skillCopy(def, "name");
   const meta = document.createElement("small");
   meta.className = "intel-card-meta";
-  meta.textContent = t("intel.loadEnergy", { load: String(def.load ?? "—"), energy: String(def.energyCost ?? 0) });
-  card.append(source, name, meta);
+  meta.textContent = t("intel.loadEnergy", { load: String(def.load ?? "—"), energy: skillCostText(def) || "0" });
+  copy.append(name, meta);
+  const source = document.createElement("span");
+  source.className = "intel-card-source";
+  source.textContent = t(known ? "intel.confirmed" : "intel.suspected");
+  card.append(badge, copy, source);
   card.addEventListener("click", () => showSkillPreview(def, card));
   return card;
 }
@@ -6894,7 +7269,6 @@ function syncOpponentIntelToggleAccessibility(accessibleDetails = null) {
       action: expanded ? t("intel.closeDetails") : t("intel.openDetails"),
     })
   );
-  el.btnToggleOpponentIntel.title = t("intel.toggleTitle", { details });
 }
 
 function syncOpponentIntelSummary(opponent, known, suspected) {
@@ -6940,24 +7314,17 @@ function syncOpponentIntelSummary(opponent, known, suspected) {
       ));
       if (!tag) {
         tag = document.createElement("span");
-        const mark = document.createElement("span");
-        mark.className = "opponent-intel-tag-mark";
-        mark.setAttribute("aria-hidden", "true");
-        const name = document.createElement("span");
-        name.className = "opponent-intel-tag-name";
-        tag.append(mark, name);
+        tag.innerHTML = window.OverlimitIcons.skill(entry.skillId);
+        tag.dataset.tipSkill = entry.skillId;
+        paintSkill(tag, entry.skillId);
       }
-      const def = skillDefinition(entry.skillId);
       const confirmed = entry.certainty === "confirmed";
       const semanticLabel = (confirmed ? t("intel.confirmedList", { names: skillCopy(entry.skillId, "name") }) : t("intel.suspectedList", { names: skillCopy(entry.skillId, "name") }));
       tag.className = "opponent-intel-tag is-" + entry.certainty;
       tag.dataset.intelKey = intelKey;
       tag.dataset.skillId = entry.skillId;
       tag.dataset.certainty = entry.certainty;
-      tag.title = semanticLabel;
       tag.setAttribute("aria-label", semanticLabel);
-      tag.querySelector(".opponent-intel-tag-mark").textContent = confirmed ? "✓" : "?";
-      tag.querySelector(".opponent-intel-tag-name").textContent = skillCopy(entry.skillId, "name");
       el.opponentIntelSlots.appendChild(tag);
       usedTags.add(tag);
     });
@@ -7009,29 +7376,24 @@ function renderOpponentSkillIntel() {
   el.opponentSkillField?.classList.toggle("has-intel", visibleCount > 0);
   syncOpponentIntelSummary(opponent, known, suspected);
 
-  if (!opponent) {
-    const empty = document.createElement("div");
-    empty.className = "intel-empty-state";
-    empty.innerHTML = "<span>NO TARGET</span><strong>" + t("wait.waitingJoin") + "</strong>";
-    el.opponentSkillBar.appendChild(empty);
-    if (el.opponentBuildStatus) el.opponentBuildStatus.textContent = t("choice.noTarget");
-    if (el.btnMarkOpponentSkills) el.btnMarkOpponentSkills.disabled = true;
-    return;
-  }
-
-  const combined = [
+  // Nothing here says how many skills there are: that is for the player to find out.
+  const combined = opponent ? [
     ...known.ids.map((id) => ({ id, certainty: "known" })),
     ...suspected.map((id) => ({ id, certainty: "suspected" })),
-  ];
+  ] : [];
   combined.forEach((entry) => {
     el.opponentSkillBar.appendChild(createIntelSkillCard(entry.id, entry.certainty));
   });
-  for (let index = combined.length; index < 4; index += 1) {
-    const unknown = document.createElement("div");
-    unknown.className = "intel-skill-card is-unknown";
-    unknown.setAttribute("aria-label", t("intel.slotUnknown", { n: index + 1 }));
-    unknown.innerHTML = "<span class=\"intel-card-source\">UNKNOWN</span><strong class=\"intel-card-name\">?</strong><small class=\"intel-card-meta\">" + t("intel.waitingIntel") + "</small>";
-    el.opponentSkillBar.appendChild(unknown);
+  if (!combined.length) {
+    const empty = document.createElement("p");
+    empty.className = "intel-empty";
+    empty.textContent = t(opponent ? "intel.waitingIntel" : "wait.waitingJoin");
+    el.opponentSkillBar.appendChild(empty);
+  }
+  if (!opponent) {
+    if (el.opponentBuildStatus) el.opponentBuildStatus.textContent = "";
+    if (el.btnMarkOpponentSkills) el.btnMarkOpponentSkills.disabled = true;
+    return;
   }
 
   if (el.opponentBuildStatus) {
@@ -7160,43 +7522,6 @@ function applySkillRuntimeUi() {
   renderPlayers();
   renderActions();
   renderSkillHud();
-  syncSkillFxStates();
-}
-
-function syncSkillFxStates() {
-  if (!el.game?.classList.contains("active") || state.skillMode !== "abyss") {
-    skillFxManager?.syncStates([]);
-    return;
-  }
-  const self = state.skillSelf || {};
-  const room = state.skillState || {};
-  const descriptors = [];
-  let selfOffset = 0;
-  let tableOffset = 0;
-  const addSelf = (condition, key, label, tone) => {
-    if (!condition) return;
-    descriptors.push({ key, label, tone, targetElement: el.selfArea, offset: selfOffset });
-    selfOffset += 20;
-  };
-  const addTable = (condition, key, label, tone) => {
-    if (!condition) return;
-    descriptors.push({ key, label, tone, targetElement: el.board, offset: tableOffset });
-    tableOffset += 20;
-  };
-  addSelf(self.breathArmed, "deep-breath", "BREATH", "cyan");
-  addSelf(self.defenseActive, "defense", "DEF", "cyan");
-  addSelf(self.counterArmed, "counter", "COUNTER", "violet");
-  addSelf(self.bloodBattleActive, "blood", "BLOOD", "red");
-  addSelf(self.desperationActive, "desperation", "CRITICAL", "red");
-  addSelf(self.deadEndActive, "dead-end", "NO EXIT", "red");
-  addSelf(self.retreatActive, "retreat", "EXIT", "cyan");
-  addSelf(self.probeActive, "probe", "PROBE", "gold");
-  addSelf(self.disguiseActive, "disguise-self", "MASK", "violet");
-  addSelf(Boolean(self.loan?.tranches?.length),
-    "loan", "DEBT", "gold");
-  addTable(room.noFoldActive, "intimidation", "NO FOLD", "red");
-  addTable(room.disguiseActive, "disguise", "MASKED", "violet");
-  getSkillFxManager()?.syncStates(descriptors);
 }
 
 function renderSkillFeed() {
@@ -7206,42 +7531,43 @@ function renderSkillFeed() {
   const entries = merged.slice(-12).reverse();
   const feedSignature = currentLocale() + "|" + merged.map((entry) => skillFeedIdentity(entry) + "@" + Number(entry.at || 0)).join(";");
   if (el.skillLog.dataset.feedSignature === feedSignature) {
-    if (el.skillFeedCount) el.skillFeedCount.textContent = String(merged.length);
+    if (el.skillFeedCount) el.skillFeedCount.textContent = merged.length ? String(merged.length) : "";
     return;
   }
   el.skillLog.dataset.feedSignature = feedSignature;
   el.skillLog.textContent = "";
-  if (el.skillFeedCount) el.skillFeedCount.textContent = String(merged.length);
+  if (el.skillFeedCount) el.skillFeedCount.textContent = merged.length ? String(merged.length) : "";
   if (!entries.length) {
     const empty = document.createElement("div");
     empty.className = "skill-feed-empty";
-    empty.innerHTML = "<strong>" + t("intel.feedEmpty") + "</strong>";
+    const text = document.createElement("strong");
+    text.textContent = t("intel.feedEmpty");
+    empty.append(text);
     el.skillLog.appendChild(empty);
     return;
   }
 
-  entries.forEach((entry, index) => {
+  entries.forEach((entry) => {
     const line = document.createElement("article");
     const mine = entry.scope === "self" || entry.casterId === state.playerId;
     const status = String(entry.status || "SUCCESS").toLowerCase();
     line.className = "skill-feed-entry is-" + status + (mine ? " is-self" : "");
-    const marker = document.createElement("span");
-    marker.className = "skill-feed-marker";
-    marker.textContent = String(entries.length - index).padStart(2, "0");
+    const art = document.createElement("span");
+    art.className = "skill-feed-art";
+    art.setAttribute("aria-hidden", "true");
+    art.innerHTML = entry.skillId ? window.OverlimitIcons.skill(entry.skillId) : window.OverlimitIcons.ui("info");
+    if (entry.skillId) paintSkill(line, entry.skillId);
     const copy = document.createElement("div");
     const label = document.createElement("span");
     label.className = "skill-feed-label";
     const time = Number(entry.at) > 0
       ? new Date(Number(entry.at)).toLocaleTimeString(currentLocale() === "en-US" ? "en-US" : "zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })
-      : "LIVE";
-    const skillName = entry.skillId ? skillCopy(entry.skillId, "name") : t("intel.protocol");
-    label.textContent = mine
-      ? time + " · " + t("intel.me") + " · " + skillName
-      : time + " · " + skillName;
+      : "";
+    label.textContent = [time, mine ? t("intel.me") : displayPlayerName(getOpponent(), t("fx.opponent"))].filter(Boolean).join(" ");
     const summary = document.createElement("strong");
     summary.textContent = localizeIncoming(entry.publicSummary) || t("intel.feedEvent");
     copy.append(label, summary);
-    line.append(marker, copy);
+    line.append(art, copy);
     el.skillLog.appendChild(line);
   });
 }
@@ -7258,11 +7584,13 @@ function renderLoanDebts() {
   const summary = byId("btn-loan-debts");
   summary.classList.toggle("hidden", !visible);
   byId("settle-loan").classList.toggle("hidden", !visible);
-  summary.textContent = t(loan?.borrowingLocked ? "loan.lockedSummary" : "loan.summary", {
-    chips: loan?.chipDebt || 0, energy: loan?.energyDebt || 0,
+  summary.textContent = t("loan.summary", {
+    debts: listJoin([["loan.chips", loan?.chipDebt], ["loan.energyPoints", loan?.energyDebt]]
+      .filter(([, amount]) => amount).map(([key, amount]) => t(key, { amount }))),
   });
+  summary.classList.toggle("is-locked", Boolean(loan?.borrowingLocked));
   summary.title = t(loan?.borrowingLocked ? "loan.locked" : "loan.sameHand");
-  summary.setAttribute("aria-label", summary.textContent + ". " + summary.title);
+  summary.setAttribute("aria-label", `${summary.textContent}. ${summary.title}. ${t("loan.repay")}`);
   const status = byId("loan-debt-status");
   status.textContent = t(!debts.length ? "loan.available" : loan.state === "DEFAULTED" ? "loan.defaulted" : loan.borrowingLocked ? "loan.locked" : "loan.sameHand");
   status.classList.toggle("is-defaulted", loan?.state === "DEFAULTED");
@@ -7282,7 +7610,7 @@ function renderLoanDebts() {
     button.className = "button button-primary";
     button.textContent = t(loanRepaymentPending?.debtId === debt.id ? "loan.pending" : "loan.repay");
     button.disabled = !debt.canRepay || Boolean(loanRepaymentPending) || !socket.connected;
-    button.setAttribute("aria-label", title.textContent + " · " + t("loan.repay"));
+    button.setAttribute("aria-label", listJoin([title.textContent, t("loan.repay")]));
     button.addEventListener("click", () => {
       if (loanRepaymentPending || !socket.connected) return;
       // getRandomValues also works on local-network HTTP; randomUUID requires HTTPS.
@@ -7300,7 +7628,7 @@ function renderLoanDebts() {
       t(debt.defaultApplied ? "loan.penalty" : debt.graceHandsRemaining === 0 ? "loan.finalWindow" : "loan.grace", { amount: debt.penalty, count: debt.graceHandsRemaining }),
       debt.fairnessAdjusted ? t("loan.fairness") : "",
       debt.blockedReason ? t("loan.errors." + debt.blockedReason) : "",
-    ].filter(Boolean).join(" · ");
+    ].filter(Boolean).join(listSeparator("semicolon"));
     row.append(title, button, details);
     list.appendChild(row);
   });
@@ -7352,20 +7680,16 @@ function renderTopSecretControl(btn, selfSkills, displayName) {
   const hint = t(guard === "ACTIVE_LOCKED" ? "secretGuard.active"
     : guard === "DISARMED_LOCKED" ? "secretGuard.off" : "secretGuard.armed");
   const label = t("secretGuard.label", { name: displayName, value: on ? "ON" : "OFF" });
-  btn.title = hint;
+  btn.dataset.reason = hint;
   btn.setAttribute("aria-label", label + ". " + hint);
-  btn.textContent = "";
-  if (locked) {
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 24 24");
-    icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>';
-    btn.appendChild(icon);
-  }
-  const text = document.createElement("span");
-  text.className = "secret-guard-label";
-  text.textContent = label;
-  btn.appendChild(text);
+  btn.classList.toggle("is-armed", on);
+  // The guard is a switch for this hand: on, off, or already settled either way.
+  const guardState = document.createElement("span");
+  guardState.className = "skill-use-passive secret-guard-state";
+  guardState.innerHTML = locked ? window.OverlimitIcons.ui("lock") : "";
+  guardState.append(t(on ? "secretGuard.on" : "secretGuard.offShort"));
+  btn.querySelector(".skill-use-passive")?.remove();
+  btn.appendChild(guardState);
   btn.addEventListener("click", () => {
     if (btn.disabled || !state.activeCommitment?.handId) return;
     topSecretDisarmPendingHandId = state.activeCommitment.handId;
@@ -7374,6 +7698,15 @@ function renderTopSecretControl(btn, selfSkills, displayName) {
       roomId: state.roomId, handId: state.activeCommitment.handId,
     });
   });
+}
+
+/** Skills already set for this hand: their tile stays lit until they are spent. */
+function armedSkillIds(self) {
+  return new Set([
+    ["DEEP_BREATH", self.breathArmed], ["DEFENSE", self.defenseActive], ["COUNTER", self.counterArmed],
+    ["BLOOD_BATTLE", self.bloodBattleActive], ["DESPERATION", self.desperationActive], ["DEAD_END", self.deadEndActive],
+    ["RETREAT", self.retreatActive], ["PROBE", self.probeActive], ["DISGUISE", self.disguiseActive],
+  ].filter(([, active]) => active).map(([id]) => id));
 }
 
 function renderSkillHud() {
@@ -7389,6 +7722,8 @@ function renderSkillHud() {
   el.game?.classList.toggle("fairness-lock-active", fairnessLocked);
   el.skillHud.classList.toggle("hidden", !enabled);
   el.board?.classList.toggle("skills-disabled", !enabled);
+  el.game?.classList.toggle("no-skills", !enabled);
+  el.worldTable?.classList.toggle("no-skills", !enabled);
   if (!enabled) {
     el.opponentSkillField?.classList.remove("is-mobile-open");
     el.tableTelemetry?.classList.remove("is-feed-open");
@@ -7412,13 +7747,14 @@ function renderSkillHud() {
     topSecretDisarmPendingHandId = null;
   }
   el.selfEnergy.textContent = String(selfSkills.abyssEnergy ?? 0);
-  if (el.selfEnergyCap) el.selfEnergyCap.textContent = String(selfSkills.energyCap || 8);
+  const energyCap = Number(selfSkills.energyCap || 8);
+  if (el.selfEnergyCap) el.selfEnergyCap.textContent = String(energyCap);
+  if (el.selfEnergyPips) {
+    if (el.selfEnergyPips.childElementCount !== energyCap) el.selfEnergyPips.innerHTML = "<i></i>".repeat(Math.min(16, energyCap));
+    [...el.selfEnergyPips.children].forEach((pip, index) => pip.classList.toggle("is-on", index < Number(selfSkills.abyssEnergy || 0)));
+  }
   renderOpponentEnergy();
-  const controlLabel = state.skillState?.noFoldActive
-      ? t("intel.silenceIntimidation")
-      : selfSkills.lockedThisHand
-        ? t("intel.silenceLock")
-        : "";
+  const controlLabel = selfSkills.lockedThisHand ? t("intel.silenceLock") : "";
   el.skillSilenceFlag.textContent = controlLabel;
   el.skillSilenceFlag.classList.toggle("hidden", !controlLabel);
   const equippedSkillIds = selfSkills.equippedSkillIds || [];
@@ -7432,7 +7768,7 @@ function renderSkillHud() {
     const availability = skillAvailability(def, selfSkills, me);
     const guardSignature = skillId === "TOP_SECRET"
       ? [selfSkills.topSecretState, selfSkills.topSecretCanDisarm, topSecretDisarmPendingHandId, socket.connected].join(":") : "";
-    return [currentLocale(), skillId, availability.kind, availability.ready ? "1" : "0", availability.reason, availability.cost, guardSignature].join(":");
+    return [currentLocale(), skillId, armedSkillIds(selfSkills).has(skillId) ? "armed" : "", availability.kind, availability.ready ? "1" : "0", availability.reason, availability.cost, guardSignature].join(":");
   }).join("|");
   if (el.skillBar.dataset.signature === hudSignature) {
     syncNullifyTargeting();
@@ -7458,7 +7794,9 @@ function renderSkillHud() {
     btn.disabled = !availability.ready;
     const reasonText = t(availability.reason);
     btn.dataset.reason = reasonText;
-    btn.title = skillDescriptionText(def) + "\n" + t("skill.statusLine", { reason: reasonText });
+    slot.dataset.tipSkill = skillId;
+    paintSkill(slot, skillId);
+    btn.classList.toggle("is-armed", armedSkillIds(selfSkills).has(skillId));
     const isPassive = availability.kind === "passive";
     const displayName = skillCopy(def, "name");
     btn.setAttribute(
@@ -7468,20 +7806,20 @@ function renderSkillHud() {
         : t("skill.ariaActive", { name: displayName, reason: reasonText })
     );
 
-    const skillLabel = document.createElement("span");
-    skillLabel.className = "skill-use-label";
+    const art = document.createElement("span");
+    art.className = "skill-use-art";
+    art.innerHTML = window.OverlimitIcons.skill(skillId);
     const skillName = document.createElement("span");
     skillName.className = "skill-use-name";
     skillName.textContent = displayName;
-    skillLabel.appendChild(skillName);
+    btn.append(art, skillName);
 
     if (isPassive) {
       const passiveTag = document.createElement("span");
       passiveTag.className = "skill-use-passive";
       passiveTag.textContent = t("intel.passive");
-      skillLabel.appendChild(passiveTag);
+      btn.appendChild(passiveTag);
     }
-    btn.appendChild(skillLabel);
 
     if (!isPassive) {
       const skillCost = document.createElement("span");
@@ -7528,10 +7866,9 @@ function futureBoardIndexes() {
   return Array.from({ length: Math.max(0, 5 - start) }, (_unused, index) => start + index);
 }
 
-function prepareSkillChoiceModal({ variant = "default", eyebrow = "TACTICAL DECISION", step, confirmLabel } = {}) {
+function prepareSkillChoiceModal({ variant = "default", step, confirmLabel } = {}) {
   el.skillChoiceModal.dataset.variant = variant;
-  if (el.skillChoiceEyebrow) el.skillChoiceEyebrow.textContent = eyebrow;
-  if (el.skillChoiceStep) el.skillChoiceStep.textContent = step || t("choice.pickTarget");
+  if (el.skillChoiceStep) el.skillChoiceStep.textContent = step ?? t("choice.pickTarget");
   el.skillChoiceFilters?.classList.add("hidden");
   if (el.skillChoiceFilters) el.skillChoiceFilters.textContent = "";
   el.skillChoiceText?.classList.remove("hidden");
@@ -7561,14 +7898,18 @@ function createGenericSkillChoice(option) {
   if (option.tone) btn.dataset.tone = option.tone;
   const signal = document.createElement("span");
   signal.className = "tactical-option-signal";
-  signal.textContent = option.signal || "◇";
+  signal.innerHTML = window.OverlimitIcons.skill(state.pendingChoice?.skillId);
+  paintSkill(signal, state.pendingChoice?.skillId);
   const copy = document.createElement("span");
   copy.className = "tactical-option-copy";
   const title = document.createElement("strong");
   title.textContent = option.title || option.label;
-  const detail = document.createElement("small");
-  detail.textContent = option.detail || t("choice.lockAfter");
-  copy.append(title, detail);
+  copy.append(title);
+  if (option.detail) {
+    const detail = document.createElement("small");
+    detail.textContent = option.detail;
+    copy.append(detail);
+  }
   btn.append(signal, copy);
   btn.addEventListener("click", () => chooseSkillTarget(btn, option));
   return btn;
@@ -7600,6 +7941,7 @@ function renderDestinyChoices(options) {
       btn.setAttribute("aria-label", t("choice.riverAria", { label: option.label }));
       btn.setAttribute("aria-pressed", "false");
       btn.innerHTML = "<strong>" + rank + "</strong><span>" + info.symbol + "</span>";
+      btn.style.backgroundImage = window.OverlimitCardArt.faceUrl(code);
       btn.addEventListener("click", () => chooseSkillTarget(btn, {
         ...option,
         selectionLabel: t("choice.riverLocked", { label: option.label }),
@@ -7791,7 +8133,6 @@ function openSkillTargetOptions({ skillId, title, text, options, variant = "defa
   el.skillChoiceText.textContent = text;
   prepareSkillChoiceModal({
     variant,
-    eyebrow: variant === "destiny" ? "RIVER OVERRIDE PROTOCOL" : variant === "cheat" ? "CARD EXCHANGE PROTOCOL" : "TACTICAL DECISION",
     step: variant === "cheat" ? t("choice.stepSelect") : variant === "destiny" ? t("choice.nameRiver") : t("choice.pickTarget"),
   });
   if (variant === "destiny") renderDestinyChoices(options);
@@ -7938,7 +8279,6 @@ function openSuspectPicker() {
   };
   prepareSkillChoiceModal({
     variant: "dossier",
-    eyebrow: "",
     step: "",
     confirmLabel: t("intel.saveMarks"),
   });
@@ -7998,9 +8338,9 @@ function openSuspectPicker() {
     btn.classList.toggle("is-confirmed", confirmed);
     btn.classList.toggle("selected", selected.has(skill.id));
     btn.setAttribute("aria-pressed", selected.has(skill.id) ? "true" : "false");
-    const mark = document.createElement("span");
-    mark.className = "dossier-choice-mark";
-    mark.textContent = confirmed ? "✓" : selected.has(skill.id) ? "◆" : "◇";
+    const badge = skillBadge(skill.id);
+    delete badge.dataset.tipSkill;
+    badge.setAttribute("aria-hidden", "true");
     const copy = document.createElement("span");
     copy.className = "dossier-choice-copy";
     const name = document.createElement("strong");
@@ -8008,9 +8348,9 @@ function openSuspectPicker() {
     const meta = document.createElement("small");
     meta.textContent = confirmed
       ? t("intel.confirmedSrc")
-      : t("intel.loadEnergy", { load: String(skill.load ?? "—"), energy: String(skill.energyCost ?? 0) });
+      : t("intel.loadEnergy", { load: String(skill.load ?? "—"), energy: skillCostText(skill) || "0" });
     copy.append(name, meta);
-    btn.append(mark, copy);
+    btn.append(badge, copy);
     btn.addEventListener("click", () => {
       if (selected.has(skill.id)) {
         selected.delete(skill.id);
@@ -8022,7 +8362,6 @@ function openSuspectPicker() {
       }
       btn.classList.toggle("selected", selected.has(skill.id));
       btn.setAttribute("aria-pressed", selected.has(skill.id) ? "true" : "false");
-      mark.textContent = selected.has(skill.id) ? "◆" : "◇";
       state.pendingChoice.skillIds = [...selected];
       updateSummary();
     });
@@ -8089,11 +8428,12 @@ function invalidateSkillChoiceIfStale({ force = false, includeDossier = false } 
 
 function syncTableRailAccessibility() {
   const compact = typeof window.matchMedia === "function"
-    && window.matchMedia("(max-width: 760px), (max-height: 560px)").matches;
+    && window.matchMedia("(max-aspect-ratio: 11/10), (max-height: 520px)").matches;
   const skillsEnabled = state.skillMode === "abyss";
   const intelOpen = Boolean(el.opponentSkillField?.classList.contains("is-mobile-open"));
   const feedOpen = Boolean(el.tableTelemetry?.classList.contains("is-feed-open"));
   const intelHidden = !skillsEnabled || !intelOpen;
+  // On a wide table the last lines are always on show; elsewhere the panel has to be opened.
   const feedHidden = !skillsEnabled || (compact && !feedOpen);
   if (el.opponentSkillField) {
     el.opponentSkillField.inert = intelHidden;
@@ -8176,6 +8516,11 @@ el.btnCloseSkillFeed?.addEventListener("click", () => {
   }
 });
 el.btnHandHistory?.addEventListener("click", openHandHistoryModal);
+// Upright phones have no room for the history in the bar; there it is part of the feed.
+el.btnFeedHistory?.addEventListener("click", () => {
+  toggleTableRail("feed");
+  openHandHistoryModal();
+});
 el.btnHistoryClose?.addEventListener("click", closeHandHistoryModal);
 el.btnSettleClose?.addEventListener("click", () => {
   const fromHistory = state.settleReviewFromHistory;
@@ -8208,11 +8553,11 @@ document.addEventListener("click", (event) => {
       closeOpponentEnergyPop();
     }
   }
-  if (!el.opponentSkillField?.classList.contains("is-mobile-open")) return;
+  // A press beside an open panel closes it.
   if (event.target.closest?.(".modal-layer")) return;
-  if (el.opponentSkillField.contains(event.target)) return;
-  if (el.btnToggleOpponentIntel?.contains(event.target)) return;
-  toggleTableRail("intel");
+  const outside = (...nodes) => !nodes.some((node) => node?.contains(event.target));
+  if (el.opponentSkillField?.classList.contains("is-mobile-open") && outside(el.opponentSkillField, el.btnToggleOpponentIntel)) toggleTableRail("intel");
+  if (el.tableTelemetry?.classList.contains("is-feed-open") && outside(el.skillBroadcast, el.btnToggleSkillFeed)) toggleTableRail("feed");
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;

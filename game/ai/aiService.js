@@ -33,12 +33,12 @@ function cleanLine(text, limit = SAY_LIMIT) {
 }
 
 /** Turns the model's answer into a legal action, or null when it cannot be used. */
-function readDecision(answer, legal) {
+function readDecision(answer, legal, speech = false) {
   const word = typeof answer?.action === "string" ? answer.action.toLowerCase().replace(/[^a-z]/g, "") : "";
   // Other names for the same thing: opening is a "bet", and calling nothing is a check.
   const action = word === "bet" ? "raise" : word === "call" && legal.toCall === 0 ? "check" : word;
   if (!legal.actions.includes(action)) return null;
-  const say = cleanLine(answer.say);
+  const say = speech ? cleanLine(answer.say) : "";
   if (action !== "raise") return { action, say };
   const amount = Math.round(Number(answer.amount));
   if (!Number.isFinite(amount)) return null;
@@ -65,8 +65,9 @@ async function refusal(response) {
 
 /** One model: its own daily count and its own pause, so trouble with one leaves the others playing. */
 class ModelClient {
-  constructor(config, { logger, fetchImpl, now }) {
+  constructor(config, { speech, logger, fetchImpl, now }) {
     this.config = config;
+    this.speech = speech;
     this.logger = logger;
     this.fetch = fetchImpl;
     this.now = now;
@@ -126,7 +127,7 @@ class ModelClient {
   roster(locale) {
     if (!this.rosters.has(locale)) {
       const asked = this.ready
-        ? this.request("names", buildNamingMessages(NAMES_WANTED, locale), "low", (answer) => {
+        ? this.request("names", buildNamingMessages(NAMES_WANTED, locale, this.speech), "low", (answer) => {
           const characters = readCharacters(answer);
           return characters.length ? characters : null;
         })
@@ -146,10 +147,11 @@ class AiService {
   constructor({ logger, config = readAiConfig(), fetchImpl = globalThis.fetch, now = Date.now, random = Math.random }) {
     this.random = random;
     this.maxConcurrent = config.maxConcurrent;
+    this.speech = config.speech;
     this.running = 0;
     this.clients = new Map(config.models
       .filter((model) => model.apiKey)
-      .map((model) => [model.id, new ModelClient(model, { logger, fetchImpl, now })]));
+      .map((model) => [model.id, new ModelClient(model, { speech: config.speech, logger, fetchImpl, now })]));
   }
 
   /** The models that have a key, for the invite buttons. Empty: no AI players are offered. */
@@ -166,7 +168,7 @@ class AiService {
   }
 
   /**
-   * A nickname, playing style and way of talking the model made up for itself, or null when it
+   * A nickname and playing style (and a way of talking) the model made up for itself, or null when it
    * did not come up with any. `takenNames` is read once the names are here.
    */
   async character(modelId, locale, takenNames) {
@@ -182,7 +184,7 @@ class AiService {
     if (live && client?.ready && this.running < this.maxConcurrent) {
       this.running += 1;
       const decision = await client
-        .request("turn", buildMessages(view, equity, character, locale), client.config.effort, (answer) => readDecision(answer, view.legal))
+        .request("turn", buildMessages(view, equity, character, locale, this.speech), client.config.effort, (answer) => readDecision(answer, view.legal, this.speech))
         .finally(() => { this.running -= 1; });
       if (decision) return { ...decision, source: "ai" };
     }

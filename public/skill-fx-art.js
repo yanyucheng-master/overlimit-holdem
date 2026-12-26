@@ -491,8 +491,8 @@ void main(){
   if (u_b.y > 0.) { float row = floor(uv.y * 26.); float g = texture(u_noise, vec2(row / 53., floor(u_time * 24.) * .037)).b; gl = (g - .5) * step(.62, g) * u_b.y / u_rect.z; uv.x += gl; }
   vec4 t = front ? texture(u_tex, uv) : texture(u_tex2, uv);
   if (u_b.y > 0.) { float s = u_b.y * .22 / u_rect.z; t.r = front ? texture(u_tex, uv + vec2(s, 0.)).r : t.r; t.b = front ? texture(u_tex, uv - vec2(s, 0.)).b : t.b; }
-  float d = box(v_p, u_rect.zw * .5, 11. * u_rect.z / 58.3); float m = smoothstep(.8, -.8, d); vec3 c = t.rgb;
-  if (front && u_b.x < 1.) { float ink = 1. - smoothstep(.55, .92, min(c.r, min(c.g, c.b)) + abs(c.r - c.b) * -.2); float gone = smoothstep(u_b.x - .12, u_b.x + .06, texture(u_noise, uv * .55 + u_seed).r); c = mix(c, vec3(.9, .93, .99), ink * gone); }
+  float d = box(v_p, u_rect.zw * .5, .09 * u_rect.z); float m = smoothstep(.8, -.8, d); vec3 c = t.rgb;
+  if (front && u_b.x < 1.) { float ink = 1. - smoothstep(.55, .92, min(c.r, min(c.g, c.b)) + abs(c.r - c.b) * -.2); float gone = smoothstep(u_b.x - .12, u_b.x + .06, texture(u_noise, uv * .55 + u_seed).r); c = mix(c, vec3(.969, .965, .988), ink * gone); }
   float lum = dot(c, vec3(.3, .59, .11)); c = mix(c, vec3(lum) * .72, u_a.z); float lt = .74 + .3 * sat(dot(normalize(v_n) * (front ? 1. : -1.), normalize(vec3(-.35, -.5, .85)))); c *= lt; c += vec3(1.) * exp(-pow((uv.x + uv.y * .45 - u_b.z * 2.) * 6., 2.)) * .4 * step(.001, u_b.z); c *= u_a.y;
   float al = m;
   if (u_a.w > 0.) { float sc = .78 + .22 * sin(v_p.y * 2.4 - u_time * 22.); float fl = .9 + .1 * sin(u_time * 71.); vec3 hc = (u_c0 * (lum * .95 + .07) + u_c1 * smoothstep(-5., 0., d) * 1.1) * sc * fl; c = mix(c, hc, u_a.w); al = mix(m, m * (.32 + lum * .3), u_a.w); }

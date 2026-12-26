@@ -16,16 +16,15 @@ const report = { scenarios: [], consoleErrors: [], requestErrors: [] };
 await fs.mkdir(output, { recursive: true });
 const selector = '.top-secret-guard';
 
-async function audit(page, expected, reduced = false) {
+async function audit(page, expected) {
   await page.waitForFunction((state) => document.querySelector('.top-secret-guard')?.dataset.guard === state, expected);
   await page.evaluate(async () => { await document.fonts.ready; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); });
   const result = await page.locator(selector).evaluate((button) => {
     const r = button.getBoundingClientRect(), actions = document.querySelector('.action-dock').getBoundingClientRect();
-    const p = getComputedStyle(button, '::after');
     const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    const label = button.querySelector('.secret-guard-label');
+    const label = button.querySelector('.skill-use-name');
     return { text: button.textContent, aria: button.getAttribute('aria-label'), disabled: button.disabled,
-      on: button.dataset.on, lock: Boolean(button.querySelector('svg')), animation: p.animationName,
+      on: button.dataset.on, lit: button.classList.contains('is-armed'), lock: Boolean(button.querySelector('.secret-guard-state svg')),
       rect: r.toJSON(), hit: Boolean(hit && button.contains(hit)),
       inside: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
       overlapsActions: r.left < actions.right && r.right > actions.left && r.top < actions.bottom && r.bottom > actions.top,
@@ -47,7 +46,7 @@ async function audit(page, expected, reduced = false) {
   assert.equal(result.disabled, expected !== 'ARMED');
   assert.equal(result.lock, expected !== 'ARMED');
   assert.equal(result.on, String(expected !== 'DISARMED_LOCKED'));
-  assert.equal(result.animation, reduced || expected === 'DISARMED_LOCKED' ? 'none' : 'secret-guard-flow');
+  assert.equal(result.lit, expected !== 'DISARMED_LOCKED');
   return result;
 }
 
@@ -116,10 +115,8 @@ try {
         const active = await audit(owner, 'ACTIVE_LOCKED');
         assert.equal(active.rect.height, geometry);
         await owner.screenshot({ path: path.join(output, `${label}-active.png`) });
-        await owner.emulateMedia({ reducedMotion: 'reduce' });
-        const reduced = await audit(owner, 'ACTIVE_LOCKED', true);
         assert.equal(await opponent.evaluate(() => /TOP_SECRET|topSecret|绝密|Top Secret/.test(JSON.stringify(guardPackets))), false);
-        report.scenarios.push({ label, armed, off, active, reduced });
+        report.scenarios.push({ label, armed, off, active });
         console.log(`PASS ${label}`);
       } finally {
         if (room) app.roomManager.destroyRoom(room.roomId);

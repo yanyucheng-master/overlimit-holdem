@@ -1,7 +1,7 @@
 // 桌面字号审计（Steam / Steam Deck 字号下限）。
 //
 // 在桌面 CSS 视口（默认 1280×800，即 Steam Deck；桌面版更大的窗口会整体等比放大）下，
-// 依次打开大厅、设置、规则手册、技能构筑、技能详情、牌桌（含构筑情报、加注面板）、结算面板、历史记录，
+// 依次打开大厅、设置、规则手册、技能构筑（含技能详情）、牌桌（含构筑情报）、结算面板、历史记录，
 // 统计所有可见文字（包括 aria-hidden 的装饰文字）的实际渲染字号。
 //
 // 失败条件：
@@ -47,7 +47,7 @@ function collectText() {
     seen.add(element);
     if (element.closest(".sr-only,[hidden],template,script,style,noscript")) continue;
     const rect = element.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) continue;
+    if (rect.width < 2 || rect.height < 2) continue; // 含只给读屏用的 1px 文字
     if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth) continue;
     let hidden = false;
     for (let node = element; node; node = node.parentElement) {
@@ -59,6 +59,7 @@ function collectText() {
     }
     if (hidden) continue;
     const style = getComputedStyle(element);
+    if (parseFloat(style.fontSize) === 0) continue; // 文字换成了图标
     const layoutHeight = element.offsetHeight || rect.height;
     const scale = layoutHeight ? rect.height / layoutHeight : 1;
     const size = parseFloat(style.fontSize) * (Number.isFinite(scale) && scale > 0 ? scale : 1);
@@ -161,12 +162,17 @@ try {
       });
       await step("lab", async () => {
         await lobby.openLobbyLab(page);
+        // 右侧详情跟着焦点走；窗口太窄时改用弹窗。
+        await page.locator("#skill-lab-catalog .skill-card-select").first().focus();
         await snap("lab");
-        await page.locator("#skill-lab-catalog .skill-zoom-button").first().click();
-        await page.locator("#skill-preview-modal:not(.hidden)").waitFor();
-        await snap("skill-preview");
-        await page.keyboard.press("Escape");
-        await page.waitForTimeout(300);
+        const zoom = page.locator("#skill-lab-catalog .skill-zoom-button").first();
+        if (await zoom.isVisible()) {
+          await zoom.click();
+          await page.locator("#skill-preview-modal:not(.hidden)").waitFor();
+          await snap("skill-preview");
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(300);
+        }
         await page.keyboard.press("Escape");
         await page.waitForSelector("#screen-auth.active");
       });
@@ -183,9 +189,6 @@ try {
         await page.click("#btn-toggle-opponent-intel");
         await snap("table-intel");
         await page.click("#btn-toggle-opponent-intel");
-        await page.click("#btn-raise-options").catch(() => {});
-        await snap("table-raise");
-        await page.keyboard.press("Escape");
         let settled = false;
         for (let turn = 0; turn < 200 && !settled; turn += 1) {
           const state = await actionState(page);

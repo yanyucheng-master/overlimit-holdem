@@ -140,7 +140,8 @@
 
   function centerOf(element, fallback) {
     if (!isElement(element)) return fallback;
-    const rect = element.getBoundingClientRect();
+    // A player's zone covers the whole table; what the player takes up is marked inside it.
+    const rect = (element.querySelector?.(':scope > [data-fx-spot="seat"]') || element).getBoundingClientRect();
     return {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
@@ -166,7 +167,6 @@
     constructor(options = {}) {
       this.options = options;
       this.effectLayer = options.effectLayer || null;
-      this.stateLayer = options.stateLayer || null;
       this.stage = options.stage || null;
       this.getAnchors = typeof options.getAnchors === "function" ? options.getAnchors : () => ({});
       this.getAnchor = typeof options.getAnchor === "function"
@@ -194,7 +194,6 @@
       this.dedupeKeys = new Set();
       this.dedupeOrder = [];
       this.recentFingerprints = new Map();
-      this.stateDescriptors = [];
       this.boundRefresh = () => this.refreshPositions();
       if (typeof window !== "undefined" && !this.isHudLane) {
         window.addEventListener("resize", this.boundRefresh, { passive: true });
@@ -206,7 +205,7 @@
     // the main stage. They belong to one HUD spot and must not wait for the table.
     hud() {
       if (!this.hudLane) {
-        this.hudLane = new SkillFxManager({ ...this.options, stateLayer: null, isHudLane: true });
+        this.hudLane = new SkillFxManager({ ...this.options, isHudLane: true });
         this.hudLane.mainLane = this;
         this.hudLane.pauseUntil = this.pauseUntil;
       }
@@ -529,38 +528,34 @@
       const plate = this.platePosition(job, layerRect);
       set("--fx-plate-x", plate.x);
       set("--fx-plate-y", plate.y);
+      set("--fx-plate-w", plate.w || layerRect.width);
       node.dataset.plate = plate.slot;
     }
 
-    // The plate names who did what without covering the board: beside the caster
-    // on the table, in the free strip of the header during settlement.
+    // The plate names who did what without covering a card. The page marks where that
+    // is on the table (.fx-spot in table.css); a settlement has a free strip in its header.
     platePosition(job, layerRect) {
-      const local = (rect) => ({ l: rect.left - layerRect.left, t: rect.top - layerRect.top, r: rect.right - layerRect.left, b: rect.bottom - layerRect.top, x: rect.left + rect.width / 2 - layerRect.left });
-      const read = (name) => { const node = this.getAnchor(name); if (!isElement(node)) return null; const rect = node.getBoundingClientRect(); return rect.width > 1 && rect.height > 1 ? local(rect) : null; };
       const { event } = job;
-      const compact = layerRect.width < 721;
-      if (event.context === "settlement") {
-        const header = read("settleHeader");
-        if (header) return { slot: "settlement", x: compact ? (header.l + header.r) / 2 + 12 : (header.l + header.r) / 2, y: (header.t + header.b) / 2 };
-      }
-      const board = read("community"), pot = read("pot");
-      const x = board ? (compact ? layerRect.width / 2 : board.x) : layerRect.width / 2;
+      const read = (name) => { const node = this.getAnchor(name); if (!isElement(node)) return null; const rect = node.getBoundingClientRect(); return rect.width > 1 && rect.height > 1 ? { x: rect.left + rect.width / 2 - layerRect.left, y: rect.top + rect.height / 2 - layerRect.top, w: rect.width } : null; };
+      const own = event.casterId === event.viewerId;
+      const settling = event.context === "settlement";
+      const compact = layerRect.width < 721 || layerRect.height < 521;
+      // Upright the plate stands in front of the seats, elsewhere beside the cards.
+      const upright = layerRect.width * 10 < layerRect.height * 11;
       if (this.isHudLane) {
-        const own = event.casterId === event.viewerId, panel = read(own ? "self" : "opponent"), gap = compact ? 44 : 52;
-        if (event.context === "settlement") return { slot: "hud", x: layerRect.width / 2, y: layerRect.height - gap };
-        return { slot: "hud", x: panel ? panel.x : x, y: panel ? (own ? panel.t - gap : panel.b + gap) : layerRect.height * 0.7 };
+        // Upright a note has the same place as a plate; if one stands there it takes the other.
+        const taken = upright && this.mainLane?.activeNode?.dataset.plate === (own ? "self" : "opponent");
+        const spot = settling ? { x: layerRect.width / 2, y: layerRect.height - (compact ? 44 : 52) } : read(own !== taken ? "selfNote" : "opponentNote");
+        return { slot: "hud", x: layerRect.width / 2, y: layerRect.height * 0.7, ...spot };
       }
-      const mine = event.casterId === event.viewerId || event.casterId === "PUBLIC_RESULT" || job.neutralResult === true;
-      // Scenes that happen in front of the caster's own seat leave that strip to the scene.
-      const away = !job.neutralResult && (typeof job.profile.plateAway === "function" ? job.profile.plateAway(event) : job.profile.plateAway === true);
-      if (mine !== away) {
-        const panel = read("self");
-        const top = board ? board.b : layerRect.height * 0.55, bottom = panel ? panel.t : layerRect.height * 0.82;
-        return { slot: "self", x, y: top + (bottom - top) * (compact ? 0.44 : 0.5) };
-      }
-      const panel = read("opponent");
-      const top = panel ? panel.b : layerRect.height * 0.18, bottom = pot ? pot.t : layerRect.height * 0.4;
-      return { slot: "opponent", x, y: top + (bottom - top) * 0.5 };
+      const header = settling && read("settleHeader");
+      if (header) return { slot: "settlement", x: header.x + (compact ? 12 : 0), y: header.y };
+      const mine = own || event.casterId === "PUBLIC_RESULT" || job.neutralResult === true;
+      // Scenes that happen in front of a seat get that strip, and the plate changes sides.
+      const { plateAway } = job.profile;
+      const away = upright && !job.neutralResult && (typeof plateAway === "function" ? plateAway(event) : plateAway === true);
+      const slot = mine !== away ? "self" : "opponent";
+      return { slot, x: layerRect.width / 2, y: layerRect.height * (slot === "self" ? 0.68 : 0.3), ...read(slot + "Plate") };
     }
 
     buildEffectNode(job) {
@@ -686,12 +681,11 @@
           this.activeJob
         );
       }
-      this.positionStateMarkers();
       this.hudLane?.refreshPositions();
     }
 
     pause(ms, { clear = false } = {}) {
-      if (clear) this.clear({ keepStates: true });
+      if (clear) this.clear();
       this.pauseUntil = Math.max(this.pauseUntil, Date.now() + Math.max(0, Number(ms) || 0));
       this.hudLane?.pause(ms, { clear });
     }
@@ -702,44 +696,7 @@
         || Boolean(this.hudLane?.isPlaying(id));
     }
 
-    syncStates(descriptors = []) {
-      if (!this.stateLayer) return;
-      const safe = Array.isArray(descriptors)
-        ? descriptors.filter((item) => item && item.key && isElement(item.targetElement)).slice(0, 8)
-        : [];
-      const signature = safe.map((item) => `${item.key}:${item.label}:${item.tone}`).join("|");
-      if (this.stateLayer.dataset.signature === signature) {
-        this.stateDescriptors = safe;
-        this.positionStateMarkers();
-        return;
-      }
-      this.stateLayer.dataset.signature = signature;
-      this.stateDescriptors = safe;
-      this.stateLayer.textContent = "";
-      safe.forEach((descriptor) => {
-        const marker = makeAtom("span", "skill-state-marker", descriptor.label);
-        marker.dataset.stateKey = cleanToken(descriptor.key).toLowerCase();
-        marker.dataset.tone = cleanToken(descriptor.tone || "cyan").toLowerCase();
-        marker.setAttribute("aria-hidden", "true");
-        this.stateLayer.appendChild(marker);
-      });
-      this.positionStateMarkers();
-    }
-
-    positionStateMarkers() {
-      if (!this.stateLayer) return;
-      const layerRect = this.stateLayer.getBoundingClientRect();
-      [...this.stateLayer.children].forEach((marker, index) => {
-        const descriptor = this.stateDescriptors[index];
-        if (!descriptor) return;
-        const rect = descriptor.targetElement.getBoundingClientRect();
-        const offset = Number(descriptor.offset || 0);
-        marker.style.setProperty("--state-x", `${rect.right - layerRect.left - 8}px`);
-        marker.style.setProperty("--state-y", `${rect.top - layerRect.top + 12 + offset}px`);
-      });
-    }
-
-    clear({ keepStates = false } = {}) {
+    clear() {
       if (this.timer) clearTimeout(this.timer);
       this.timer = 0;
       const dropped = [this.activeJob, ...this.queue].filter(Boolean);
@@ -754,8 +711,7 @@
       this.activeDeadline = 0;
       this.pauseUntil = 0;
       this.syncLayerOrder();
-      this.hudLane?.clear({ keepStates: true });
-      if (!keepStates) this.syncStates([]);
+      this.hudLane?.clear();
       dropped.forEach((job) => this.releaseAfterEffect(job));
     }
 

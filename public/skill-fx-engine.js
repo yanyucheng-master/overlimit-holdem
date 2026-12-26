@@ -1,9 +1,10 @@
 (function initSkillFxEngine(root, factory) {
   const artApi = root?.OverlimitSkillFxArt || (typeof require === "function" ? require("./skill-fx-art") : null);
-  const api = factory(root, artApi);
+  const cardApi = root?.OverlimitCardArt || (typeof require === "function" ? require("./card-art") : null);
+  const api = factory(root, artApi, cardApi);
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.OverlimitSkillFxEngine = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function buildSkillFxEngine(root, art) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function buildSkillFxEngine(root, art, cardArt) {
   "use strict";
 
   /* Skill FX engine: one transparent WebGL2 canvas over the live page.
@@ -602,77 +603,15 @@
     }
   }
 
-  // ---- card artwork (matches .card in style.css) ------------------------------
-  const SUITS = { S: "♠", H: "♥", C: "♣", D: "♦" };
+  // ---- cards --------------------------------------------------------------------
+  // Drawn by card-art.js, like the cards on the page, so a card that changes hands
+  // between page and canvas does not change its look.
   function parseCard(card) {
-    if (!card) return null;
-    const code = String(typeof card === "string" ? card : card.code || "").toUpperCase();
-    const match = /^([SHCD])([2-9TJQKA])$/.exec(code);
-    return match
-      ? { code, suit: match[1], rank: match[2] === "T" ? "10" : match[2], red: match[1] === "H" || match[1] === "D" }
-      : null;
+    const parsed = card ? cardArt.parse(card) : null;
+    return parsed ? { ...parsed, rank: parsed.rank === "T" ? "10" : parsed.rank } : null;
   }
-  const CARD_PX = [232, 330];
-  function paintFace(c, w, h, card, top = 0) {
-    const g = c.createLinearGradient(w * 0.1, top, w * 0.85, top + h);
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(1, "#d9e5fd");
-    c.fillStyle = g;
-    c.fillRect(0, top, w, h);
-    c.strokeStyle = "rgba(220,232,255,.95)";
-    c.lineWidth = 5;
-    c.strokeRect(2, top + 2, w - 4, h - 4);
-    c.strokeStyle = "rgba(75,104,165,.18)";
-    c.lineWidth = 3;
-    c.beginPath();
-    if (c.roundRect) c.roundRect(15, top + 15, w - 30, h - 30, 38);
-    else c.rect(15, top + 15, w - 30, h - 30);
-    c.stroke();
-    if (!card) return;
-    c.fillStyle = card.red ? "#c51f47" : "#111a35";
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.font = `900 ${Math.round(w * 0.43)}px "Barlow", "Noto Sans SC", "Segoe UI", sans-serif`;
-    c.fillText(card.rank, w / 2, top + h * 0.268);
-    c.font = `900 ${Math.round(w * 0.45)}px "Barlow", "Noto Sans SC", "Segoe UI Symbol", sans-serif`;
-    c.fillText(SUITS[card.suit], w / 2, top + h * 0.755);
-  }
-  function paintBack(c, w, h) {
-    c.fillStyle = "#101635";
-    c.fillRect(0, 0, w, h);
-    c.save();
-    c.translate(w / 2, h / 2);
-    c.rotate(Math.PI / 4);
-    for (let i = -20; i < 20; i += 1) {
-      c.fillStyle = i % 2 ? "#11183e" : "#1a2660";
-      c.fillRect(-400, i * 32, 800, 32);
-    }
-    c.strokeStyle = "rgba(65,232,255,.26)";
-    c.lineWidth = 3;
-    for (let i = -8; i < 9; i += 1) {
-      c.beginPath();
-      c.moveTo(-400, i * 51);
-      c.lineTo(400, i * 51);
-      c.stroke();
-    }
-    c.strokeStyle = "rgba(255,66,208,.2)";
-    for (let i = -8; i < 9; i += 1) {
-      c.beginPath();
-      c.moveTo(i * 51, -400);
-      c.lineTo(i * 51, 400);
-      c.stroke();
-    }
-    c.restore();
-    c.strokeStyle = "rgba(81,221,255,.75)";
-    c.lineWidth = 6;
-    c.strokeRect(3, 3, w - 6, h - 6);
-    c.strokeStyle = "rgba(5,8,24,.85)";
-    c.lineWidth = 11;
-    c.strokeRect(11, 11, w - 22, h - 22);
-    c.strokeStyle = "rgba(65,232,255,.4)";
-    c.lineWidth = 3;
-    c.strokeRect(17, 17, w - 34, h - 34);
-  }
+  const CARD_PX = [240, 336];
+  const { paintFace, paintBack } = cardArt;
 
   // ---- scene context ----------------------------------------------------------
   // Cards are measured where they rest, not where a deal or highlight animation
@@ -710,9 +649,11 @@
       this.post = { bloom: 0.9, exposure: 1.25, alpha: 1 };
       this.w = this.r.cssW;
       this.h = this.r.cssH;
-      this.mobile = this.w < 721;
-      // Authored for a 1440x900 table; phones shrink gently so shapes stay readable.
-      this.u = clamp(Math.min(this.w / 1180, this.h / 860), this.mobile ? 0.62 : 0.72, 1.45);
+      const sideways = this.h < 521;
+      this.mobile = this.w < 721 || sideways;
+      // Authored for a 1440x900 table; phones shrink gently so shapes stay readable. A phone
+      // on its side has the smallest table of all.
+      this.u = clamp(Math.min(this.w / 1180, this.h / 860), sideways ? 0.5 : this.mobile ? 0.62 : 0.72, 1.45);
       this.seed = run.seed;
       this.random = mulberry32(Math.floor(run.seed * 1e9));
       Object.assign(this, run.env);
@@ -727,7 +668,9 @@
     box(name) {
       const key = typeof name === "string" ? name : null;
       if (key && this.boxes.has(key)) return this.boxes.get(key);
-      const node = key ? this.el(key) : name;
+      const anchor = key ? this.el(key) : name;
+      // A player's zone covers the whole table; what the player takes up is marked inside it.
+      const node = anchor?.querySelector?.(':scope > [data-fx-spot="seat"]') || anchor;
       const base = this.run.stage.origin;
       let out = null;
       if (node && typeof node.getBoundingClientRect === "function") {
@@ -977,7 +920,7 @@
     faceTexture(card) {
       const parsed = parseCard(card);
       return this.r.texture("face:" + (parsed?.code || "blank"), CARD_PX[0], CARD_PX[1], (c, w, h) =>
-        paintFace(c, w, h, parsed),
+        paintFace(c, w, h, parsed?.code),
       );
     }
     backTexture() {
@@ -988,7 +931,7 @@
         "reel:" + codes.join(""),
         CARD_PX[0],
         CARD_PX[1] * codes.length,
-        (c, w) => codes.forEach((code, i) => paintFace(c, w, CARD_PX[1], parseCard(code), i * CARD_PX[1])),
+        (c, w) => codes.forEach((code, i) => paintFace(c, w, CARD_PX[1], code, i * CARD_PX[1])),
         { wrap: true },
       );
     }

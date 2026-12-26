@@ -9,16 +9,18 @@ const OUTPUT = path.resolve(process.env.VISUAL_QUALITY_DIR || "artifacts/visual-
 const KEY = "abyss_ui_settings_v2";
 const retained = {
   language: "en-US", languageChosen: true, sfx: 35, music: 60,
-  allInStyle: "royal", proPlayerMode: true, proFontStyle: "chrome", skillExpertText: true,
+  allInStyle: "royal", skillExpertText: true,
 };
+// Settings that no longer exist; they must disappear from the saved copy.
+const removed = { proPlayerMode: true, proFontStyle: "chrome" };
 const cases = [
   { name: "first-visit", quality: "high" },
   { name: "system-default", reduced: true, quality: "low" },
-  { name: "legacy-medium", saved: { ...retained, animation: "medium" }, quality: "low" },
-  { name: "legacy-motion", saved: { ...retained, animation: "high", reduceMotion: true }, quality: "low" },
-  { name: "legacy-performance", saved: { ...retained, animation: "high", lowPerformance: true }, quality: "low" },
-  { name: "explicit-high-over-system", reduced: true, saved: { ...retained, animation: "high" }, quality: "high" },
-  { name: "explicit-low", saved: { ...retained, animation: "low" }, quality: "low" },
+  { name: "legacy-medium", saved: { ...retained, ...removed, animation: "medium" }, quality: "low" },
+  { name: "legacy-motion", saved: { ...retained, ...removed, animation: "high", reduceMotion: true }, quality: "low" },
+  { name: "legacy-performance", saved: { ...retained, ...removed, animation: "high", lowPerformance: true }, quality: "low" },
+  { name: "explicit-high-over-system", reduced: true, saved: { ...retained, ...removed, animation: "high" }, quality: "high" },
+  { name: "explicit-low", saved: { ...retained, ...removed, animation: "low" }, quality: "low" },
   { name: "malformed-storage", reduced: true, raw: "{", quality: "low" },
   { name: "invalid-array", raw: "[]", quality: "high" },
   { name: "blocked-storage", reduced: true, blocked: true, quality: "low" },
@@ -36,13 +38,11 @@ async function inspect(page) {
       options: [...document.getElementById("setting-animation").options].map((option) => option.value),
       obsoleteControls: document.querySelectorAll("#setting-reduce-motion, #setting-low-performance, #skill-fx-gallery-reduced").length,
       galleryOptions: [...document.getElementById("skill-fx-gallery-quality").options].map((option) => option.value),
-      backdropFilter: style.backdropFilter,
-      animationName: style.animationName,
-      animationDuration: style.animationDuration,
-      modalTransition: getComputedStyle(document.getElementById("settings-modal")).transitionDuration,
-      panelTransition: style.transitionDuration,
-      panelTransform: style.transform,
-      motionFactor: getComputedStyle(document.body).getPropertyValue("--motion-factor").trim(),
+      background: style.backgroundColor,
+      animation: `${style.animationName} ${style.animationDuration}`,
+      transitions: [...new Set([modal, document.getElementById("settings-modal"), document.getElementById("btn-settings")]
+        .flatMap((node) => getComputedStyle(node).transitionDuration.split(", ")))],
+      nebula: getComputedStyle(document.querySelector(".world-vortex i")).animationDuration,
       stored,
     };
   }, KEY);
@@ -54,16 +54,14 @@ function assertQuality(actual, expected) {
   assert.deepEqual(actual.options, ["high", "low"]);
   assert.deepEqual(actual.galleryOptions, ["high", "low"]);
   assert.equal(actual.obsoleteControls, 0);
-  assert.equal(actual.motionFactor, "1");
+  assert.match(actual.background, /^rgb\(/, "the dialog is opaque");
   if (expected === "low") {
-    assert.equal(actual.backdropFilter, "none");
-    assert.equal(actual.animationName, "none");
-    assert.equal(actual.modalTransition, "0.08s");
-    assert.equal(actual.panelTransition, "0.08s, 0.08s");
-    assert.equal(actual.panelTransform, "none");
+    assert.equal(actual.animation, "visual-low-fade 0.08s");
+    assert.deepEqual(actual.transitions, ["0.08s"]);
+    assert.ok(parseFloat(actual.nebula) <= 0.001, "the nebula stands still");
   } else {
-    assert.notEqual(actual.backdropFilter, "none");
-    assert.notEqual(actual.animationName, "visual-low-fade");
+    assert.equal(actual.animation, "sheet-in 0.24s");
+    assert.ok(parseFloat(actual.nebula) > 10, "the nebula drifts");
   }
 }
 
@@ -108,6 +106,7 @@ try {
         assert.equal(initial.stored.animation, sample.quality);
         assert.equal("reduceMotion" in initial.stored, false);
         assert.equal("lowPerformance" in initial.stored, false);
+        Object.keys(removed).forEach((key) => assert.equal(key in initial.stored, false, key));
         if (sample.saved) {
           for (const [key, value] of Object.entries(retained)) assert.equal(initial.stored[key], value, key);
         }

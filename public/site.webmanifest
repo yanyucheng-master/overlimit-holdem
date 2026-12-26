@@ -4,8 +4,8 @@
   "description": "2–6 人实时联机德州扑克，可选高爆发牌与超限技能。",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#0a0c10",
+  "background_color": "#070710",
+  "theme_color": "#070710",
   "icons": [
     {
       "src": "./assets/overlimit-holdem-icon-192.png",

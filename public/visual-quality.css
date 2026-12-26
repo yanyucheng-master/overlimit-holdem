@@ -24,11 +24,6 @@ html[data-animation="low"] .toast {
   animation: visual-low-fade 80ms ease-out both !important;
 }
 
-/* Opaque dialog surfaces replace blur without exposing distracting text behind. */
-html[data-animation="low"] .modal-panel {
-  background: #10141c !important;
-}
-
 html[data-animation="low"] button:hover,
 html[data-animation="low"] button:active {
   transform: none !important;

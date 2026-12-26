@@ -39,6 +39,8 @@ function readAiConfig(env = process.env) {
   const text = (name, fallback = "") => (env[name] || "").trim() || fallback;
   return Object.freeze({
     maxConcurrent: number(env.GAME_AI_MAX_CONCURRENT, 8, 1, 64),
+    // AI players play without talking. Set GAME_AI_SPEECH=on to let them say a line now and then.
+    speech: text("GAME_AI_SPEECH").toLowerCase() === "on",
     models: MODELS.map((spec) => {
       const apiKey = text(`${spec.env}_API_KEY`);
       return Object.freeze({

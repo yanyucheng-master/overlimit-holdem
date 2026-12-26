@@ -13,9 +13,8 @@ describe("frontend DOM contract", () => {
   const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
   const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
   const rulebookData = fs.readFileSync(path.join(publicDir, "rulebook-data.js"), "utf8");
-  const style = fs.readFileSync(path.join(publicDir, "style.css"), "utf8");
-  const salon = fs.readFileSync(path.join(publicDir, "salon.css"), "utf8");
-  const tableV2 = fs.readFileSync(path.join(publicDir, "table-v2.css"), "utf8");
+  const sheet = (name) => fs.readFileSync(path.join(publicDir, `${name}.css`), "utf8");
+  const [base, controls, table, dialogs, allIn] = ["base", "controls", "table", "dialogs", "allin-fx"].map(sheet);
   const skillEffects = fs.readFileSync(path.join(publicDir, "skill-effects.css"), "utf8");
   const skillFxProfiles = fs.readFileSync(path.join(publicDir, "skill-fx-profiles.js"), "utf8");
   const skillFxManager = fs.readFileSync(path.join(publicDir, "skill-fx-manager.js"), "utf8");
@@ -39,8 +38,8 @@ describe("frontend DOM contract", () => {
   });
 
   test("技能构筑玩家文案与 1–4 / 负载 8 配置保持一致", () => {
-    expect(html).toContain('id="skill-lab-hint" class="skill-lab-hint">1–4 个 · 负载 ≤ 8</p>');
-    expect(html).toContain('id="draft-status" class="panel-tip">选择 1–4 个技能，总负载不超过 8。</p>');
+    expect(html).toMatch(/id="skill-lab-hint"[^>]*>1–4 个 · 负载 ≤ 8<\/p>/);
+    expect(html).toMatch(/id="draft-status"[^>]*>选择 1–4 个技能，总负载不超过 8。<\/p>/);
     expect(html).not.toMatch(/2[–—-]4\s*个/);
     expect(client).toContain('skillLabHint: byId("skill-lab-hint")');
     expect(client).toContain("function currentSkillBuildLimits()");
@@ -89,19 +88,30 @@ describe("frontend DOM contract", () => {
     }
     expect(depth).toBe(0);
     expect(nested).toBe(false);
-    expect(html).toContain('id="btn-back-game" class="button button-ghost back-button" aria-label="离开牌桌"');
-    expect(html).toContain('class="history-restore-icon" width="16" height="16"');
+    expect(html).toMatch(/id="btn-back-game"[^>]*aria-label="离开牌桌"/);
     expect(html).toMatch(/<span class="history-label"[^>]*>历史<\/span>/);
-    expect(tableV2).toContain(".salon-ui #screen-game .table-tools-left");
-    expect(tableV2).toContain("flex-direction: row;");
-    expect(tableV2).toContain(".salon-ui #screen-game .history-restore-icon");
     expect(client).toContain('el.btnHandHistory.removeAttribute("data-count")');
+  });
+
+  test("每个 data-icon 都有对应的图标，只有图标的按钮都有名字", () => {
+    const icons = require(path.join(publicDir, "icons.js"));
+    const named = new Set(collectMatches(html, /data-icon="([^"]+)"/g));
+    expect(named.size).toBeGreaterThan(8);
+    named.forEach((name) => expect(icons.ui(name)).toContain("<svg"));
+    [...html.matchAll(/<button\b[^>]*class="[^"]*icon-button[^"]*"[^>]*>/g)].forEach(([tag]) => expect(tag).toMatch(/aria-label="/));
+  });
+
+  test("手机技能局的历史按钮在播报里，桌边的历史按钮不会丢失入口", () => {
+    const feed = html.slice(html.indexOf('id="skill-broadcast"'), html.indexOf('id="skill-log"'));
+    expect(feed).toContain('id="btn-feed-history"');
+    expect(client).toMatch(/btnFeedHistory\?\.addEventListener\("click", \(\) => \{\s*toggleTableRail\("feed"\);\s*openHandHistoryModal\(\);/);
+    expect(table).toMatch(/\.game-screen:not\(\.no-skills\) #btn-hand-history \{ display: none; \}\s*\.game-screen:not\(\.no-skills\) \.feed-history \{ display: flex; \}/);
   });
 
   test("技能放大、四技能栏与单击加注控件已接入", () => {
     expect(html).toContain('id="skill-preview-modal"');
     expect(html).toContain('id="btn-close-skill-preview"');
-    expect(html).toContain('id="btn-raise-options"');
+    expect(html).toContain('id="raise-scale"');
     expect(html).toContain('id="deck-fx-anchor"');
     expect(client).toContain('className = "skill-zoom-button"');
     expect(client).toContain('className = "skill-selection-mark"');
@@ -112,54 +122,37 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("socket.connected &&");
   });
 
-  test("V6 牌桌保持三栏竞技结构、单层操作区与隐私安全的对手构筑入口", () => {
-    const boardStageStart = html.indexOf('<section class="table-center"');
-    const boardStageEnd = html.indexOf('</section>', boardStageStart) + '</section>'.length;
-    const boardStageMarkup = html.slice(boardStageStart, boardStageEnd);
-    expect(boardStageStart).toBeGreaterThan(-1);
-    expect(boardStageEnd).toBeGreaterThan(boardStageStart);
-    expect(boardStageMarkup).toContain('class="board-stage-line"');
-    expect(boardStageMarkup).toContain('id="phase-text"');
-    expect(boardStageMarkup).toContain('id="pot-core"');
-    expect(boardStageMarkup).toContain('id="action-countdown"');
-    expect(boardStageMarkup).toContain('id="community-cards"');
-    expect(boardStageMarkup).toContain('id="deck-fx-anchor"');
-    expect(boardStageMarkup).toContain('id="deck-stack"');
-    expect(boardStageMarkup).toContain('id="skill-fx-stage-anchor"');
-    expect(boardStageMarkup).toContain('id="action-log" class="action-log sr-only"');
-    expect(boardStageMarkup).toContain('class="turn-status"');
-    expect(boardStageMarkup).not.toContain('id="skill-hud"');
-    expect(boardStageMarkup.indexOf('id="pot-core"')).toBeLessThan(
-      boardStageMarkup.indexOf('id="community-cards"')
-    );
-    expect(boardStageMarkup.indexOf('id="action-countdown"')).toBeLessThan(
-      boardStageMarkup.indexOf('id="community-cards"')
-    );
+  test("牌桌结构：牌在桌上，人和按钮在桌外，操作区只管下注", () => {
+    const slice = (from, close, start = html.indexOf(from)) => {
+      expect(start).toBeGreaterThan(-1);
+      return html.slice(start, html.indexOf(close, start) + close.length);
+    };
+    const centre = slice('<section class="table-center"', "</section>");
+    ["phase-text", "pot-core", "community-cards", "deck-fx-anchor", "deck-stack", "skill-fx-stage-anchor", "table-effects"]
+      .forEach((id) => expect(centre).toContain(`id="${id}"`));
+    expect(centre).toContain('id="action-log" class="action-log sr-only"');
+    expect(centre).not.toMatch(/id="(?:skill-hud|action-countdown|self-cards)"/);
+    expect(centre.indexOf('id="pot-core"')).toBeLessThan(centre.indexOf('id="community-cards"'));
 
-    const telemetryStart = html.indexOf('id="table-telemetry"');
-    const telemetryEnd = html.indexOf('</aside>', telemetryStart) + '</aside>'.length;
-    const telemetryMarkup = html.slice(telemetryStart, telemetryEnd);
-    expect(telemetryEnd).toBeGreaterThan(telemetryStart);
-    expect(telemetryMarkup).toContain('id="skill-broadcast"');
-    expect(telemetryMarkup).toContain('id="skill-log"');
-    expect(telemetryMarkup).not.toContain('id="pot-core"');
-    expect(telemetryMarkup).not.toContain('id="phase-text"');
-    expect(telemetryMarkup).not.toContain('id="deck-stack"');
-    expect(telemetryMarkup).not.toContain('LIVE');
+    const dock = slice('<section class="action-dock"', "</section>");
+    ["turn-message", "action-countdown", "raise-scale", "raise-input"].forEach((id) => expect(dock).toContain(`id="${id}"`));
+    expect(dock).toContain('class="poker-actions-layer"');
+    expect(dock).not.toContain('id="skill-hud"');
 
-    const ownSkillsStart = html.indexOf('id="own-skill-arsenal"');
-    const ownSkillsEnd = html.indexOf('</aside>', ownSkillsStart) + '</aside>'.length;
-    const ownSkillsMarkup = html.slice(ownSkillsStart, ownSkillsEnd);
-    expect(ownSkillsMarkup).toContain('id="skill-hud"');
-    expect(ownSkillsMarkup).toContain('id="skill-bar"');
+    const feed = slice('<aside id="table-telemetry"', "</aside>");
+    expect(feed).toContain('id="skill-broadcast"');
+    expect(feed).toContain('id="skill-log"');
+    const skills = slice('<aside id="own-skill-arsenal"', "</aside>");
+    ["self-effects", "skill-hud", "skill-bar"].forEach((id) => expect(skills).toContain(`id="${id}"`));
 
-    const actionDockStart = html.indexOf('<section class="action-dock"');
-    const actionDockEnd = html.indexOf('</section>', actionDockStart) + '</section>'.length;
-    const actionDockMarkup = html.slice(actionDockStart, actionDockEnd);
-    expect(actionDockMarkup).toContain('class="poker-actions-layer"');
-    expect(actionDockMarkup).not.toContain('id="skill-hud"');
-    expect(actionDockMarkup).not.toContain('class="turn-status"');
+    // What a skill effect measures: each player's extent and the free places for its line.
+    ["opponent-area", "self-area"].forEach((id) => {
+      const zone = slice(`<section id="${id}"`, "</section>");
+      ["seat", "plate", "note"].forEach((spot) => expect(zone).toContain(`data-fx-spot="${spot}"`));
+    });
+  });
 
+  test("对手构筑情报：只显示已确认与推测的技能，不泄露数量和负载", () => {
     const opponentSummaryStart = html.indexOf('id="btn-toggle-opponent-intel"');
     const opponentSummaryEnd = html.indexOf('</button>', opponentSummaryStart) + '</button>'.length;
     const opponentSummaryMarkup = html.slice(opponentSummaryStart, opponentSummaryEnd);
@@ -192,66 +185,22 @@ describe("frontend DOM contract", () => {
     expect(summaryFunction).toContain('...suspectedIds.map');
     expect(summaryFunction).toContain('.filter((skillId) => !confirmedIds.includes(skillId))');
     expect(summaryFunction).toContain('"opponent-intel-tag is-" + entry.certainty');
-    expect(summaryFunction).toContain('confirmed ? "✓" : "?"');
     expect(client).toContain('function syncOpponentIntelToggleAccessibility(accessibleDetails = null)');
     expect(client).toContain('expanded ? t("intel.closeDetails") : t("intel.openDetails")');
-    expect(tableV2).toContain('.salon-ui #screen-game .opponent-intel-tags');
-    expect(tableV2).toContain('.salon-ui #screen-game .opponent-intel-tag.is-confirmed');
-    expect(tableV2).toContain('.salon-ui #screen-game .opponent-intel-tag.is-suspected');
-    expect(tableV2).toContain(
-      'body.pro-player-mode.salon-ui #screen-game .action-button .action-en'
-    );
-    expect(tableV2).toContain('TABLE V7 / ADAPTIVE TACTICAL TRAY');
-    expect(tableV2).toContain('--table-skill-tray: clamp(220px, 15vw, 238px)');
-    expect(tableV2).toContain('--table-right-rail: clamp(184px, 13vw, 214px)');
-    expect(tableV2).toContain('grid-template-columns: minmax(470px, 1fr) var(--table-right-rail)');
-    expect(tableV2).toContain('.salon-ui #screen-game .own-skill-arsenal');
-    expect(tableV2).toMatch(/TABLE V7[\s\S]*?\.own-skill-arsenal\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?bottom:\s*10px;[\s\S]*?width:\s*var\(--table-skill-tray\);[\s\S]*?height:\s*auto;/);
-    expect(tableV2).toMatch(/TABLE V7[\s\S]*?\.skill-bar\[data-count="4"\][\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\);[\s\S]*?grid-auto-rows:\s*40px;/);
-    expect(tableV2).toContain('.salon-ui #screen-game .opponent-intel-summary');
-    expect(tableV2).toContain('grid-template-columns: minmax(0, 1fr) minmax(224px, 0.36fr)');
-    expect(tableV2).toContain('.skill-bar[data-count="3"]');
-    expect(tableV2).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
-    expect(tableV2).toContain('.skill-bar[data-count="4"]');
-    expect(tableV2).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
-    expect(tableV2).toContain('--card-w: var(--table-card-w)');
-    expect(tableV2).not.toMatch(/\.self-cards \.card:nth-child\(2\)[^{]*\{[^}]*margin-left:\s*-/s);
-    expect(tableV2).toContain('bottom: calc(100% + 8px)');
-    const releaseResponsiveStart = tableV2.indexOf('/* Portrait and narrow tablets');
-    const intelDropdownStart = tableV2.lastIndexOf(
-      '.salon-ui #screen-game .opponent-skill-field {',
-      releaseResponsiveStart
-    );
-    const intelDropdownStyles = tableV2.slice(
-      intelDropdownStart,
-      tableV2.indexOf('.salon-ui #screen-game .table-telemetry {', intelDropdownStart)
-    );
-    expect(intelDropdownStyles).toContain('top: calc(100% + 7px)');
-    expect(intelDropdownStyles).toContain('clip-path: inset(0 0 100% 0 round 13px)');
-    expect(intelDropdownStyles).toContain('transform: translateY(-8px)');
-    expect(intelDropdownStyles).not.toContain('translateX');
-    expect(client).toContain('if (el.opponentSkillField.contains(event.target)) return');
-    expect(client).toContain('if (el.btnToggleOpponentIntel?.contains(event.target)) return');
+    expect(table).toContain(".opponent-intel-tag.is-suspected::after");
+    expect(client).toContain('outside(el.opponentSkillField, el.btnToggleOpponentIntel)) toggleTableRail("intel")');
+    expect(client).toContain('outside(el.skillBroadcast, el.btnToggleSkillFeed)) toggleTableRail("feed")');
     expect(client).toContain('opponentEnergy: el.opponentEnergy?.closest(".skill-energy-row") || el.opponentArea');
 
     expect(html).toContain('class="settle-community-block"');
     expect(html).toContain('class="settle-outcome"');
     expect(html).toContain('class="settle-meta-row"');
-    expect(style).toContain('SETTLEMENT V2 / DESKTOP ONE-SCREEN REVIEW');
-    expect(style).toMatch(/\.hand-settle-modal\s*\{[\s\S]*?overflow:\s*hidden;/);
-    expect(style).toMatch(/\.hand-settle-modal \.settle-panel\s*\{[\s\S]*?max-height:\s*calc\(100dvh[\s\S]*?overflow:\s*hidden;/);
-    expect(style).toMatch(/\.hand-settle-modal \.settle-hands-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,/);
-    expect(style).toMatch(/\.hand-settle-modal \.settle-chip-steps\s*\{[\s\S]*?overflow-y:\s*auto;[\s\S]*?scrollbar-gutter:\s*stable;/);
+    expect(dialogs).toMatch(/\.modal-panel \{[^}]*max-height: 100%;[^}]*overflow: auto;/);
   });
 
-  test("对手技能标记弹窗使用固定壳层和独立滚动列表", () => {
-    expect(tableV2).toContain('#skill-choice-modal[data-variant="dossier"] .skill-command-panel');
-    expect(tableV2).toContain('grid-template-rows: 56px 52px minmax(0, 1fr) 62px');
-    expect(tableV2).toContain('height: min(760px, calc(100dvh - 28px))');
-    expect(tableV2).toContain('#skill-choice-modal[data-variant="dossier"] .skill-choice-body');
-    expect(tableV2).toContain('scrollbar-gutter: stable');
-    expect(tableV2).toContain('grid-auto-rows: 58px');
-    expect(tableV2).toContain('grid-auto-rows: 52px');
+  test("选择技能目标时标题和按钮固定，只有列表滚动", () => {
+    expect(dialogs).toMatch(/\.skill-command-panel \{[^}]*grid-template-rows: auto auto minmax\(0, 1fr\) auto;/);
+    expect(dialogs).toMatch(/\.skill-choice-body \{[^}]*overflow-y: auto;/);
     expect(client).toContain('el.skillChoiceBody.scrollTop = 0');
     expect(client).toContain('focus({ preventScroll: true })');
   });
@@ -296,19 +245,14 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("openSkillsFromQuickStart");
     expect(html).toMatch(/id="lobby-navigation"[\s\S]*id="btn-open-quickstart"/);
     expect(html).not.toContain('class="quickstart-entry"');
-    expect(salon).toContain(".salon-ui .quickstart-track");
-    expect(salon).toContain(".salon-ui .quickstart-shot[data-quickstart-zoom]");
-    expect(salon).toContain(".salon-ui .quickstart-image-layer");
-    expect(salon).toContain(".salon-ui .quickstart-image-stage img");
-    expect(salon).toContain(".salon-ui .quickstart-image-zoom-controls");
-    expect(salon).toContain("touch-action: pan-y");
-    expect(salon).toContain("touch-action: none");
+    expect(dialogs).toMatch(/\.quickstart-viewport \{[^}]*touch-action: pan-y;/);
+    expect(dialogs).toMatch(/\.quickstart-image-stage \{[^}]*touch-action: none;/);
     [
-      "shot-01-preflop.png",
-      "shot-02-flop.png",
-      "shot-03-showdown.png",
-      "shot-04-loadout.png",
-      "shot-05-skill-table.png",
+      "shot-01-preflop.webp",
+      "shot-02-flop.webp",
+      "shot-03-showdown.webp",
+      "shot-04-loadout.webp",
+      "shot-05-skill-table.webp",
     ].forEach((filename) => {
       const asset = path.join(publicDir, "assets", "tutorial", filename);
       const enAsset = path.join(publicDir, "assets", "tutorial", "en-US", filename);
@@ -349,20 +293,26 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("getRulebook().sections.length !== 18");
     expect(rulebookData).toContain('id: "rule-skills"');
     expect(rulebookData).toContain('id: "rule-protocols"');
-    expect(salon).toContain(".salon-ui .rules-search-results-list");
-    expect(salon).toContain(".salon-ui .rules-toc.is-open");
-    expect(salon).toContain(".salon-ui .rules-table-wrap");
-    expect(salon).toContain(".salon-ui .rules-skill-index");
-    expect(salon).toContain('html.has-modal-layer');
+    expect(dialogs).toContain(".rules-toc.is-open");
+    expect(dialogs).toMatch(/\.rules-table-wrap \{ overflow-x: auto; \}/);
+    // The folded table of contents and the page agree on when there is no room for it.
+    const narrow = "(max-width: 760px), (max-aspect-ratio: 11/10)";
+    expect(client).toContain(`window.matchMedia("${narrow}")`);
+    expect(dialogs).toContain(`@media ${narrow} {`);
   });
 
-  test("按钮装饰层不拦截邻近按钮点击", () => {
-    const decorativeRule = style.match(/\.button::before,\s*\.action-button::before\s*\{[^}]+\}/s)?.[0];
-    expect(decorativeRule).toBeTruthy();
-    expect(decorativeRule).toContain("pointer-events: none");
-    expect(decorativeRule).toContain("transform: none");
-    expect(decorativeRule).not.toMatch(/translateX\(/);
-    expect(salon).toMatch(/\.salon-ui \.button::before,\s*\.salon-ui \.action-button::before\s*\{[^}]*content:\s*none/s);
+  test("扩大的点击区只属于按钮自己，名牌和空白不挡住牌桌", () => {
+    expect(table).toMatch(/\.player-zone \{[^}]*pointer-events: none; \}/);
+    expect(table).toMatch(/\.player-zone > \* \{ pointer-events: auto; \}/);
+    expect(table).toMatch(/\.player-zone > \.fx-spot \{[^}]*pointer-events: none; \}/);
+    expect(table).toMatch(/\.table-telemetry \{[^}]*pointer-events: none; \}/);
+  });
+
+  test("旧的专家模式、旧样式表和旧字体不再使用", () => {
+    [html, client].forEach((source) => expect(source).not.toMatch(/pro-player-mode|proMode|\b(?:style|salon|table-v2|lobby-v2|loan-ui|lobby-feedback|desktop)\.(?:css|js)\b/));
+    const fonts = fs.readFileSync(path.join(publicDir, "fonts", "fonts.css"), "utf8");
+    expect(new Set(collectMatches(fonts, /font-family: '([^']+)'/g))).toEqual(new Set(["Barlow", "Saira Semi Condensed", "Noto Sans SC", "Smiley Sans"]));
+    collectMatches(html, /<link rel="stylesheet" href="\.\/([^"]+)"/g).forEach((name) => expect(fs.existsSync(path.join(publicDir, name))).toBe(true));
   });
 
   test("已发出的公共牌不会继承空牌位样式", () => {
@@ -376,7 +326,7 @@ describe("frontend DOM contract", () => {
 
   test("ALL IN 逻辑计时与视觉时长保持一致", () => {
     expect(client).toContain("const ALL_IN_EFFECT_MS = 1800");
-    expect(style).toContain("--allin-duration: 1800ms");
+    expect(allIn).toContain("--allin-duration: 1800ms");
   });
 
   test("ALL IN 提供四种可持久化样式且演出文字仅保留 ALL IN", () => {
@@ -389,7 +339,7 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("el.flash.dataset.allinStyle = state.settings.allInStyle");
     styles.forEach((styleId) => {
       expect(html).toContain(`name="allin-style" value="${styleId}"`);
-      expect(style).toContain(`.flash-overlay[data-allin-style="${styleId}"]`);
+      expect(allIn).toContain(`[data-allin-style="${styleId}"]`);
     });
 
     const effectStart = html.lastIndexOf("<div", html.indexOf('id="flash-allin"'));
@@ -423,7 +373,7 @@ describe("frontend DOM contract", () => {
     expect(client).toContain('type: "NULLIFY_BOARD"');
     expect(client).not.toContain('variant: "nullification"');
     expect(client).toContain("is-nullify-targeting");
-    expect(tableV2).toContain("is-nullify-targeting");
+    expect(table).toContain("is-nullify-targeting");
     expect(html).toContain('id="opponent-skill-field"');
     expect(html).toContain('id="btn-mark-opponent-skills"');
     expect(html).toContain('id="skill-choice-filters"');
@@ -441,7 +391,7 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("function renderSettleChipLedger");
     expect(client).toContain('t("settle.rankBonus"');
     expect(client).toContain("handRankBonusValue");
-    expect(client).toContain('t("settle.defenseHalf"');
+    expect(client).toContain('t("settle.rowDefense")');
     expect(client).toContain("function openHandHistoryModal()");
     expect(html).toContain('id="opponent-energy-pop"');
     expect(html).toContain('id="btn-energy-pop-confirm"');
@@ -455,8 +405,7 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("state.confirmedInferredEnergy");
     expect(client).toContain("is-inferred");
     expect(client).toContain("clearConfirmedInferredEnergy()");
-    expect(style).toContain("#opponent-visible-energy.is-inferred");
-    expect(style).toContain("#opponent-energy.is-inferred");
+    expect(table).toContain(".opponent-energy-metric.is-inferred");
     expect(client).toContain("state.knownOpponentEnergy");
     expect(client).toContain("function showHandSettlementReview");
     expect(client).toContain("function fillHandSettleModal");
@@ -473,7 +422,6 @@ describe("frontend DOM contract", () => {
 
   test("首发技能特效由数据配置驱动，公开与秘密通道保持隔离", () => {
     expect(html).toContain('id="skill-effect-layer"');
-    expect(html).toContain('id="skill-state-layer"');
     expect(html).toContain('id="skill-fx-live"');
     expect(client).toContain("const SKILL_FX_STALE_MS = 2500");
     expect(skillFxManager).toContain("profilesApi.fxDuration");
@@ -486,7 +434,6 @@ describe("frontend DOM contract", () => {
     expect(skillEffects).toContain("pointer-events: none");
     // The former broadcast cards are gone; one name plate says it on the stage.
     expect(html).not.toContain("skill-fx-public");
-    expect(style).not.toContain(".skfx-");
     expect(skillFxProfiles).toContain("PROTOCOL_SHOWDOWN_PROFILE");
     expect(skillFxProfiles).toContain('id: "DISGUISE"');
     expect(skillFxProfiles).not.toContain('id: "ENDGAME",');
@@ -501,8 +448,7 @@ describe("frontend DOM contract", () => {
     expect(html).toContain('data-i18n-attr="aria-label:intel.fairnessLockOpponent title:intel.fairnessLockOpponent"');
     expect(client).toContain("const fairnessLocked = Boolean(enabled && state.skillState?.fairnessActive)");
     expect(client).toContain("badge.classList.toggle(\"hidden\", !fairnessLocked)");
-    expect(skillEffects).toContain("not animation-layer state, so reconnect/snapshot sync restores them");
-    expect(client).not.toMatch(/syncStates\([\s\S]{0,400}FAIRNESS/);
+    expect(table).toContain(".fairness-lock-badge");
   });
 
   test("技能选择随权威回合失效，移动技能抽屉不会穿透或污染无技能局", () => {
@@ -519,10 +465,9 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("renderCardRow(el.selfCards, state.myCards");
     expect(client).toContain("function applySkillRuntimeUi()");
     expect(client).toContain("container.dataset.rowSignature === signature");
-    expect(tableV2).toContain(".poker-board.skills-disabled .table-rail-tab");
-    expect(tableV2).toMatch(/\.poker-board\.skills-disabled \.table-rail-tab\s*\{\s*display:\s*none;/);
-    expect(tableV2).toMatch(/\.salon-ui #screen-game \.skill-log\s*\{[^}]*overflow-y:\s*auto/s);
-    expect(tableV2).toContain("max-height: none");
+    expect(table).toMatch(/\.no-skills :is\(\.table-telemetry, \.feed-tab\) \{ display: none; \}/);
+    expect(table).toMatch(/\.no-skills \.own-skill-arsenal \{ display: none; \}/);
+    expect(table).toMatch(/\.is-feed-open \.skill-log \{[^}]*overflow-y: auto;/);
   });
 
   test("技能牌堆审计包含最终牌区守恒检查", () => {
@@ -536,9 +481,7 @@ describe("frontend DOM contract", () => {
     expect(html).toContain('id="btn-settings-lobby"');
     expect(html).toContain('id="settings-navigation"');
     expect(client).toContain("el.btnSettingsLobby?.addEventListener");
-    const triggerRule = salon.match(/\.salon-ui \.settings-trigger\s*\{[^}]+\}/s)?.[0];
-    expect(triggerRule).toBeTruthy();
-    expect(triggerRule).toContain("border: 0");
+    expect(base).toMatch(/\.settings-trigger \{/);
   });
 
   test("ALL IN 后仍完整展示按牌面分级的结算时长", () => {
@@ -574,7 +517,7 @@ describe("frontend DOM contract", () => {
     expect(client).toContain("function visibleSkillLabCatalog");
     expect(client).toContain('label: "情报"');
     expect(client).toContain('label: "协议"');
-    expect(html).toContain('data-raise-preset="max"');
+    expect(html).toContain('data-stop="3"');
     expect(html).toContain('id="skill-draft-panel"');
     expect(html).toContain('id="skill-hud"');
     expect(html).toContain('id="join-password-modal"');
@@ -590,10 +533,10 @@ describe("frontend DOM contract", () => {
     expect(client).toContain('t("intel.feedEmpty")');
     expect(catalogZh).toContain("暂无公开技能事件");
     expect(client).not.toContain("等待公开技能事件");
-    expect(client).toContain('time + " · " + t("intel.me") + " · " + skillName');
+    expect(client).toContain('mine ? t("intel.me") : displayPlayerName(');
     expect(client).toContain("rememberPrivateSkillFeed({");
     expect(client).toContain("isGenericSecretSummary");
-    expect(tableV2).toContain(".skill-feed-entry.is-self");
+    expect(table).toContain(".skill-feed-entry.is-self");
     expect(client).toMatch(/applyAuthoritativeSkillLog[\s\S]*state\.skillRecentLog = \[\];[\s\S]*entries\.forEach\(rememberSkillFeedEntry\)/);
     expect(client).not.toMatch(/function applyAuthoritativeSkillLog[\s\S]*skillSelfLog = \[\]/);
   });
