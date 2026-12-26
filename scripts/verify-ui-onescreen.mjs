@@ -41,7 +41,8 @@ function sliding() {
 /**
  * Runs in the page. `parts` is a list of [owner, selectors, options]; everything found is looked
  * at on its own and against everything of the other owners. Options: `press` things a finger has
- * to hit, `words` text measured by its letters, `apart` also apart from each other.
+ * to hit, `words` text measured by its letters, `apart` also apart from each other, `within`
+ * the box that has to hold it.
  */
 function audit({ parts, scroll = [] }) {
   const problems = new Set();
@@ -75,6 +76,10 @@ function audit({ parts, scroll = [] }) {
       if (owner === other.owner && !options.apart) return;
       if (overlap(at, other.at)) problems.add(`${name(node)} (${owner}) covers ${name(other.node)} (${other.owner})`);
     });
+    if (options.within) {
+      const holder = box(node.closest(options.within));
+      if (at.left < holder.left + 2 || at.right > holder.right - 2) problems.add(`${name(node)} (${owner}) sticks out of its ${options.within}`);
+    }
     if (options.press && !node.disabled) {
       if (Math.min(at.width, at.height) < 31.5) problems.add(`${name(node)} is only ${Math.round(at.width)}x${Math.round(at.height)}`);
       const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
@@ -91,6 +96,22 @@ function audit({ parts, scroll = [] }) {
     if (node.scrollWidth > node.clientWidth + 1 && style.overflowX !== "visible") problems.add(`"${text}" is cut off`);
   });
   return [...problems];
+}
+
+/** Runs in the page: names on the plates that have given up nearly all their room. */
+function squeezed() {
+  return [...document.querySelectorAll("#screen-game .player-main strong")].filter((node) => node.textContent.trim() && node.clientWidth < Math.min(24, node.scrollWidth))
+    .map((node) => `only ${node.clientWidth}px are left for ${node.id}`);
+}
+
+/** Runs in the page: Chinese words that are left on an English screen. */
+function untranslated(selector) {
+  const words = new Set(), walker = document.createTreeWalker(document.querySelector(selector), NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const { data, parentElement } = walker.currentNode;
+    if (/\p{Script=Han}/u.test(data) && parentElement.getClientRects().length && !parentElement.closest("script, style")) words.add(data.trim());
+  }
+  return [...words].map((word) => `"${word}" is not translated`);
 }
 
 /** Runs in the page: inside a dialog no words lie on others, leave the window or get too small. */
@@ -145,9 +166,9 @@ const TABLE = [
 ];
 // Inside the plates and tiles, where a long name or a big number could run into its neighbour.
 const INSIDE = [
-  ["avatar", ".player-console .seat-avatar"], ["name", ".player-main strong"], ["chips", ".player-chip-metric strong"], ["energy", ".opponent-energy-metric"], ["dealer", ".dealer-mark"],
-  ["state", ".player-state:not(.is-quiet)"], ["hand", ".hand-hint"], ["lock", ".player-console .fairness-lock-badge"],
-];
+  ["avatar", ".seat-avatar"], ["name", ".player-main strong"], ["chips", ".player-chip-metric strong"], ["energy", ".opponent-energy-metric"], ["dealer", ".dealer-mark"],
+  ["state", ".player-state:not(.is-quiet)"], ["hand", ".hand-hint"], ["lock", ".fairness-lock-badge"],
+].map(([part, selector]) => [part, `#screen-game .player-console ${selector}`, { within: ".player-console" }]);
 const TILE = [["name", ".skill-use-name"], ["cost", ".skill-use-cost, .skill-use-passive"], ["info", ".skill-zoom-button .icon"]];
 const LAB = [
   ["bar", "#screen-skill-lab .screen-bar button, #skill-lab-title", { apart: true }],
@@ -255,6 +276,8 @@ async function tables(size, locale) {
     await look(page, `${at} table ${name}`, TABLE);
     await look(page, `${at} plates ${name}`, INSIDE);
     if (situation.skill !== "off") await look(page, `${at} tiles ${name}`, TILE);
+    report(`${at} names ${name}`, await page.evaluate(squeezed));
+    if (locale === "en-US") report(`${at} words ${name}`, await page.evaluate(untranslated, "#screen-game"));
   }
 
   await page.evaluate((situation) => demo.table(situation), demo.SITUATIONS.busy);

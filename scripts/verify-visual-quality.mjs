@@ -94,8 +94,9 @@ try {
       page.on("requestfailed", (request) => {
         if (!request.url().startsWith(BASE)) return;
         const errorText = request.failure()?.errorText || "";
-        // 字体按需加载；下方 page.reload() 会中止仍在下载的字体请求，这属于正常导航行为，不是资源错误。
-        if (request.resourceType() === "font" && errorText === "net::ERR_ABORTED") return;
+        // 字体和音乐按需加载；下方 page.reload() 会中止还没下载完的请求，这属于正常导航行为，不是资源错误。
+        const onDemand = request.resourceType() === "font" || request.url().includes("/assets/audio/");
+        if (onDemand && errorText === "net::ERR_ABORTED") return;
         errors.push(request.url() + " " + errorText);
       });
       await page.goto(BASE, { waitUntil: "networkidle" });

@@ -1775,18 +1775,19 @@ function renderActions() {
     raiseTurn = state.turnId;
     raiseScale.reset();
   }
+  const blind = Boolean(state.chipViewHidden);
+  const labels = blind ? BLIND_RAISES.map(String) : ["min", "halfPot", "pot", "max"].map((name) => t(`action.${name}`));
   if (canRaise) {
-    const blind = Boolean(state.chipViewHidden);
     const pot = Number(state.pot || 0), bet = Number(state.currentBet || 0);
     raiseScale.open({
       amounts: blind ? BLIND_RAISES : [state.minRaise, bet + Math.max(1, Math.round(pot / 2)), bet + pot, state.maxBet].map(Number),
-      labels: blind ? BLIND_RAISES.map(String) : ["min", "halfPot", "pot", "max"].map((name) => t(`action.${name}`)),
+      labels,
       unit: RAISE_UNIT,
       describe: (amount) => `${raiseWord} ${amount}`,
     });
     el.raiseValue.textContent = String(raiseScale.amount);
   } else {
-    raiseScale.close();
+    raiseScale.close(labels);
     el.raiseValue.textContent = "";
   }
 
@@ -1879,17 +1880,29 @@ function renderWaitingRoom() {
     && state.skillMode !== "abyss" && state.phase === "waiting" && !state.handNo;
   el.waitAiInvite.classList.toggle("hidden", !canInviteAi);
   if (canInviteAi && el.waitAiModels.childElementCount !== state.aiModels.length) {
-    el.waitAiModels.replaceChildren(...state.aiModels.map((model) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "button button-secondary";
-      button.textContent = model.name;
-      button.addEventListener("click", () => {
-        if (canSendRealtime()) socket.emit("room:invite_ai", { model: model.id });
-      });
-      return button;
-    }));
+    el.waitAiModels.replaceChildren(...state.aiModels.map((model) => guestButton(...modelName(model), () => {
+      if (canSendRealtime()) socket.emit("room:invite_ai", { model: model.id });
+    })));
   }
+}
+
+/** "Kimi K3.1 Pro" as its two lines: the family, then the version. */
+function modelName({ name, short }) {
+  return short && name.startsWith(short) ? [short, name.slice(short.length).trim()] : [name, ""];
+}
+
+/** A guest that can be asked to the table, in both waiting rooms. */
+function guestButton(title, detail, invite) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "guest-button";
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  const small = document.createElement("small");
+  small.textContent = detail;
+  button.append(strong, " ", small);
+  button.addEventListener("click", invite);
+  return button;
 }
 
 function renderFairness() {
@@ -4140,7 +4153,8 @@ function openLobbyJoin() {
 }
 
 function openSkillLab(pendingAction = null) {
-  if (el.auth.classList.contains("active")) skillLabReturnFocus = document.activeElement;
+  // The button is locked while the skills load, and some browsers take the focus away from it then.
+  if (el.auth.classList.contains("active")) skillLabReturnFocus = document.activeElement === document.body ? el.btnOpenSkillLab : document.activeElement;
   if (pendingAction !== null || !state.pendingRoomAction) state.pendingRoomAction = pendingAction;
   const validation = validateLoadoutIds(state.savedLoadout);
   state.selectedLoadout = validation.ok ? [...state.savedLoadout] : [];

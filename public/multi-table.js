@@ -57,6 +57,7 @@
   };
   const SIDE = { l: "left", t: "top", r: "right" };
   const smallScreen = window.matchMedia("(max-aspect-ratio: 11/10), (max-height: 520px)");
+  const narrowPhone = window.matchMedia("(max-width: 350px)");
   function seatName(seat) {
     if (seat.kind === "bot" && seat.botNo) return t("multi.botName", { n: seat.botNo });
     return seat.name;
@@ -246,14 +247,12 @@
   function renderInvites(host) {
     const full = table.seats.length >= table.maxSeats;
     $("mt-invite").classList.toggle("hidden", !host);
-    const guests = [{ payload: { kind: "bot" }, label: t("multi.bot"), look: "bot" },
-      ...table.aiModels.map((model) => ({ payload: { kind: "ai", model: model.id }, label: model.name, look: model.id }))];
-    $("mt-invite-list").replaceChildren(...guests.map(({ payload, label, look }) => {
-      const button = make("button", `mt-add is-${look}`, label);
-      button.type = "button";
+    const guests = [{ payload: { kind: "bot" }, label: [t("multi.bot"), t("multi.botUse")] },
+      ...table.aiModels.map((model) => ({ payload: { kind: "ai", model: model.id }, label: modelName(model) }))];
+    $("mt-invite-list").replaceChildren(...guests.map(({ payload, label }) => {
+      const button = guestButton(...label, () => ask("table:add", payload));
       button.disabled = full;
-      button.setAttribute("aria-label", t("multi.inviteOne", { name: label }));
-      button.addEventListener("click", () => ask("table:add", payload));
+      button.setAttribute("aria-label", t("multi.inviteOne", { name: payload.kind === "bot" ? label[0] : label.join(" ").trim() }));
       return button;
     }));
   }
@@ -342,6 +341,8 @@
 
   function actionText(last) {
     if (!last) return "";
+    // The chips in front of the cards say how much. The narrowest phones have no room to say it twice.
+    if (narrowPhone.matches) return t(`action.${last.action}`);
     return t(`multi.act.${last.action}`, { amount: amount(last.action === "call" ? last.paid : last.to) });
   }
 
@@ -550,17 +551,18 @@
     const raising = can("raise");
     const word = t(table.currentBet > 0 ? "action.raiseTo" : "action.bet");
     ui.raiseLabel.textContent = word;
+    const labels = ["min", "halfPot", "pot", "max"].map((name) => t(`action.${name}`));
     if (raising) {
       const pot = table.pot + legal.toCall;
       scale.open({
         amounts: [legal.minRaiseTo, table.currentBet + pot / 2, table.currentBet + pot, legal.maxRaiseTo],
-        labels: ["min", "halfPot", "pot", "max"].map((name) => t(`action.${name}`)),
+        labels,
         unit: RAISE_UNIT,
         describe: (value) => `${word} ${amount(value)}`,
       });
       ui.raiseValue.textContent = amount(scale.amount);
     } else {
-      scale.close();
+      scale.close(labels);
       ui.raiseValue.textContent = "";
     }
   }

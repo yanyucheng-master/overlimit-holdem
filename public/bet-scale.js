@@ -56,20 +56,28 @@
       this.describe = describe;
       this.amounts = legal;
       this.input.disabled = false;
+      this.name(labels);
       this.stops.forEach((button, stop) => {
         const amount = String(legal[stop]);
-        if (button.textContent !== labels[stop]) button.textContent = labels[stop];
         button.disabled = stop > 0 && stop < LAST && (amounts[stop] <= min || amounts[stop] >= max);
         button.setAttribute("aria-label", labels[stop] === amount ? amount : `${labels[stop]} ${amount}`);
       });
       this.set(this.chosen ? this.amount : min, false);
     }
 
-    /** Locks the scale. The thumb stays where it is: the turn may only be on hold. */
-    close() {
+    /**
+     * Locks the scale. The thumb stays where it is: the turn may only be on hold. The names stay
+     * readable, so they follow the language and what this hand allows.
+     */
+    close(labels) {
+      if (labels) this.name(labels);
       this.input.disabled = true;
       this.stops.forEach((button) => { button.disabled = true; });
       this.draw(this.amount ? Number(this.input.value) : 0);
+    }
+
+    name(labels) {
+      this.stops.forEach((button, stop) => { if (button.textContent !== labels[stop]) button.textContent = labels[stop]; });
     }
 
     /** A new turn starts at the smallest raise again. */

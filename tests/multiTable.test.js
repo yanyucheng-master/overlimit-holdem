@@ -276,6 +276,19 @@ describe("多人牌桌流程", () => {
     expect(table.turn.index).toBe(0);
   });
 
+  test("一条街上第一个放筹码的人是下注，之后才叫加注；翻牌前有盲注，所以总是加注", () => {
+    const { table, begin, play } = makeTable();
+    begin();
+    expect(play("raise", 150).lastAction).toEqual({ action: "raise", to: 150, paid: 150 });
+    play("call");
+    play("call");
+    jest.advanceTimersByTime(TABLE_TIMING.STREET_MS);
+    expect(table.phase).toBe("flop");
+    expect(play("check").lastAction.action).toBe("check");
+    expect(play("raise", 200).lastAction).toEqual({ action: "bet", to: 200, paid: 200 });
+    expect(play("raise", 400).lastAction).toEqual({ action: "raise", to: 400, paid: 400 });
+  });
+
   test("超时自动弃牌；连续两次后算暂离，之后很快跳过；点回来后恢复 30 秒", () => {
     const { engine, table, begin } = makeTable({ humans: 2, bots: 1, random: () => 0.5 });
     begin();

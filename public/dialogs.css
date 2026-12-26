@@ -275,7 +275,7 @@
 .quickstart-callout { position: absolute; padding: calc(4 * var(--d)) calc(11 * var(--d)); border-radius: 99px; background: #f1eff8; color: #17162b; font-weight: 600; font-size: calc(12 * var(--d)); line-height: 1.4; white-space: nowrap; }
 /* Beside the thing they name on the 1440x797 picture (capture-tutorial.mjs). */
 .callout-opponent { top: 1.4%; left: 63%; }
-.callout-self { top: 79%; right: 61%; }
+.callout-self { top: 87%; right: 40.6%; }
 .callout-hole { top: 59%; right: 58.5%; }
 .callout-board { top: 37.5%; right: 71%; }
 .callout-actions { top: 68.5%; left: 73.5%; transform: translateX(-50%); }

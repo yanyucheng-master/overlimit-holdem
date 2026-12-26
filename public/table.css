@@ -97,6 +97,18 @@
 .opponent-zone .player-console { top: calc(8 * var(--u)); width: calc(380 * var(--u)); }
 .self-zone .player-console { top: calc(708 * var(--u)); width: clamp(312 * var(--u), 248px, 352 * var(--u)); }
 
+/* Your own plate has two lines: your name, and under it what you hold. The chips keep their
+   place at the end, whatever the name of the hand. Phones have one long line instead. */
+@media (min-aspect-ratio: 11/10) and (min-height: 521px) {
+  .self-zone .player-console { display: grid; grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr) auto auto; align-content: center; gap: 0; }
+  .self-zone .seat-avatar { grid-area: 1 / 1 / 3 / 2; margin-right: calc(12 * var(--u)); }
+  .self-zone .player-main { grid-area: 1 / 2; }
+  .self-zone :is(.dealer-mark, .mt-marks:not(:empty)) { grid-area: 1 / 3; margin: -4px 0 -4px calc(8 * var(--u)); }
+  .self-zone .hand-hint { grid-area: 2 / 2 / 3 / 5; max-width: none; padding: 0; text-align: left; }
+  .self-zone .player-state { grid-area: 1 / 5 / 3 / 6; margin-left: calc(10 * var(--u)); }
+  .self-zone .player-chip-metric { grid-area: 1 / 6 / 3 / 7; margin-left: calc(12 * var(--u)); }
+}
+
 .opponent-energy-metric {
   position: relative;
   display: inline-flex;
@@ -386,7 +398,7 @@
 .skill-use-cost { position: absolute; top: calc(6 * var(--u)); right: calc(8 * var(--u)); color: #7fd6e2; font: 700 max(13px, calc(15 * var(--u)))/1 var(--font-num); }
 .skill-use-btn:not(.is-ready) .skill-use-cost { color: var(--text-3); }
 .skill-use-passive { position: absolute; top: calc(6 * var(--u)); right: calc(7 * var(--u)); color: var(--text-3); font: 500 12px/1 var(--font-ui); }
-@media (max-width: 1240px) { :lang(en) .skill-use-passive:not(.secret-guard-state) { display: none; } }
+@media (max-width: 1400px), (max-height: 860px) { :lang(en) .skill-use-passive:not(.secret-guard-state) { display: none; } }
 
 .skill-zoom-button {
   position: absolute;
@@ -772,6 +784,8 @@
   .self-zone .player-bet-metric { top: calc(236 * var(--u)); right: auto; left: calc(50% + 66 * var(--u)); height: 20px; font-size: 15px; transform: none; }
   .self-cards { top: calc(230 * var(--u)); gap: calc(5 * var(--u)); }
   .self-zone .player-console { top: calc(346 * var(--u)); width: calc(248 * var(--u)); }
+  /* Folded or all in: the name of the hand gives way to that. */
+  .self-zone .player-console:has(.player-state:not(.is-quiet)) .hand-hint { display: none; }
 
   /* The table is full; the lines stand in the columns beside it. */
   .opponent-zone > [data-fx-spot="seat"] { top: calc(2 * var(--u)); left: calc(298 * var(--u)); width: calc(248 * var(--u)); height: calc(98 * var(--u)); }
@@ -820,6 +834,8 @@
 /* The smallest phones on their side. As above, type stops shrinking, so signs, margins and
    what stands elsewhere on the table give way. */
 @media (min-aspect-ratio: 11/10) and (max-height: 520px) and (max-width: 760px) {
+  .opponent-zone .player-console:has(.player-state:not(.is-quiet)) { padding-left: 13px; }
+  .opponent-zone .player-console:has(.player-state:not(.is-quiet)) .seat-avatar { display: none; }
   .opponent-zone > .active-effects { right: calc(50% + 127 * var(--u)); gap: 3px; }
   .opponent-zone > .active-effects .effect-chip { gap: 0; padding: 0 4px; font-size: 0; }
   .opponent-zone > .active-effects .skill-icon { width: 17px; height: 17px; }

@@ -17,7 +17,7 @@ function install() {
   function table(changes = {}) {
     const now = {
       skill: "abyss", mode: "standard", board: ["S9", "HK", "D4"], hole: ["SK", "H9"], best: ["SK", "HK", "S9", "H9", "D4"], handName: "两对", category: 3, pot: 200, chips: [850, 950], bets: [0, 0], turn: "me",
-      equipped: ["DEEP_BREATH", "BLOOD_BATTLE", "PERCEPTION", "PROBE"], energy: 5, foeEnergy: 6, valid: null, foeEffects: [], known: [], self: {}, room: {}, log: [], hidden: false, status: ["active", "active"], endgame: false, ...changes,
+      equipped: ["DEEP_BREATH", "BLOOD_BATTLE", "PERCEPTION", "PROBE"], energy: 5, foeEnergy: 6, valid: null, foeEffects: [], known: [], self: {}, room: {}, log: [], hidden: false, status: ["active", "active"], dealer: "me", endgame: false, ...changes,
     };
     if (now.names) [names, bot] = [now.names, Boolean(now.bot)];
     Object.assign(state, { playerId: ME, roomId: ROOM, atLobby: false, deliberateLeave: false, observedSkillIdsByPlayer: {}, revealedSkillIdsByPlayer: {}, skillSelfLog: [], skillRecentLog: [], skillMode: now.skill, gameMode: now.mode });
@@ -33,7 +33,7 @@ function install() {
     if (now.skill === "abyss") {
       feed("skill:state", { skillMode: "abyss", room: skillState, players: [], self: { equippedSkillIds: now.equipped, loadoutConfirmed: true, buildStatus: "CONFIRMED", abyssEnergy: now.energy, visibleAbyssEnergy: now.energy, energyCap: 8, skillUsesThisHand: {}, skillUsesThisGame: {}, skillEventsThisHand: 0, lockedThisHand: false, topSecretState: now.equipped.includes("TOP_SECRET") ? "ARMED" : null, topSecretCanDisarm: true, loan: { state: "AVAILABLE", borrowingLocked: false, chipDebt: 0, energyDebt: 0, tranches: [] }, ...now.self } });
     }
-    feed("room_state", { gameMode: now.mode, skillMode: now.skill, phase, handNo: 3, handId, pot: now.pot, currentBet, dealer: ME, activePlayerId: who, turnId, actionDeadline: who ? deadline : null, presentationBarrier: null, communityCards: now.board.map(card), chipViewHidden: now.hidden, skillState, nullifiedCommunityCardIds: [], players: [player(0, { skills: skills(now.energy, [], []) }), player(1, { skills: skills(now.foeEnergy, now.foeEffects, now.known) })] });
+    feed("room_state", { gameMode: now.mode, skillMode: now.skill, phase, handNo: 3, handId, pot: now.pot, currentBet, dealer: now.dealer === "me" ? ME : FOE, activePlayerId: who, turnId, actionDeadline: who ? deadline : null, presentationBarrier: null, communityCards: now.board.map(card), chipViewHidden: now.hidden, skillState, nullifiedCommunityCardIds: [], players: [player(0, { skills: skills(now.energy, [], []) }), player(1, { skills: skills(now.foeEnergy, now.foeEffects, now.known) })] });
     feed("hand_hint", { handName: now.handName, category: now.category, bestFive: now.best.map(card) });
     if (who) feed("player_turn", { playerId: who, handId, turnId, validActions: who === ME ? now.valid || ["fold", toCall ? "call" : "check", "raise", "allin"] : [], minRaise: currentBet + Math.max(50, toCall), maxBet: now.chips[0] + now.bets[0], toCall, actionDeadline: deadline, endgameWindow: now.endgame });
     showScreen("game");
@@ -56,8 +56,8 @@ function install() {
 }
 
 const LOG = (at) => [
-  { at: at - 60000, skillId: "BLOOD_BATTLE", casterId: "DEMO-FOE", status: "SUCCESS", publicSummary: "对手宣告血战" },
-  { at: at - 30000, skillId: "INTIMIDATION", casterId: "DEMO-FOE", status: "SUCCESS", publicSummary: "对手发动恐吓：本手禁止弃牌，投入上限 500，输赢封顶 500" },
+  { at: at - 60000, skillId: "BLOOD_BATTLE", casterId: "DEMO-FOE", status: "SUCCESS", publicSummary: "WWWWWWWWWWWWWWWW 宣告「血战」" },
+  { at: at - 30000, skillId: "INTIMIDATION", casterId: "DEMO-FOE", status: "SUCCESS", publicSummary: "WWWWWWWWWWWWWWWW 发动「恐吓」：本手禁止弃牌，投入上限 500，输赢封顶 800" },
 ];
 
 /** name -> changes for demo.table() */
@@ -77,6 +77,9 @@ const SITUATIONS = {
   river: { board: ["S9", "HK", "D4", "C2", "SJ"], mode: "overdrive" },
   shortStack: { bets: [0, 700], pot: 900, chips: [500, 0], valid: ["fold", "call", "allin"] },
   masked: { hidden: true, room: { disguiseActive: true } },
+  // The plates at their fullest: the longest names of hands, the dealer's button, a state.
+  folded: { status: ["folded", "disconnected"], handName: "三条", chips: [1950, 2050], turn: "none" },
+  allIn: { chips: [0, 0], bets: [1950, 1950], pot: 3900, handName: "同花顺", dealer: "foe", turn: "none" },
   endgame: { equipped: ["ENDGAME", "DEEP_BREATH"], energy: 8, endgame: true, room: { endgameWindow: { playerId: "DEMO-ME" } }, valid: ["skip_endgame"] },
   fairness: { room: { fairnessActive: true }, equipped: ["TOP_SECRET", "NULLIFICATION"], self: { lockedThisHand: true } },
   classic: { skill: "off", bets: [50, 250], pot: 500 },

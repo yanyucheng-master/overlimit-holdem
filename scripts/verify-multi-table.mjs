@@ -59,7 +59,7 @@ const hand = (...codes) => codes.map((code) => cards[code]);
 function makeState(count, moment) {
   const names = ["一二三四五六七八", "WWWWWWWWWWWWWWWW", "火星来的浪人", "机器人", "Midnight Raven", "沉舟"];
   const kinds = ["human", "human", "ai", "bot", "ai", "human"];
-  const models = [null, null, ai.find("minimax"), null, ai.find("deepseek"), null];
+  const models = [null, null, ai.find("deepseek"), null, ai.find("minimax"), null];
   const holes = [["SA", "HA"], ["SK", "DT"], ["CQ", "D8"], ["C3", "C4"], ["H9", "S9"], ["D2", "H7"]];
   const out = moment.startsWith("watch");
   const show = moment === "showdown" || moment === "watched";
@@ -69,7 +69,7 @@ function makeState(count, moment) {
     chips: out && i === 0 ? 0 : 12345 - i * 1111, place: out && i === 0 ? count : 0,
     status: out && i === 0 ? "out" : (show || out) && i === 1 ? "folded" : i === 2 ? "allin" : "active",
     streetBet: show || (out && i === 0) ? 0 : 1250, totalBet: show ? 0 : 2500,
-    lastAction: { action: ["raise", "fold", "allin", "call", "check", "call"][i], to: 1250, paid: 1250 },
+    lastAction: { action: ["raise", "fold", "allin", "raise", "bet", "call"][i], to: 1250, paid: 1250 },
     hasCards: !out || i !== 0, cards: (out ? i !== 0 : i === 0 || (show && i !== 1)) ? hand(...holes[i]) : [],
   }));
   const id = "layout:1";
@@ -88,7 +88,8 @@ function makeState(count, moment) {
       hands: [{ seat: out && count > 2 ? 3 % count || 1 : 0, handName: "葫芦", category: 7, bestFive: ["SQ", "HQ", "DQ", "SA", "HA"] }, { seat: 2, handName: "四条", category: 8, bestFive: ["SQ", "HQ", "DQ", "CQ", "CT"] }],
       net: seats.map((_seat, i) => (i === 2 ? 8500 : -2500)), out: [],
     } : null,
-    hint: out ? null : { handName: "葫芦", category: 7 }, seats,
+    // Not the true hand but the longest name in English, to see that it fits.
+    hint: out ? null : { handName: "三条", category: 4 }, seats,
   };
 }
 
@@ -112,7 +113,7 @@ function auditLayout() {
   const parts = [
     ...all(".mt-seat").map((seat) => [`seat ${seat.dataset.slot}`, [...seat.querySelectorAll(".mt-plate, .mt-marks i, .mt-act:not(:empty), .mt-bet:not(.is-empty), .mt-pod-cards .card")]]),
     ["center", all("#mt-board .card, #mt-pot, #mt-side-pots:not(:empty), #mt-result p")],
-    ["yourself", all("#mt-self .player-console, #mt-self-cards .card, #mt-self-bet:not(.is-empty)")],
+    ["yourself", all("#mt-self .player-console, #mt-self-cards .card, #mt-self-bet:not(.is-empty), #mt-self-net:not(:empty)")],
     ["actions", all("#mt-status:not(:empty), #mt-clock:not(:empty), .mt-dock button, .mt-dock input")],
     ["bar", all("#screen-multi .table-bar button, #mt-blinds > *, #btn-settings")],
   ].map(([owner, nodes]) => ({ owner, nodes: nodes.filter(seen) }));
@@ -129,7 +130,7 @@ function auditLayout() {
       }));
     });
   });
-  all(".mt-chips, .mt-act, .mt-bet, #mt-pot strong, .mt-dock .action-button b, .mt-dock .action-button small, #mt-self-hand, #mt-status, .mt-blinds, .mt-dock .bet-stops button").forEach((node) => {
+  all(".mt-chips, .mt-model, .mt-act, .mt-bet, #mt-pot strong, .mt-dock .action-button b, .mt-dock .action-button small, #mt-self-hand, #mt-status, .mt-blinds, .mt-dock .bet-stops button").forEach((node) => {
     if (seen(node) && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline") problems.push(`text cut off in ${name(node)}: ${node.textContent}`);
     if (seen(node) && parseFloat(getComputedStyle(node).fontSize) < 12) problems.push(`text too small in ${name(node)}`);
   });
@@ -138,6 +139,16 @@ function auditLayout() {
     [...plate.querySelectorAll(".mt-marks i")].filter(seen).forEach((mark) => {
       if (overlap(box(chips), box(mark))) problems.push(`the ${mark.textContent || mark.title} mark covers ${chips.textContent} in a plate`);
     });
+  });
+  // Nothing sticks out of a plate, and its name keeps some room. Phones hang the marks outside.
+  all(".mt-plate, #mt-self .player-console").filter(seen).forEach((plate) => {
+    const own = box(plate);
+    const outside = [...plate.children].filter((part) => getComputedStyle(part).position === "absolute");
+    [...plate.querySelectorAll("*")].filter((part) => !part.children.length && seen(part) && !part.matches(".sr-only") && !outside.some((other) => other.contains(part))).forEach((part) => {
+      if (box(part).left < own.left + 2 || box(part).right > own.right - 2) problems.push(`${name(part)} sticks out of its plate: ${part.textContent}`);
+    });
+    const called = plate.querySelector("strong");
+    if (called.clientWidth < Math.min(24, called.scrollWidth)) problems.push(`only ${called.clientWidth}px are left for the name ${called.textContent}`);
   });
   // The parts of the dock must not lie on top of each other either.
   const dock = all("#mt-status, #mt-clock, .mt-dock button:not([data-stop]), .mt-dock input, #mt-raise-scale .bet-stops").filter(seen);
@@ -222,15 +233,15 @@ async function flow() {
   await guest.click("#btn-join");
   await guest.locator("#mt-waiting").waitFor();
   check(await guest.locator("#mt-guest-note").isVisible() && !await guest.locator("#btn-mt-start").isVisible(), "guests wait for the host");
-  check((await host.locator(".mt-add").allTextContents()).join() === "机器人,DeepSeek V4.1 Flash,Kimi K3.1 Pro,MiniMax M4,Grok 4.7", "every model is offered by its real name");
+  check((await host.locator("#mt-invite-list button").allTextContents()).join() === "机器人 练习用,DeepSeek V4.1 Flash,Kimi K3.1 Pro,MiniMax M4,Grok 4.7", "every model is offered by its real name");
   check(!await guest.locator("#mt-invite").isVisible(), "only the host can invite");
-  await host.locator(".mt-add", { hasText: "Grok 4.7" }).click();
+  await host.locator("#mt-invite-list button", { hasText: "Grok 4.7" }).click();
   await host.locator(".mt-row.is-ai", { hasText: "火星浪人" }).waitFor();
   check((await host.locator(".mt-row.is-ai small").textContent()) === "Grok 4.7", "the row shows the nickname and the model");
-  await host.locator(".mt-add", { hasText: "机器人" }).click();
+  await host.locator("#mt-invite-list button", { hasText: "机器人" }).click();
   await host.locator(".mt-row.is-bot").waitFor();
   check(await host.locator(".mt-row.is-empty").count() === 0, "all four seats are taken");
-  check(await host.locator(".mt-add:not(:disabled)").count() === 0, "a full table takes no more guests");
+  check(await host.locator("#mt-invite-list button:not(:disabled)").count() === 0, "a full table takes no more guests");
   await shoot(host, "flow-waiting");
   await shoot(guest, "flow-waiting-guest");
   await host.click("#btn-mt-start");
@@ -307,7 +318,7 @@ async function watching() {
   await shoot(guest, "watch-switch-off");
   await theSwitch(host).click();
   await guest.waitForFunction(() => document.getElementById("btn-mt-open-hands").getAttribute("aria-checked") === "true");
-  for (let bot = 0; bot < 3; bot += 1) await host.locator(".mt-add", { hasText: "机器人" }).click();
+  for (let bot = 0; bot < 3; bot += 1) await host.locator("#mt-invite-list button", { hasText: "机器人" }).click();
   await host.locator(".mt-row.is-bot").nth(2).waitFor();
   await host.click("#btn-mt-start");
   await host.locator("#mt-self-cards .card").nth(1).waitFor();

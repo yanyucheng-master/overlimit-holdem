@@ -34,6 +34,17 @@ describe("the scale for raises", () => {
     });
   });
 
+  test("the names of the stops follow the hand and the language, also while the scale is locked", () => {
+    const { scale, stops } = open([100, 275, 450, 950]);
+    scale.close(["100", "300", "800", "2000"]);
+    expect(stops.map((stop) => stop.textContent)).toEqual(["100", "300", "800", "2000"]);
+    scale.close();
+    expect(stops.map((stop) => stop.textContent)).toEqual(["100", "300", "800", "2000"]);
+    scale.close(LABELS);
+    expect(stops.map((stop) => stop.textContent)).toEqual(LABELS);
+    expect(stops.every((stop) => stop.disabled)).toBe(true);
+  });
+
   test("amounts between two stops are round, in order and never outside the limits", () => {
     const { scale } = open([100, 275, 450, 950]);
     let last = 0;

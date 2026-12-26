@@ -557,13 +557,15 @@ class TableEngine {
 
   perform(table, index, action, amount) {
     const seat = table.seats[index];
+    const opens = table.currentBet === 0;
     const done = betting.applyAction(table, index, action, amount);
     if (!done.ok) return done;
     clearTimeout(table.timer);
     table.turn = null;
     if (done.raised) seat.raises += 1;
     // An all-in that only calls still reads "call" in the log, so nobody mistakes it for a raise.
-    seat.lastAction = { action: done.action, to: done.to, paid: done.paid };
+    // The first chips of a street are a bet, not a raise.
+    seat.lastAction = { action: done.action === "raise" && opens ? "bet" : done.action, to: done.to, paid: done.paid };
     table.actionLog.push({ street: table.phase, seat: index, action: done.action, raised: done.raised, to: done.to });
     this.sendState(table, { type: "action", seat: index, action: done.action, raised: done.raised, paid: done.paid, to: done.to });
     this.advance(table, index);
