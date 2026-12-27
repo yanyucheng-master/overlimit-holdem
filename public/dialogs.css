@@ -47,6 +47,7 @@
 .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(10 * var(--d)); }
 .modal-actions .button { min-width: calc(112 * var(--d)); }
 .modal-actions:not(:has(> :not(.hidden))) { display: none; }
+.keep-name { justify-self: start; }
 .modal-countdown strong { color: var(--text); font: 700 1.3em/1 var(--font-num); }
 .room-input { text-transform: uppercase; letter-spacing: .14em; font-family: var(--font-num) !important; font-weight: 700 !important; font-size: calc(22 * var(--d)) !important; }
 .room-input::placeholder { font: 500 calc(16 * var(--d))/1.2 var(--font-ui); letter-spacing: 0; text-transform: none; }

@@ -326,7 +326,21 @@ describe("多人牌桌流程", () => {
     engine.disconnect(table, seat);
     jest.advanceTimersByTime(TABLE_TIMING.RECONNECT_TTL_MS);
     expect(state(0).seats[2]).toMatchObject({ kind: "bot", takenOver: true, name: "H2" });
-    expect(seat.token).toBeNull();
+  });
+
+  test("对局中离开的座位留着凭令牌，回来后从代打机器人手里接回", () => {
+    const { engine, table, begin, state } = makeTable();
+    begin();
+    const seat = table.seats[2];
+    const { token } = seat;
+    engine.leave(table, seat);
+    expect(seat).toMatchObject({ left: true, kind: "bot", takenOver: true, token });
+    const chips = seat.chips;
+    engine.reconnect(table, seat, "s2c");
+    expect(state(0).seats[2]).toMatchObject({ online: true, kind: "human", left: false, takenOver: false });
+    expect(seat.chips).toBe(chips);
+    // It is a person's turn again: the clock is a person's clock, not the bot's think time.
+    expect(table.turn.deadline - Date.now()).toBeGreaterThanOrEqual(TABLE_TIMING.OFFLINE_FIRST_TURN_MS);
   });
 
   test("房主离开后换人当房主；真人都走了就关桌", () => {

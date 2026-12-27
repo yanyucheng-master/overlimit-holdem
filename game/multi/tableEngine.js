@@ -835,13 +835,14 @@ class TableEngine {
   // —— People coming and going ——
 
   disconnect(table, seat) {
+    this.note(table, seat, "玩家掉线");
     seat.socketId = null;
     seat.offlineTurns = 0;
     const ttl = table.phase === "waiting" ? this.timing.WAITING_RECONNECT_TTL_MS : this.timing.RECONNECT_TTL_MS;
     this.tables.clearDisconnectTimer(seat);
     seat.disconnectTimer = setTimeout(() => {
       seat.disconnectTimer = null;
-      if (!seat.socketId && this.tables.get(table.roomId) === table) this.leave(table, seat);
+      if (!seat.socketId && this.tables.get(table.roomId) === table) this.leave(table, seat, "offline_timeout");
     }, ttl);
     seat.disconnectTimer.unref?.();
     this.refreshTurn(table, seat);
@@ -851,10 +852,16 @@ class TableEngine {
 
   reconnect(table, seat, socketId) {
     this.tables.clearDisconnectTimer(seat);
+    this.note(table, seat, seat.left ? "玩家回到让出的座位" : "玩家重连");
+    if (seat.left) {
+      // The stand-in bot hands the seat back, with whatever chips it has by now.
+      Object.assign(seat, { left: false, takenOver: false, kind: "human", skip: false });
+    }
     seat.socketId = socketId;
     seat.offlineTurns = 0;
     seat.away = false;
     seat.timeouts = 0;
+    this.tables.updateHost(table);
     this.refreshTurn(table, seat);
     if (table.phase === "draft") this.checkDraft(table);
     if (table.paused) this.beginHand(table);
@@ -862,7 +869,16 @@ class TableEngine {
     if (table.phase === "game_over") this.sendTo(seat, "table:decks", { roomId: table.roomId, decks: table.commitments });
   }
 
-  leave(table, seat) {
+  /** Who came and went, so that a report of being thrown out can be traced afterwards. */
+  note(table, seat, message, extra = {}) {
+    this.logger.info("TABLE", message, {
+      roomId: table.roomId, playerId: seat.playerId, phase: table.phase, handNo: table.handNo, ...extra,
+    });
+  }
+
+  /** During a match the seat keeps its token, so the same device can take it back. */
+  leave(table, seat, reason = "asked") {
+    this.note(table, seat, "玩家离桌", { reason });
     seat.socketId = null;
     this.tables.clearDisconnectTimer(seat);
     if (table.phase === "waiting") {
@@ -870,7 +886,6 @@ class TableEngine {
     } else {
       seat.left = true;
       seat.away = false;
-      seat.token = null;
       if (table.phase !== "game_over" && seat.chips + seat.totalBet > 0) {
         // A bot plays the seat on, so the others still have a full table.
         seat.kind = "bot";

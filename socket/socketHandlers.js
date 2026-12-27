@@ -163,7 +163,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
     });
 
     function leaveRoomsBeforeMatch() {
-      multiTable?.leaveTable();
+      multiTable?.leaveTable("other_game");
       removeSocketFromRooms();
     }
 
@@ -457,7 +457,7 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
           : targetRoom.players;
       if (!reconnectPlayer && effectivePlayers.length >= 2) return emitJoinError("房间已满");
 
-      multiTable?.leaveTable();
+      multiTable?.leaveTable("join_1v1");
       removeSocketFromRooms({
         exceptRoomId: targetRoom.roomId,
         exceptPlayerId: identity.playerId,

@@ -250,6 +250,13 @@
       blockedLoad: "负载不够，只剩 {left}",
       overdriveProtocol: "高爆牌面里大牌很多，几乎不会靠这种小牌型取胜，这个协议很难触发。"
     },
+    keepName: {
+      button: "保存昵称",
+      done: "昵称已保存",
+      saved: "已保存，下次打开还叫 {name}",
+      isDefault: "现在用的是默认名 {name}，先在大厅改一个昵称",
+      failed: "这个浏览器不让保存",
+    },
     multi: {
       title: "多人牌桌",
       deal: "发牌",
@@ -278,7 +285,8 @@
       inviteOne: "邀请 {name} 入座",
       naming: "AI，正在给自己起名",
       remove: "移出 {name}",
-      leaveBody: "离开后不能回到这一场，机器人会替你打完剩下的筹码。",
+      leaveBody: "离开后机器人先替你打。本场结束前，用这台设备输入房间号就能回到座位。",
+      leaveBodyAlone: "离开后这一场就结束了：桌上没有别的真人。",
       history: "本场记录",
       historyEmpty: "还没有打完一手",
       back: "我回来了",
@@ -339,6 +347,7 @@
         not_host: "只有房主可以操作",
         need_players: "至少 3 人才能开始",
         offline_player: "有玩家掉线，等他回来或把他移出",
+        seat_busy: "这个座位正开在另一个页面上",
         not_over: "这一场还没有结束",
         not_turn: "还没轮到你",
         stale: "牌局已经往前走了，请重新选择",

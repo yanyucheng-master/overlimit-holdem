@@ -33,6 +33,31 @@ const HAN = /[\u4e00-\u9fff]/;
 const ALLOWED_EN_HAN_KEYS = new Set(["a11y.languageZh"]);
 
 describe("i18n contract", () => {
+  // Catalog files are merged into one namespace, so a key written twice silently replaces the first
+  // text. That once turned the "Left" seat label into "{count} hands left".
+  test("no key is defined by two catalog files", () => {
+    const register = i18n.register;
+    const owners = new Map();
+    const clashes = [];
+    i18n.register = (locale, dictionary) => {
+      Object.keys(i18n.flatten(dictionary, "", {})).forEach((key) => {
+        const id = `${locale}:${key}`;
+        if (owners.has(id)) clashes.push(id);
+        owners.set(id, true);
+      });
+    };
+    try {
+      jest.isolateModules(() => {
+        ["catalog-zh-CN", "catalog-en-US", "skills-zh-CN", "skills-en-US", "multi-skills"]
+          .forEach((name) => require(`../public/i18n/${name}`));
+      });
+    } finally {
+      i18n.register = register;
+    }
+    expect(owners.size).toBeGreaterThan(1000);
+    expect(clashes).toEqual([]);
+  });
+
   test("English rulebook generation retains the current energy and Loan rules", () => {
     const fs = require("fs");
     const vm = require("vm");

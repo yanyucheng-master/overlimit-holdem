@@ -250,6 +250,13 @@
       blockedLoad: "Not enough load, {left} left",
       overdriveProtocol: "Overdrive deals so many big hands that a hand this small almost never wins. This protocol will rarely trigger."
     },
+    keepName: {
+      button: "Keep my name",
+      done: "Name kept",
+      saved: "Kept. You will still be {name} next time",
+      isDefault: "{name} is the default name. Pick a nickname in the lobby first",
+      failed: "This browser will not store it",
+    },
     multi: {
       title: "Multiplayer Table",
       deal: "Deal",
@@ -278,7 +285,8 @@
       inviteOne: "Invite {name} to the table",
       naming: "AI, choosing a nickname",
       remove: "Remove {name}",
-      leaveBody: "You cannot come back to this match. A bot will play your remaining chips.",
+      leaveBody: "A bot plays your seat while you are away. Until the match ends, enter the room code on this device to take it back.",
+      leaveBodyAlone: "Leaving ends this match: nobody else at the table is human.",
       history: "Match Record",
       historyEmpty: "No finished hands yet",
       back: "I'm Back",
@@ -339,6 +347,7 @@
         not_host: "Only the host can do that",
         need_players: "At least 3 players needed",
         offline_player: "A player is offline: wait for them or remove them",
+        seat_busy: "That seat is open in another page",
         not_over: "This match is not over yet",
         not_turn: "It is not your turn",
         stale: "The hand has moved on, please choose again",

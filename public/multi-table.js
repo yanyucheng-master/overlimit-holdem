@@ -8,6 +8,7 @@
   "use strict";
 
   const SESSION_KEY = "overlimit_table_session_v1";
+  const SEATS_KEY = "overlimit_table_seats_v1";
   const SAY_MS = 4500;
   const RAISE_UNIT = 25;
   /** Hands between two drafts, and how many a skill lasts: game/multi/skills/catalog.js. */
@@ -108,6 +109,26 @@
     }
   }
 
+  // —— Seats this device can take back ——
+
+  /** Kept in localStorage: unlike the page's session, it survives closing the page. */
+  function heldSeats() {
+    try {
+      const list = JSON.parse(safeStorageGet("localStorage", SEATS_KEY, "[]"));
+      return Array.isArray(list) ? list : [];
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function keepSeat({ roomId, playerId, token }) {
+    const others = heldSeats().filter((held) => held.roomId !== roomId || held.playerId !== playerId);
+    safeStorageSet("localStorage", SEATS_KEY, JSON.stringify([...others, { roomId, playerId, token }].slice(-8)));
+  }
+
+  const seatsAt = (roomId) => heldSeats().filter((held) => held.roomId === roomId)
+    .map(({ playerId, token }) => ({ playerId, token }));
+
   // —— Entering and leaving ——
 
   /** The page may still remember a 1v1 room; the server has just taken us out of it. */
@@ -115,6 +136,7 @@
     prepareManualRoomRequest();
     state.atLobby = false;
     saveSession({ roomId: answer.roomId, playerId: answer.playerId, token: answer.token });
+    keepSeat(answer);
     results = answer.results || [];
     decks = null;
     closeModals();
@@ -156,7 +178,7 @@
   }
 
   async function joinTable(roomId, password) {
-    const answer = await ask("table:join", { ...identity(), roomId, password: password || undefined }, { quiet: true });
+    const answer = await ask("table:join", { ...identity(), roomId, password: password || undefined, seats: seatsAt(roomId) }, { quiet: true });
     endUiRequest("room");
     if (answer.ok) {
       openTable(answer);
@@ -175,25 +197,31 @@
     session = saved;
     const answer = await ask("table:join", {
       ...identity(), playerId: saved.playerId, roomId: saved.roomId, reconnectToken: saved.token, resume: true,
+      seats: seatsAt(saved.roomId),
     }, { quiet: true });
     if (answer.ok) openTable(answer);
-    else if (!["offline", "timeout"].includes(answer.error)) {
+    else if (!["offline", "timeout", "rate"].includes(answer.error)) {
       const wasOpen = ui.screen.classList.contains("active");
       backToLobby();
       if (wasOpen) showToast(t("multi.lost"), "info");
     }
   }
 
-  function leaveTable() {
-    if (socket.connected) socket.emit("table:leave");
+  function leaveTable(via) {
+    if (socket.connected) socket.emit("table:leave", { via });
     backToLobby();
   }
 
   function askToLeave() {
     const me = mySeat();
     const stillIn = isPlaying() && table.phase !== "game_over" && me && !me.place;
-    if (!stillIn) leaveTable();
-    else setModalVisible(ui.leaveModal, true);
+    if (!stillIn) return leaveTable("back");
+    // With nobody else at the table there is nothing to come back to: it closes.
+    const others = table.seats.some((seat, index) => index !== table.you && seat.kind === "human" && !seat.left);
+    const body = $("mt-leave-body");
+    body.dataset.i18n = others ? "multi.leaveBody" : "multi.leaveBodyAlone";
+    body.textContent = t(body.dataset.i18n);
+    setModalVisible(ui.leaveModal, true);
   }
 
   // —— Waiting room ——
@@ -730,6 +758,7 @@
     $("btn-mt-again").classList.toggle("hidden", !host);
     $("mt-over-wait").classList.toggle("hidden", host);
     renderFairness();
+    showKeepName($("btn-mt-keep-name"), me?.name);
     setModalVisible(ui.overModal, true);
   }
 
@@ -863,8 +892,8 @@
 
   $("btn-mt-back").addEventListener("click", askToLeave);
   $("btn-mt-stay").addEventListener("click", () => setModalVisible(ui.leaveModal, false));
-  $("btn-mt-leave").addEventListener("click", leaveTable);
-  $("btn-mt-over-leave").addEventListener("click", leaveTable);
+  $("btn-mt-leave").addEventListener("click", () => leaveTable("dialog"));
+  $("btn-mt-over-leave").addEventListener("click", () => leaveTable("over"));
   $("btn-mt-again").addEventListener("click", () => ask("table:again"));
   $("btn-mt-start").addEventListener("click", () => ask("table:start"));
   $("btn-mt-here").addEventListener("click", () => ask("table:back"));

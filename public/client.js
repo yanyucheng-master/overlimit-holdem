@@ -46,6 +46,8 @@ const STORAGE = Object.freeze({
   reconnectToken: "abyss_reconnect_token",
   roomId: "abyss_room_id",
   playerName: "abyss_player_name",
+  // Only written when the player asks to keep the name; it outlives the page, unlike the one above.
+  keptName: "abyss_kept_name",
   settings: "abyss_ui_settings_v2",
   skillLoadout: "abyss_skill_loadout_v2",
   loadoutPresets: "abyss_skill_loadout_presets_v1",
@@ -258,7 +260,7 @@ const state = {
   playerId: initialPlayerId,
   reconnectToken: initialReconnectToken,
   roomId: initialRoomId,
-  myName: safeStorageGet("sessionStorage", STORAGE.playerName),
+  myName: safeStorageGet("sessionStorage", STORAGE.playerName) || safeStorageGet("localStorage", STORAGE.keptName),
   gameMode: GAME_MODE.STANDARD,
   skillMode: "off",
   skillCatalog: [],
@@ -3820,6 +3822,7 @@ function showGameOver(payload) {
     });
   }
   fillGameOverCopy(payload);
+  showKeepName(byId("btn-keep-name"), getMe()?.name);
   el.gameOverModal.classList.remove("hidden");
   if (payload.rematch) updateRematch({ rematch: payload.rematch });
   else clearRematch();
@@ -4142,8 +4145,38 @@ function openNicknameEditor() {
   el.nicknameInput.select();
 }
 
+const DEFAULT_NAME = "player1";
+const keptName = () => safeStorageGet("localStorage", STORAGE.keptName);
+/** The name each end-of-match button offers to keep. */
+const keepNameChoices = new WeakMap();
+
+function labelKeepName(button) {
+  const kept = keptName() === keepNameChoices.get(button);
+  button.dataset.i18n = kept ? "keepName.done" : "keepName.button";
+  button.textContent = t(button.dataset.i18n);
+  button.disabled = kept;
+}
+
+/** Sets up the "keep my name" button of an end-of-match panel. */
+function showKeepName(button, name) {
+  if (!button) return;
+  keepNameChoices.set(button, String(name || "").trim() || getEffectivePlayerName());
+  labelKeepName(button);
+}
+
+function keepName(button) {
+  const name = keepNameChoices.get(button);
+  if (!name || name === DEFAULT_NAME) return showToast(t("keepName.isDefault", { name: DEFAULT_NAME }), "info");
+  if (!safeStorageSet("localStorage", STORAGE.keptName, name)) return showToast(t("keepName.failed"), "error");
+  setPlayerName(name);
+  labelKeepName(button);
+  showToast(t("keepName.saved", { name }), "success");
+}
+
 function saveNickname() {
   setPlayerName(el.nicknameInput.value);
+  // A kept name follows later edits, or reopening the page would bring the old one back.
+  if (keptName()) safeStorageSet("localStorage", STORAGE.keptName, state.myName);
   closeLobbyModal(el.nicknameModal);
 }
 
@@ -5045,6 +5078,9 @@ el.lobbyActions.forEach((button) => {
 });
 el.btnEditName.addEventListener("click", openNicknameEditor);
 el.btnSaveName.addEventListener("click", saveNickname);
+["btn-keep-name", "btn-mt-keep-name"].forEach((id) => {
+  byId(id)?.addEventListener("click", (event) => keepName(event.currentTarget));
+});
 el.btnCloseName.addEventListener("click", () => closeLobbyModal(el.nicknameModal));
 el.nicknameInput.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;

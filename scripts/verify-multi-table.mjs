@@ -583,6 +583,79 @@ async function marking(host, guest) {
   check(await guest.locator(".mt-guess").count() === 2, "guesses survive a reload");
 }
 
+/** Leaving (or being thrown out) is not final: the same device gets its seat back with the room code. */
+async function comeback() {
+  const host = await open("Host");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN", hasTouch: true, isMobile: true });
+  // No name is put in by the script here: what a reopened page shows is what was really kept.
+  await context.addInitScript(() => {
+    window.__OVERLIMIT_FX_SOFTWARE__ = true;
+    localStorage.setItem("abyss_ui_settings_v2", JSON.stringify({ language: "zh-CN", languageChosen: true, animation: "low", sfx: 0, music: 0 }));
+  });
+  const visit = async () => {
+    const page = await context.newPage();
+    page.on("pageerror", (error) => failures.push(`comeback: page error ${error.message}`));
+    await page.goto(BASE);
+    await page.waitForFunction(() => socket.connected);
+    return page;
+  };
+  const join = async (page, code) => {
+    await page.click("#btn-open-join");
+    await page.fill("#input-room", code);
+    await page.click("#btn-join");
+  };
+  let guest = await visit();
+  await host.click("#btn-open-multi");
+  await host.click('[data-mt-seats="3"]');
+  await host.click("#btn-mt-create");
+  await host.locator("#mt-waiting").waitFor();
+  const code = await host.locator("#mt-room-id").textContent();
+  await guest.click("#btn-edit-name");
+  await guest.fill("#nickname-input", "アメリカ人");
+  await guest.click("#btn-save-name");
+  await join(guest, code);
+  await guest.locator("#mt-waiting").waitFor();
+  await host.locator("#mt-invite-list button", { hasText: "机器人" }).click();
+  await host.locator(".mt-row.is-bot").waitFor();
+  await host.click("#btn-mt-start");
+  await guest.locator("#mt-self-cards .card").nth(1).waitFor();
+
+  await guest.click("#btn-mt-back");
+  check(/用这台设备输入房间号/.test(await guest.locator("#mt-leave-body").textContent()), "the dialog says the seat can be taken back");
+  await shoot(guest, "comeback-leave");
+  await guest.click("#btn-mt-leave");
+  await guest.waitForFunction(() => document.body.dataset.screen === "auth");
+  await host.waitForFunction(() => document.getElementById("mt-seats").textContent.includes("已离开"));
+  check(!/\{count\}/.test(await host.locator("#mt-seats").textContent()), "the seat of a leaver reads well");
+  await guest.close();
+
+  guest = await visit();
+  await join(guest, code);
+  await guest.waitForFunction(() => document.body.dataset.screen === "multi", null, { timeout: 8000 });
+  await guest.locator("#mt-self-cards").waitFor();
+  await host.waitForFunction(() => !document.getElementById("mt-seats").textContent.includes("已离开"), null, { timeout: 8000 });
+  check(true, "back in the same seat after closing the page");
+  await shoot(guest, "comeback-back");
+
+  // The end of the match offers to keep the name; asked for here without playing a whole match.
+  await host.click("#btn-mt-back");
+  check(/用这台设备输入房间号/.test(await host.locator("#mt-leave-body").textContent()), "with another person there, the host can come back too");
+  await host.click("#btn-mt-stay");
+  await guest.evaluate(() => {
+    document.getElementById("mt-over-modal").classList.remove("hidden");
+    showKeepName(document.getElementById("btn-mt-keep-name"), "アメリカ人");
+  });
+  await shoot(guest, "comeback-over");
+  await guest.click("#btn-mt-keep-name");
+  check(await guest.locator("#btn-mt-keep-name").isDisabled(), "the button shows the name is kept");
+  check((await guest.locator("#btn-mt-keep-name").textContent()) === "昵称已保存", "and says so");
+  await guest.close();
+  const later = await visit();
+  check((await later.locator("#lobby-player-name").textContent()) === "アメリカ人", "the kept name is there on a new page");
+  await host.context().close();
+  await context.close();
+}
+
 async function duel() {
   await duelWithSkills();
   const page = await open("Duel");
@@ -635,7 +708,7 @@ async function duelWithSkills() {
   }
 }
 
-const parts = { layouts, flow, watching, magic, duel };
+const parts = { layouts, flow, watching, magic, comeback, duel };
 try {
   // MULTI_ONLY=magic runs one part.
   for (const part of process.env.MULTI_ONLY ? [process.env.MULTI_ONLY] : Object.keys(parts)) await parts[part]();

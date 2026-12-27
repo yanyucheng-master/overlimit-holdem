@@ -1,9 +1,18 @@
 "use strict";
 
 const { TABLE_CONFIG } = require("../game/multi/tableConfig");
+const logger = require("../utils/logger");
 const { INPUT_LIMITS, readText, readGameMode, safePayload, parseIdentity } = require("./input");
 
 const ACTIONS = new Set(["fold", "check", "call", "raise", "allin"]);
+/** Which button the page says was pressed to leave; only used in the log. */
+const LEAVE_BUTTONS = new Set(["back", "dialog", "over"]);
+
+/** The seats this device remembers holding: [{ playerId, token }]. */
+function readHeldSeats(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 8).filter((held) => typeof held?.playerId === "string" && typeof held.token === "string");
+}
 
 /**
  * table:* events of one connection. Every request is answered through the Socket.IO
@@ -29,9 +38,9 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     return run(found.table, found.seat);
   };
 
-  function leaveTable() {
+  function leaveTable(reason = "switched") {
     const found = mine();
-    if (found) engine.leave(found.table, found.seat);
+    if (found) engine.leave(found.table, found.seat, reason);
   }
 
   const seated = (table, seat) => ({
@@ -71,25 +80,40 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     const roomId = readText(payload.roomId, { label: "房间号", max: INPUT_LIMITS.roomId, required: true, uppercase: true });
     const password = readText(payload.password, { label: "房间密码", max: INPUT_LIMITS.password });
     if (!identity.ok || !roomId.ok || !password.ok) return fail("bad_request");
+    const refuse = (error) => {
+      logger.info("TABLE", "加入牌桌被拒", { roomId: roomId.value, playerId: identity.playerId, error, resume: payload.resume === true });
+      return fail(error);
+    };
     const table = tables.get(roomId.value);
-    if (!table) return fail("no_table");
+    if (!table) return refuse("no_table");
 
-    const known = table.seats.find((seat) => seat.playerId === identity.playerId && seat.kind === "human" && !seat.left);
-    if (known) {
-      if (!known.token || known.token !== identity.reconnectToken) return fail("reconnect");
-      const previous = known.socketId;
+    // Proof of an earlier seat: the page's own token, or one this device kept after the page was closed.
+    const seatOf = (playerId, token) => token
+      ? table.seats.find((seat) => seat.token && seat.playerId === playerId && seat.token === token)
+      : undefined;
+    let held = seatOf(identity.playerId, identity.reconnectToken);
+    if (!held) {
+      const kept = readHeldSeats(payload.seats).map((ticket) => seatOf(ticket.playerId, ticket.token)).filter(Boolean);
+      // A kept token never takes a seat from a page that is still sitting in it.
+      held = kept.find((seat) => !seat.socketId);
+      if (!held && kept.length && table.phase !== "waiting") return refuse("seat_busy");
+    }
+    if (held) {
+      const previous = held.socketId;
       if (previous !== socket.id) {
         leaveOtherRooms();
         leaveTable();
-        if (previous) engine.sendTo(known, "table:closed", { roomId: table.roomId, reason: "replaced" });
+        if (previous) engine.sendTo(held, "table:closed", { roomId: table.roomId, reason: "replaced" });
       }
-      engine.reconnect(table, known, socket.id);
-      return seated(table, known);
+      engine.reconnect(table, held, socket.id);
+      return seated(table, held);
     }
-    if (payload.resume === true) return fail("reconnect");
-    if (table.password && table.password !== password.value) return fail(password.value ? "wrong_password" : "password");
-    if (table.phase !== "waiting") return fail("started");
-    if (table.seats.length >= table.maxSeats) return fail("full");
+    if (payload.resume === true || table.seats.some((seat) => seat.token && seat.playerId === identity.playerId)) {
+      return refuse("reconnect");
+    }
+    if (table.password && table.password !== password.value) return refuse(password.value ? "wrong_password" : "password");
+    if (table.phase !== "waiting") return refuse("started");
+    if (table.seats.length >= table.maxSeats) return refuse("full");
     leaveOtherRooms();
     leaveTable();
     const joined = tables.addHuman(table, { name: identity.playerName, playerId: identity.playerId, socketId: socket.id });
@@ -98,7 +122,7 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     return seated(table, joined.seat);
   });
 
-  on("table:leave", "response", () => leaveTable());
+  on("table:leave", "response", (payload) => leaveTable(LEAVE_BUTTONS.has(payload.via) ? `asked:${payload.via}` : "asked"));
 
   on("table:add", "response", (payload) => asHost((table) => {
     const model = payload.kind === "ai" ? ai?.find(payload.model) : null;

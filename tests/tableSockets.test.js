@@ -120,6 +120,37 @@ describe("多人牌桌的联机流程", () => {
     expect(seat.socketId).toBe(back.id);
   });
 
+  test("对局中离开后，关掉页面的同一台设备凭记下的座位回来；别人拿不走在用的座位", async () => {
+    const [host, guest] = [await connect("BOSS"), await connect("AWAY")];
+    const made = await host.ask("table:create", { maxSeats: 3, password: "88" });
+    const { roomId } = made;
+    const joined = await guest.ask("table:join", { roomId, password: "88" });
+    await host.ask("table:add", { kind: "bot" });
+    expect(await host.ask("table:start")).toEqual({ ok: true });
+    const seats = [{ playerId: joined.playerId, token: joined.token }];
+    const seat = app.tables.get(roomId).seats[1];
+
+    // Somebody else on the same device while the seat is in use: refused, and the seat stays put.
+    const second = await connect("SECOND");
+    expect(await second.ask("table:join", { roomId, seats })).toEqual({ ok: false, error: "seat_busy" });
+    expect(seat.socketId).toBe(guest.id);
+
+    await guest.ask("table:leave", { via: "dialog" });
+    expect(seat).toMatchObject({ left: true, kind: "bot" });
+    expect(await second.ask("table:join", { roomId, password: "88", seats: [{ playerId: joined.playerId, token: "nope" }] }))
+      .toEqual({ ok: false, error: "started" });
+    expect(await second.ask("table:join", { roomId, password: "88", seats: "junk" })).toEqual({ ok: false, error: "started" });
+    // The same page, which forgot its token, cannot take the seat on its id alone.
+    expect(await guest.ask("table:join", { roomId })).toEqual({ ok: false, error: "reconnect" });
+
+    // The page was closed and opened again: a new player id, no password, only the kept seat.
+    const fresh = await connect("NEWPAGE");
+    expect(await fresh.ask("table:join", { roomId, seats })).toMatchObject({ ok: true, playerId: "AWAY", token: joined.token });
+    await until(() => fresh.state?.you === 1, "the old seat");
+    expect(seat).toMatchObject({ left: false, kind: "human", takenOver: false, socketId: fresh.id });
+    expect(fresh.state.seats[1].cards.length).toBeGreaterThanOrEqual(0);
+  });
+
   test("技能是房主的开关，默认关；开了以后先抽技能再发牌", async () => {
     const [host, guest] = [await connect("HOST"), await connect("GUEST")];
     const made = await host.ask("table:create", { maxSeats: 3 });

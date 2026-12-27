@@ -140,7 +140,7 @@
     }
 
     const whyNot = (skill) => t(`multi.why.${skill.why}`);
-    const leftText = (skill) => (skill.left > 1 ? t("multi.left", { count: skill.left }) : t("multi.leftLast"));
+    const leftText = (skill) => (skill.left > 1 ? t("multi.skillLeft", { count: skill.left }) : t("multi.leftLast"));
 
     function skillTile(skill) {
       const slot = paintSkill(make("div", "skill-slot"), skill.id);
