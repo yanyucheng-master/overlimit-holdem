@@ -7,6 +7,7 @@ const { normalizeSkillMode, isSkillEnabled } = require("./skillModes");
 const { generateOverdriveDeal } = require("./overdriveGenerator");
 const { createDeckCommitment } = require("./deckCommitment");
 const { decideLocally } = require("./bots/cardAwareBot");
+const { duelSkillView, toEngineTarget } = require("./skills/duelAi");
 const {
   SkillEngine,
   beginHandSkills,
@@ -63,6 +64,8 @@ const FULL_BOARD_SETTLE_MS = 6000;
 const ALL_IN_EFFECT_MS = 1800;
 const REMATCH_TIMEOUT_MS = 10000;
 const ACTION_TIMEOUT_MS = 30000;
+/** Between a skill of an AI player and its bet, so that one can be seen before the other. */
+const AI_AFTER_SKILL_MS = 1200;
 
 function getHandSettlementMs(communityCardCount) {
   const count = Math.max(0, Number(communityCardCount) || 0);
@@ -2033,24 +2036,60 @@ class GameEngine {
     this.broadcastRoomState(room);
   }
 
-  async askAiPlayer(room, botIndex) {
+  /** `live: false` is the second look after the local bot has used a skill: it plays the hand on without asking the model. */
+  async askAiPlayer(room, botIndex, { live = true } = {}) {
     const { handId, turnId } = room;
     const bot = room.players[botIndex];
+    const stale = () => this.roomManager.getRoom(room.roomId) !== room || room.handId !== handId || room.turnId !== turnId
+      || room.currentPlayerIndex !== botIndex || room.presentationBarrier || room.skillState?.bettingClosed || ["showdown", "end", "game_over"].includes(room.phase);
     try {
-      const decision = await this.ai.decide(this.botView(room, botIndex, getValidActions(room, botIndex)), {
+      const view = this.botView(room, botIndex, getValidActions(room, botIndex));
+      if (isSkillEnabled(room.skillMode)) Object.assign(view, duelSkillView(room, botIndex, this.skillEngine));
+      const decision = await this.ai.decide(view, {
         model: bot.aiModel?.id,
         character: bot.aiCharacter,
         locale: room.locale,
-        live: room.players.some((player) => !player.isBot && player.socketId),
+        live: live && room.players.some((player) => !player.isBot && player.socketId),
       });
-      if (this.roomManager.getRoom(room.roomId) !== room) return;
-      if (room.handId !== handId || room.turnId !== turnId || room.currentPlayerIndex !== botIndex) return;
+      if (stale()) return;
       if (decision.say) this.emitToRoom(room, "bot_say", { playerId: bot.playerId, text: decision.say });
-      if (this.handlePlayerAction(room, botIndex, decision.action, decision.amount).ok) return;
-      this.handlePlayerAction(room, botIndex, pickTimeoutAction(getValidActions(room, botIndex).validActions));
+      if (!decision.skill) {
+        this.playAiAction(room, botIndex, decision);
+        return;
+      }
+      const { id, target } = decision.skill;
+      const used = this.skillEngine.requestUse(room, bot, { skillId: id, target: toEngineTarget(room, bot, id, target) });
+      this.logger.info("AI", "AI 使用技能", { roomId: room.roomId, skill: id, source: decision.source, status: used.ok ? used.status : used.error });
+      // Some skills end the betting or the hand themselves; those go on from there.
+      if (stale()) return;
+      if (!used.ok) {
+        this.playAiAction(room, botIndex, decision.action ? decision : this.chooseBotAction(room, botIndex, getValidActions(room, botIndex)));
+        return;
+      }
+      // The same timer as the bot's turn, so everything that calls off a turn calls this off as well.
+      const timer = setTimeout(() => {
+        if (room.botActionTimer !== timer) return;
+        room.botActionTimer = null;
+        if (stale()) return;
+        if (decision.action) this.playAiAction(room, botIndex, decision);
+        else this.askAiPlayer(room, botIndex, { live: false });
+      }, AI_AFTER_SKILL_MS);
+      room.botActionTimer = timer;
+      timer.unref?.();
     } catch (error) {
       this.logger.error("AI", "AI 行动处理异常", { roomId: room.roomId, error: error?.message || String(error) });
+      // Nobody else can move while it is the AI player's turn, so the turn must not be left open.
+      if (!stale()) this.playAiAction(room, botIndex, {});
     }
+  }
+
+  /** The bet of an AI player, or the mildest legal move when it is not possible (any more). */
+  playAiAction(room, botIndex, { action, amount }) {
+    const { validActions, minRaiseTo, maxTotalBet } = getValidActions(room, botIndex);
+    // A skill in between can have moved the limits the amount was made for.
+    const fitted = action === "raise" ? Math.min(maxTotalBet, Math.max(minRaiseTo, amount)) : amount;
+    if (action && this.handlePlayerAction(room, botIndex, action, fitted).ok) return;
+    this.handlePlayerAction(room, botIndex, pickTimeoutAction(validActions));
   }
 
   scheduleBotAction(room, botIndex) {

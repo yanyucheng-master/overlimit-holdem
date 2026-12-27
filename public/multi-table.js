@@ -337,6 +337,7 @@
           <span class="seat-avatar" aria-hidden="true"></span>
           <div class="mt-plate-copy"><strong></strong><span class="mt-plate-line"><b class="mt-chips"></b><small class="mt-model"></small></span></div>
           <span class="mt-marks"></span>
+          <button class="mt-mark-open" type="button" hidden></button>
         </div>
         <span class="mt-act"></span>
         <span class="mt-magic"></span>
@@ -344,8 +345,12 @@
       </div>
       <span class="mt-bet"><i class="chip-mark" aria-hidden="true"></i><b></b></span>`;
     ui.seats.append(node);
+    // Both the plate and the row of signs under it lead to your notes about this player.
+    const openMarks = () => magic.openMarks(Number(node.dataset.seat));
+    node.querySelector(".mt-mark-open").addEventListener("click", openMarks);
+    node.querySelector(".mt-magic").addEventListener("click", openMarks);
     return {
-      node,
+      node, markOpen: node.querySelector(".mt-mark-open"),
       cards: node.querySelector(".mt-pod-cards"), plate: node.querySelector(".mt-plate"), name: node.querySelector("strong"),
       chips: node.querySelector(".mt-chips"), model: node.querySelector(".mt-model"), avatar: node.querySelector(".seat-avatar"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
       bet: node.querySelector(".mt-bet"), betValue: node.querySelector(".mt-bet b"), say: node.querySelector(".mt-say"), magic: node.querySelector(".mt-magic"),
@@ -442,7 +447,7 @@
       // One card that a skill showed you lies open beside the one you do not know.
       const seen = open ? seat.cards : showing ? magic.peek(seat) : [];
       pod.cards.classList.toggle("is-open", open || seen.length > 0);
-      magic.renderSeat(pod.magic, seat, index);
+      magic.renderSeat(pod, seat, index);
       renderCards(pod.cards, seen, { count: showing ? 2 : 0, back: true, best: open && isLive(seat) ? best : null, order: dealOrder(index) });
     });
     pods.forEach((pod, key) => {
@@ -898,7 +903,7 @@
     if (event.key === "Escape") {
       if (top === ui.createModal) closeCreate();
       else if (top === ui.leaveModal || top === ui.historyModal) setModalVisible(top, false);
-      else if (top === magic.dialog) magic.closeDialog();
+      else magic.closeLayer(top);
       return;
     }
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;

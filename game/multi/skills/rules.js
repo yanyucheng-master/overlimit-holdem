@@ -5,6 +5,8 @@
  * timers and turns stay in tableEngine.js.
  *
  * seat.energy, seat.skills [{ id, until }]  last for the match
+ * seat.shownEnergy   what the others see: the energy at the end of the last hand
+ * seat.openSkills    ids the whole table has seen this seat use, for as long as it holds them
  * seat.hand   what this seat has going in the current hand
  * table.magic what concerns the whole table in the current hand
  */
@@ -26,7 +28,9 @@ function clearHand(table) {
 function startMatch(table) {
   table.seats.forEach((seat) => {
     seat.energy = SKILL_RULES.ENERGY_START;
+    seat.shownEnergy = SKILL_RULES.ENERGY_START;
     seat.skills = [];
+    seat.openSkills = [];
     seat.lastExpired = null;
     seat.offer = null;
   });
@@ -72,11 +76,19 @@ function startHand(table) {
   clearHand(table);
   const limit = Math.max(SKILL_RULES.DESPERATE_CHIPS, SKILL_RULES.DESPERATE_BLINDS * table.bigBlind);
   table.seats.forEach((seat) => {
-    if (seat.status !== "out" && holding(seat, "DESPERATION") && seat.chips <= limit) seat.hand.desperate = true;
+    if (seat.status !== "out" && holding(seat, "DESPERATION") && seat.chips <= limit) {
+      seat.hand.desperate = true;
+      showSkill(seat, "DESPERATION");
+    }
   });
 }
 
 const holding = (seat, id) => seat.skills.some((held) => held.id === id);
+
+/** The table has seen that this seat holds the skill. A big one is gone once it is used, so it does not count. */
+function showSkill(seat, id) {
+  if (!TABLE_SKILLS[id].big && holding(seat, id) && !seat.openSkills.includes(id)) seat.openSkills.push(id);
+}
 
 function gainEnergy(seat, amount, why) {
   const before = seat.energy;
@@ -361,6 +373,7 @@ function use(table, index, id, target = {}, random = Math.random) {
   const events = [];
   const done = run({ table, seat, index, random, events });
   if (skill.big && !done.keep) seat.skills = seat.skills.filter((held) => held.id !== id);
+  if (done.open) showSkill(seat, id);
   const status = done.failed ? "FAILED" : "SUCCESS";
   return ok({
     own: { skill: id, seat: index, status, ...(done.failed ? { why: done.failed } : {}), ...done.own },
@@ -481,10 +494,9 @@ function settle(table, { stakes, scores, categories, showdown, wonPot }) {
     const amount = owed > 0 ? move(from, to, owed) : move(to, from, -owed);
     const [payer, taker] = owed > 0 ? [from, to] : [to, from];
     if (!amount) return;
-    lines.push({
-      kind: "transfer", from: payer, to: taker, amount, back: owed < 0,
-      skills: [...skills].map((entry) => { const [at, id] = entry.split(":"); return { seat: Number(at), id }; }),
-    });
+    const named = [...skills].map((entry) => { const [at, id] = entry.split(":"); return { seat: Number(at), id }; });
+    named.forEach((entry) => showSkill(seats[entry.seat], entry.id));
+    lines.push({ kind: "transfer", from: payer, to: taker, amount, back: owed < 0, skills: named });
   });
 
   if (magic.bounty) lines.push(...settleBounty(table, { layers, showdown, scores, move }));
@@ -507,6 +519,8 @@ function settle(table, { stakes, scores, categories, showdown, wonPot }) {
     if (won) gainEnergy(seat, SKILL_RULES.ENERGY_WIN, "hand");
     else gainEnergy(seat, scores.has(at) && showdown ? SKILL_RULES.ENERGY_SHOWDOWN_LOSS : SKILL_RULES.ENERGY_FOLD, "hand");
   });
+  // Published once everything is settled, and not touched again until the next hand is over.
+  seats.forEach((seat) => { seat.shownEnergy = seat.energy; });
   return lines;
 }
 
@@ -571,7 +585,9 @@ function seatViewOf(table, index, viewer, all) {
     count: table.phase === "draft" || table.phase === "hand_end" ? seat.skills.length : table.magic.counts[index],
     marks: marksOf(table, index, mine || all),
     peek: seat.status === "out" ? [] : known,
-    ...(all ? { energy: seat.energy, skills: seat.skills.map((held) => held.id) } : {}),
+    energy: mine || all ? seat.energy : seat.shownEnergy,
+    known: seat.openSkills,
+    ...(all ? { skills: seat.skills.map((held) => held.id) } : {}),
   };
 }
 

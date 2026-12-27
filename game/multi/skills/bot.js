@@ -128,12 +128,12 @@ function chooseSkill(view, { win, decision, random = Math.random }) {
   return null;
 }
 
-/** What to do next: { skill } or a betting decision. A card seen ahead of time counts as dealt. */
-function think(view, { style = STYLES.steady, random = Math.random } = {}) {
+/** What to do next: { skill } or a betting decision. A card seen ahead of time counts as dealt. The 1v1 table brings its own `choose`. */
+function think(view, { style = STYLES.steady, random = Math.random, choose = chooseSkill } = {}) {
   const ahead = (view.knownBoard || []).filter(({ index }) => index >= view.board.length).map(({ card }) => BY_CODE.get(card));
   const win = viewEquity(ahead.length ? { ...view, board: [...view.board, ...ahead] } : view, random);
   const decision = decideLocally(view, { style, random, equity: win });
-  const skill = view.skills?.length ? chooseSkill(view, { win, decision, random }) : null;
+  const skill = view.skills?.length ? choose(view, { win, decision, random }) : null;
   return skill ? { skill } : decision;
 }
 

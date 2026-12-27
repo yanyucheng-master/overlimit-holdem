@@ -78,6 +78,7 @@ function expire(table) {
     const gone = seat.chips > 0 ? seat.skills.filter((held) => held.until <= table.handNo) : seat.skills;
     if (gone.length) seat.lastExpired = gone[gone.length - 1].id;
     seat.skills = seat.skills.filter((held) => !gone.includes(held));
+    seat.openSkills = seat.openSkills.filter((id) => holds(seat, (held) => held.id === id));
   });
 }
 

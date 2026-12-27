@@ -164,7 +164,8 @@ const SECTIONS = {
           <li><strong>Draft:</strong> once at the start, then every 5 hands in Standard and every 3 in Overdrive. Everybody picks one of three at the same time, within 12 seconds; after that you get one at random.</li>
           <li><strong>Lifetime:</strong> a skill lasts 12 hands in Standard and 7 in Overdrive, then it leaves. You hold 3 at most.</li>
           <li><strong>Big skills:</strong> there is one Destiny, one Cheat, and one Nullification per table. You can hold one of them, and it leaves after one use. Everybody sees which are in play, not who holds them.</li>
-          <li><strong>Energy:</strong> 4 at the start, 8 at most. A win gives 1, a loss at showdown 2, a fold 1, a retreat nothing. Others cannot see yours.</li>
+          <li><strong>Energy:</strong> 4 at the start, 8 at most. A win gives 1, a loss at showdown 2, a fold 1, a retreat nothing. After every hand the table sees what everyone has left, under their seats; that number then stays until the next hand is over.</li>
+          <li><strong>Marks:</strong> press a seat to mark the skills you think that player holds; only you see your marks. Skills used in the open, or revealed when a hand is settled, are confirmed by themselves.</li>
           <li><strong>Using skills:</strong> on your own betting turn, each skill once per hand, and you still have to act afterwards. Only Side Bet also works after you folded.</li>
           <li><strong>Multipliers:</strong> counted for each layer of the pot. Only players who reached showdown and lost that layer pay more, and never more than the chips they have left. Folded players do not pay, and a split layer is not multiplied.</li>
           <li><strong>Order:</strong> if a card is changed twice, the later skill counts. Intel is only true at the moment you see it. Nullification sticks to the place, so a card swapped in does not count either.</li>

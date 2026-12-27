@@ -186,7 +186,7 @@ describe("多人牌桌的联机流程", () => {
     expect(app.tables.get(roomId)).not.toBeNull();
   });
 
-  test("1v1 好友房可以邀请 AI，AI 会行动并说话；技能房不行", async () => {
+  test("1v1 好友房可以邀请 AI，AI 会行动并说话；技能房也可以", async () => {
     const host = await connect("DUEL");
     const joined = new Promise((resolve) => host.once("room_joined", resolve));
     host.emit("create_room", { playerName: "DUEL", playerId: "DUEL", gameMode: "standard", skillMode: "off" });
@@ -204,6 +204,12 @@ describe("多人牌桌的联机流程", () => {
     const skills = new Promise((resolve) => host.once("room_joined", resolve));
     host.emit("create_room", { playerName: "DUEL", playerId: "DUEL", gameMode: "standard", skillMode: "abyss" });
     await skills;
+    host.emit("skill:loadout:set", { skillIds: ["DEEP_BREATH"] });
+    const again = new Promise((resolve) => host.once("bot_say", resolve));
+    host.emit("room:invite_ai", { model: "deepseek" });
+    await again;
+    expect(host.room).toMatchObject({ skillMode: "abyss", handNo: expect.any(Number) });
+    expect(host.room.players[1].skills).toMatchObject({ loadoutConfirmed: true, buildHidden: true });
     const refused = new Promise((resolve) => host.once("action_error", resolve));
     host.emit("room:invite_ai", { model: "deepseek" });
     expect(await refused).toEqual({ message: "现在不能邀请 AI" });

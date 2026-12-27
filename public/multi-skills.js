@@ -9,6 +9,9 @@
   const $ = byId;
   const SUITS = ["S", "H", "C", "D"];
   const RANKS = [..."AKQJT98765432"];
+  /** Effects that also prove who holds the skill; a bounty lies on somebody else's seat. */
+  const HOLDER_MARKS = new Set(["BLOOD_BATTLE", "DESPERATION", "LAST_ACT"]);
+  const MARKS_KEY = "overlimit_table_marks_v1";
   const TARGETED = new Set(["INTEL_ONE", "CLAIRVOYANCE", "NULLIFICATION", "SIDE_BET", "BOUNTY", "DESTINY", "CHEAT"]);
 
   const copy = (id, field) => t(`multi.sk.${id}.${field}`);
@@ -25,6 +28,7 @@
       box: $("mt-skills"), bar: $("mt-skill-bar"), effects: $("mt-skill-effects"), energy: $("mt-energy"), cap: $("mt-energy-cap"), pips: $("mt-energy-pips"), gain: $("mt-energy-gain"), big: $("mt-big"),
       draft: $("mt-draft-modal"), offers: $("mt-draft-offers"), draftNote: $("mt-draft-note"), draftClock: $("mt-draft-clock"),
       target: $("mt-target-modal"), targetBadge: $("mt-target-badge"), targetTitle: $("mt-target-title"), targetText: $("mt-target-text"), targetFacts: $("mt-target-facts"), targetBody: $("mt-target-body"),
+      marks: $("mt-mark-modal"), markTitle: $("mt-mark-title"), markFacts: $("mt-mark-facts"), markNote: $("mt-mark-note"), markGrid: $("mt-mark-grid"),
     };
     let open = null; // the skill whose dialog is up: { id, own }
     let picked = ""; // what you took in the draft that is still running
@@ -32,6 +36,8 @@
     let draftTimer = 0;
     let fx = null;
     let fxSeats = { self: null, opponent: null };
+    let guesses = loadGuesses(); // { roomId, seats: { playerId: [{ id, hand }] } }
+    let marking = ""; // the player whose notes are open
 
     const me = () => table().seats[table().you];
     const mine = (id) => table().magic?.skills.find((skill) => skill.id === id) || null;
@@ -72,8 +78,8 @@
       node.dataset.skill = id;
       const badge = make("span", "skill-badge");
       badge.innerHTML = icon(id);
-      const { cost, holeCost, passive, big } = table().skillInfo[id];
-      const facts = make("small", "mt-offer-cost", passive ? t("multi.passive") : holeCost ? t("multi.costOr", { a: cost, b: holeCost }) : t("multi.cost", { cost }));
+      const { big } = table().skillInfo[id];
+      const facts = make("small", "mt-offer-cost", costText(table().skillInfo[id]));
       const head = make("span", "mt-offer-head");
       head.append(badge, make("strong", "", skillName(id)), facts);
       node.append(head, make("span", "mt-offer-text", copy(id, "text")));
@@ -301,6 +307,113 @@
       return [];
     }
 
+    // —— Your guesses about the others ——
+
+    function loadGuesses() {
+      try {
+        const saved = JSON.parse(safeStorageGet("sessionStorage", MARKS_KEY, "null"));
+        if (saved?.roomId && saved.seats) return saved;
+      } catch (_error) { /* a damaged note is no note */ }
+      return { roomId: "", seats: {} };
+    }
+
+    const forgetGuesses = () => {
+      guesses = { roomId: "", seats: {} };
+      safeStorageRemove("sessionStorage", MARKS_KEY);
+    };
+
+    /** A guess lasts as long as the skill can: nobody keeps one longer than that. What is confirmed needs no guess. */
+    function guessesOf(seat) {
+      const { handNo, roomId, skillRules: { keep, held } } = table();
+      if (guesses.roomId !== roomId || !seat.magic.count) return [];
+      return (guesses.seats[seat.playerId] || [])
+        .filter(({ id, hand }) => hand <= handNo + 1 && handNo < hand + keep && !seat.magic.known.includes(id))
+        .slice(0, Math.max(0, held - seat.magic.known.length));
+    }
+
+    /** Not for players who are out, nor once you may see everything. */
+    const canMark = (seat) => Boolean(seat?.magic && !seat.magic.skills && seat !== me() && seat.status !== "out" && !seat.place && table().phase !== "game_over");
+
+    function toggleGuess(seat, id) {
+      const kept = guessesOf(seat);
+      const without = kept.filter((guess) => guess.id !== id);
+      const { handNo, phase, roomId, skillRules: { held } } = table();
+      if (without.length === kept.length) {
+        if (kept.length + seat.magic.known.length >= held) {
+          showToast(t("multi.markFull", { held }), "info");
+          return;
+        }
+        without.push({ id, hand: phase === "draft" ? handNo + 1 : handNo });
+      }
+      guesses = { roomId, seats: { ...(guesses.roomId === roomId ? guesses.seats : {}), [seat.playerId]: without } };
+      safeStorageSet("sessionStorage", MARKS_KEY, JSON.stringify(guesses));
+      renderMarks();
+      const index = table().seats.indexOf(seat);
+      renderSeat(podOf(index), seat, index);
+    }
+
+    function openMarks(index) {
+      if (!canMark(table()?.seats[index]) || table().draft) return;
+      marking = table().seats[index].playerId;
+      renderMarks();
+      setModalVisible(ui.marks, true);
+    }
+
+    function closeMarks() {
+      marking = "";
+      setModalVisible(ui.marks, false);
+    }
+
+    function renderMarks() {
+      if (!marking) return;
+      const seat = table().seats.find((entry) => entry.playerId === marking);
+      // Choosing a new skill comes first, and has a clock.
+      if (!canMark(seat) || table().draft) {
+        closeMarks();
+        return;
+      }
+      const { energy, count, known } = seat.magic;
+      const { keep, held } = table().skillRules;
+      const chosen = guessesOf(seat).map((guess) => guess.id);
+      ui.markTitle.textContent = t("multi.markTitle", { name: seatName(seat) });
+      ui.markFacts.textContent = t("multi.markFacts", { energy, count });
+      ui.markNote.textContent = t("multi.markNote", { held, keep });
+      const pool = [currentLocale(), ...table().skillPool].join("|");
+      if (ui.markGrid.dataset.pool !== pool) {
+        ui.markGrid.dataset.pool = pool;
+        ui.markGrid.replaceChildren(...table().skillPool.map(markChoice));
+      }
+      [...ui.markGrid.children].forEach((node) => {
+        const { skill } = node.dataset;
+        const sure = known.includes(skill);
+        node.disabled = sure;
+        node.classList.toggle("is-confirmed", sure);
+        node.classList.toggle("selected", chosen.includes(skill));
+        node.setAttribute("aria-pressed", String(sure || chosen.includes(skill)));
+        node.querySelector("small").textContent = sure ? t("multi.markKnown")
+          : table().skillInfo[skill].passive ? t("multi.markPassive") : costText(table().skillInfo[skill]);
+      });
+    }
+
+    const costText = ({ cost, holeCost, passive }) => (passive ? t("multi.passive") : holeCost ? t("multi.costOr", { a: cost, b: holeCost }) : t("multi.cost", { cost }));
+
+    function markChoice(id) {
+      const node = make("button", "dossier-skill-choice");
+      node.type = "button";
+      node.dataset.skill = id;
+      node.title = copy(id, "text");
+      const badge = paintSkill(make("span", "skill-badge"), id);
+      badge.innerHTML = icon(id);
+      const words = make("span", "dossier-choice-copy");
+      words.append(make("strong", "", skillName(id)), make("small"));
+      node.append(badge, words);
+      node.addEventListener("click", () => {
+        const seat = table()?.seats.find((entry) => entry.playerId === marking);
+        if (canMark(seat)) toggleGuess(seat, id);
+      });
+      return node;
+    }
+
     // —— What lies on the table ——
 
     function renderEffects() {
@@ -320,42 +433,62 @@
       }));
     }
 
-    /** Beside a seat: how many skills it holds, what is in effect, and what you found out. */
-    function renderSeat(node, seat, index) {
+    /**
+     * Under a seat: its energy after the last hand, then its skills. Confirmed ones and your
+     * guesses show their sign, the rest a blank. What is in effect right now stands at the end.
+     */
+    function renderSeat(pod, seat, index) {
+      const node = pod.magic;
       const { magic } = seat;
-      const read = table().magic?.reads.filter((entry) => entry.target === index).at(-1) || (magic?.skills && { energy: magic.energy, skills: magic.skills, used: [] });
       const show = magic && seat.status !== "out" && table().phase !== "game_over";
-      const signature = show ? JSON.stringify([currentLocale(), magic.count, magic.marks, read]) : "";
+      const markable = Boolean(show && canMark(seat));
+      pod.markOpen.hidden = !markable;
+      node.classList.toggle("is-markable", markable);
+      if (markable) {
+        pod.markOpen.title = t("multi.markOpen", { name: seatName(seat) });
+        pod.markOpen.setAttribute("aria-label", pod.markOpen.title);
+      }
+      const read = show ? table().magic?.reads.filter((entry) => entry.target === index).at(-1) || (magic.skills && { energy: magic.energy, skills: magic.skills, used: [] }) : null;
+      const guessed = show && !read ? guessesOf(seat).map((guess) => guess.id) : [];
+      const signature = show ? JSON.stringify([currentLocale(), magic.count, magic.marks, magic.energy, magic.known, guessed, read]) : "";
       if (node.dataset.signature === signature) return;
       node.dataset.signature = signature;
       node.replaceChildren();
       if (!show) return;
-      if (read) {
-        const facts = make("span", "mt-read");
-        facts.innerHTML = window.OverlimitIcons.ui("bolt");
-        facts.append(make("b", "", String(read.energy)), ...read.skills.map((id) => {
-          const sign = paintSkill(make("i"), id);
-          sign.innerHTML = icon(id);
-          return sign;
-        }));
-        facts.title = t("multi.read", { energy: read.energy, skills: names(read.skills), used: names(read.used) });
-        node.append(facts);
-      } else if (magic.count) {
-        const pips = make("span", "mt-count");
-        pips.append(...Array.from({ length: magic.count }, () => make("i")));
-        pips.title = t("multi.count", { count: magic.count });
-        pips.setAttribute("role", "img");
-        pips.setAttribute("aria-label", pips.title);
-        node.append(pips);
-      }
-      magic.marks.forEach((id) => {
-        const mark = paintSkill(make("i", "mt-magic-mark"), id);
+      const sign = (id, className, title) => {
+        const mark = paintSkill(make("i", className), id);
         mark.innerHTML = icon(id);
-        mark.title = t(`multi.mark.${id}`, { name: "" }).trim();
-        mark.setAttribute("role", "img");
-        mark.setAttribute("aria-label", mark.title);
-        node.append(mark);
-      });
+        if (title) {
+          mark.title = title;
+          mark.setAttribute("role", "img");
+          mark.setAttribute("aria-label", title);
+        }
+        return mark;
+      };
+      const facts = make("span", "mt-read");
+      facts.innerHTML = window.OverlimitIcons.ui("bolt");
+      facts.append(make("b", "", String((read || magic).energy)), ...(read ? read.skills.map((id) => sign(id, "")) : []));
+      facts.title = read ? t("multi.read", { energy: read.energy, skills: names(read.skills), used: names(read.used) }) : t("multi.energyShown", { energy: magic.energy });
+      facts.setAttribute("role", "img");
+      facts.setAttribute("aria-label", facts.title);
+      node.append(facts);
+      if (!read) {
+        const active = magic.marks.filter((id) => HOLDER_MARKS.has(id));
+        node.append(
+          ...magic.known.filter((id) => !active.includes(id)).map((id) => sign(id, "mt-known", t("multi.known", { name: skillName(id) }))),
+          ...guessed.map((id) => sign(id, "mt-guess", t("multi.guess", { name: skillName(id) }))),
+        );
+        const blanks = Math.max(0, magic.count - magic.known.length - guessed.length);
+        if (blanks) {
+          const pips = make("span", "mt-count");
+          pips.append(...Array.from({ length: blanks }, () => make("i")));
+          pips.title = t("multi.count", { count: magic.count });
+          pips.setAttribute("role", "img");
+          pips.setAttribute("aria-label", pips.title);
+          node.append(pips);
+        }
+      }
+      magic.marks.forEach((id) => node.append(sign(id, "mt-magic-mark", t(`multi.mark.${id}`, { name: "" }).trim())));
     }
 
     /** Cards of the board to come that you have seen, and cards that no longer count. */
@@ -533,15 +666,19 @@
         const on = Boolean(table().magic) && table().phase !== "game_over";
         document.documentElement.classList.toggle("mt-has-skills", on && !me().place);
         ui.box.classList.toggle("hidden", !on || Boolean(me().place));
+        // A new match starts with a clean sheet, also at the same table.
+        if (guesses.roomId && (table().phase === "waiting" || guesses.roomId !== table().roomId)) forgetGuesses();
         renderDraft();
         if (!on) {
           closeDialog();
+          closeMarks();
           return;
         }
         prepareSkillFx(true);
         renderBar();
         renderEffects();
         if (open) renderDialog();
+        renderMarks();
       },
       /** Leaving the table, or a new match. */
       reset() {
@@ -551,14 +688,20 @@
         delete ui.offers.dataset.offer;
         delete ui.bar.dataset.signature;
         closeDialog();
+        closeMarks();
         setModalVisible(ui.draft, false);
         fx?.clear();
       },
       refreshQuality: () => fx?.refreshQuality(),
-      closeDialog,
-      get dialog() { return ui.target; },
+      openMarks,
+      /** Escape closes whichever of these is on top. */
+      closeLayer(layer) {
+        if (layer === ui.target) closeDialog();
+        else if (layer === ui.marks) closeMarks();
+      },
     };
     $("btn-mt-target-close").addEventListener("click", closeDialog);
+    $("btn-mt-mark-close").addEventListener("click", closeMarks);
     return api;
   }
 

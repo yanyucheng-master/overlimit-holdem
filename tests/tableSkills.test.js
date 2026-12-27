@@ -134,7 +134,7 @@ describe("抽取", () => {
     expect(engine.pickSkill(table, table.seats[0], 1)).toMatchObject({ ok: false });
     expect(table.seats[0].skills).toEqual([{ id: offer[1], until: 12 }]);
     expect(state(0).magic.skills).toMatchObject([{ id: offer[1], left: 12 }]);
-    expect(state(1).seats[0].magic).toEqual({ count: 1, marks: [], peek: [] });
+    expect(state(1).seats[0].magic).toEqual({ count: 1, marks: [], peek: [], energy: 4, known: [] });
     expect(JSON.stringify(state(1).seats)).not.toMatch(new RegExp(offer[1]));
 
     engine.pickSkill(table, table.seats[1], 0);
@@ -157,9 +157,14 @@ describe("抽取", () => {
   });
 
   test("到期离手，刚到期的下一次不再出现；出局的人清空", () => {
-    const table = { handNo: 12, seats: [{ chips: 500, skills: [{ id: "DEFENSE", until: 12 }, { id: "RETREAT", until: 17 }] }, { chips: 0, skills: [{ id: "DESTINY", until: 40 }] }] };
+    const table = { handNo: 12, seats: [
+      { chips: 500, openSkills: ["DEFENSE", "BLOOD_BATTLE"], skills: [{ id: "DEFENSE", until: 12 }, { id: "BLOOD_BATTLE", until: 17 }] },
+      { chips: 0, openSkills: ["BOUNTY"], skills: [{ id: "BOUNTY", until: 40 }] },
+    ] };
     drafts.expire(table);
-    expect(table.seats[0]).toMatchObject({ skills: [{ id: "RETREAT" }], lastExpired: "DEFENSE" });
+    // What the table knew about a skill goes with it: the same skill can be drafted again later.
+    expect(table.seats[0]).toMatchObject({ skills: [{ id: "BLOOD_BATTLE" }], openSkills: ["BLOOD_BATTLE"], lastExpired: "DEFENSE" });
+    expect(table.seats[1].openSkills).toEqual([]);
     expect(table.seats[1].skills).toEqual([]);
   });
 });
@@ -213,8 +218,8 @@ describe("保密", () => {
     expect(use(2, "DEFENSE")).toMatchObject({ ok: true });
     expect([messages(0), messages(1)]).toEqual(before);
     engine.sendState(table);
-    expect(state(0).seats[2].magic).toEqual({ count: 3, marks: [], peek: [] });
-    expect(JSON.stringify([state(0), state(1)].map(({ skillInfo: _i, ...rest }) => rest))).not.toMatch(/RESTART/);
+    expect(state(0).seats[2].magic).toEqual({ count: 3, marks: [], peek: [], energy: 4, known: [] });
+    expect(JSON.stringify([state(0), state(1)].map(({ skillInfo: _i, skillPool: _p, ...rest }) => rest))).not.toMatch(/RESTART/);
     expect(state(2).seats[2].magic.marks).toEqual(["DEFENSE"]);
 
     // A big skill leaves its owner's hand at once, but the others only see that after the hand.
@@ -231,6 +236,40 @@ describe("保密", () => {
     finish();
     expect(state(0).magic.nullBoard).toEqual([1]);
     expect(state(0).result.skills).toContainEqual({ kind: "null_board", index: 1, card: "D4" });
+  });
+
+  test("别人的能量：每手结束公布剩余，整手不变；自己的实时；旁观的人看实时的", () => {
+    const { table, use, state, engine, finish } = makeTable({ held: { 2: ["RESTART", "DEFENSE"] } });
+    const shown = (viewer) => { engine.sendState(table); return state(viewer).seats[2].magic.energy; };
+    expect(shown(0)).toBe(SKILL_RULES.ENERGY_START);
+    use(2, "RESTART");
+    use(2, "DEFENSE");
+    expect(table.seats[2].energy).toBe(1);
+    expect([shown(0), shown(2)]).toEqual([4, 1]);
+    finish();
+    // The queens became other cards, so only compare with what is really left.
+    expect(table.seats[2].energy).toBeGreaterThan(1);
+    expect(state(0).seats.map((seat) => seat.magic.energy)).toEqual(table.seats.map((seat) => seat.energy));
+    const before = table.seats[2].energy;
+    table.seats[2].energy = 0;
+    expect(shown(0)).toBe(before);
+    Object.assign(table.seats[1], { status: "out", place: 3, chips: 0 });
+    expect(shown(1)).toBe(0);
+    expect(shown(0)).toBe(before);
+  });
+
+  test("已确认的技能：公开发动或结算揭晓后全桌都知道，秘密的不算", () => {
+    const { table, use, state, finish } = makeTable({ held: { 0: ["DEFENSE"], 1: ["DEFENSE"], 2: ["BLOOD_BATTLE", "RESTART"] } });
+    use(2, "RESTART");
+    use(2, "BLOOD_BATTLE");
+    expect(state(0).seats[2].magic.known).toEqual(["BLOOD_BATTLE"]);
+    table.seats[2].cards = [CARDS.SQ, CARDS.HQ];
+    table.seats[1].hand.defense = true;
+    finish();
+    // Kings lose to the aces of seat 0, and the defense shows in the result.
+    expect(state(2).seats.map((seat) => seat.magic.known)).toEqual([[], ["DEFENSE"], ["BLOOD_BATTLE"]]);
+    expect(state(0).skillPool).toContain("PROTOCOL_PAIR");
+    expect(state(0).skillPool).not.toContain("PROTOCOL_QUADS");
   });
 
   test("公开技能全桌都看到；出局旁观的人按看牌的开关决定", () => {

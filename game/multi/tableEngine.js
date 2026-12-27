@@ -10,7 +10,7 @@ const betting = require("./betting");
 const { scoreCards } = require("./fastEval");
 const { generateTableOverdrive } = require("./overdriveTable");
 const { TABLE_CONFIG, TABLE_TIMING, blindsForHand } = require("./tableConfig");
-const { SKILL_RULES, TABLE_SKILLS, draftRules, isDraftHand } = require("./skills/catalog");
+const { SKILL_RULES, TABLE_SKILLS, skillPool, draftRules, isDraftHand } = require("./skills/catalog");
 const drafts = require("./skills/draft");
 const skills = require("./skills/rules");
 const skillBot = require("./skills/bot");
@@ -23,7 +23,8 @@ const TIMEOUTS_BEFORE_AWAY = 2;
 
 /** Costs and numbers the page shows, so that they are written down once. */
 const PAGE_FACTS = Object.fromEntries(Object.values(GAME_MODE).map((mode) => [mode, {
-  skillRules: { ...draftRules(mode), sideBet: [SKILL_RULES.SIDE_BET_TWO, SKILL_RULES.SIDE_BET_MORE] },
+  skillPool: skillPool(mode),
+  skillRules: { ...draftRules(mode), held: SKILL_RULES.MAX_HELD, sideBet: [SKILL_RULES.SIDE_BET_TWO, SKILL_RULES.SIDE_BET_MORE] },
   skillInfo: Object.fromEntries(Object.values(TABLE_SKILLS).map(({ id, cost, holeCost, passive, big }) => [id, { cost, holeCost, passive, big }])),
 }]));
 
@@ -769,6 +770,8 @@ class TableEngine {
         .filter(([at, cards]) => at !== index && cards.length)),
       nullBoard,
       reads,
+      rivals: table.seats.map((_other, at) => ({ at, seen: skills.seatViewOf(table, at, index, false) }))
+        .filter(({ at }) => at !== index).map(({ at, seen }) => ({ seat: at, energy: seen.energy, known: seen.known })),
       marks: table.seats.flatMap((_other, at) => skills.seatViewOf(table, at, index, false).marks.map((id) => ({ seat: at, id }))),
     };
   }

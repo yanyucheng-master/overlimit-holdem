@@ -70,6 +70,7 @@ const {
 } = require("./fortuneConfig");
 const { buildPerceptionFacts, pickPerceptionStatement } = require("./perceptionFacts");
 const { shuffle } = require("../../utils/shuffle");
+const { pickAiLoadout } = require("./duelAi");
 const {
   HAND_RANK_BONUS_TABLE_VERSION,
   getHandRankBonusValue,
@@ -330,7 +331,10 @@ function setPlayerLoadout(player, skillIds) {
 function autoConfirmBotLoadouts(room) {
   room.players.filter((player) => player.isBot).forEach((player) => {
     if (!player.skillRuntime) player.skillRuntime = createEmptySkillRuntime();
-    if (!player.skillRuntime.loadoutConfirmed) setPlayerLoadout(player, pickDefaultBotLoadout());
+    if (player.skillRuntime.loadoutConfirmed) return;
+    // An AI player brings one of many builds, so there is something to guess; the practice bot is always the same.
+    setPlayerLoadout(player, player.aiModel
+      ? pickAiLoadout({ style: player.aiCharacter?.style, gameMode: room.gameMode }) : pickDefaultBotLoadout());
   });
 }
 

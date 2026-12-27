@@ -511,7 +511,7 @@
                 <div class="skill-energy-row">
                   <span id="mt-energy-meter" class="skill-energy-meter"><i data-icon="bolt"></i><span class="sr-only" data-i18n="game.energy">能量</span><strong id="mt-energy">0</strong><small id="mt-energy-cap">/8</small><span id="mt-energy-pips" class="energy-pips" aria-hidden="true"></span></span>
                   <em id="mt-energy-gain" class="mt-energy-gain" role="status"></em>
-                  <span id="mt-big" class="mt-big" role="list" aria-label="在场的大技能" data-i18n-attr="aria-label:multi.big"></span>
+                  <span id="mt-big" class="mt-big" role="list" aria-label="在场的大技能" data-i18n-attr="aria-label:multi.bigHeld"></span>
                 </div>
                 <div id="mt-skill-bar" class="skill-bar" aria-label="你的技能" data-i18n-attr="aria-label:multi.yourSkills"></div>
               </div>
@@ -1162,6 +1162,18 @@
         <p id="mt-target-text"></p>
         <small id="mt-target-facts" class="mt-target-facts"></small>
         <div id="mt-target-body" class="mt-target-body"></div>
+      </section>
+    </div>
+
+    <div id="mt-mark-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-mark-title">
+      <section class="modal-panel mt-mark-panel" tabindex="-1">
+        <header class="modal-header">
+          <h2 id="mt-mark-title"></h2>
+          <button id="btn-mt-mark-close" class="icon-button modal-close" type="button" aria-label="关闭" data-i18n-attr="aria-label:common.close"><i data-icon="close"></i></button>
+        </header>
+        <strong id="mt-mark-facts" class="mt-mark-facts"></strong>
+        <p id="mt-mark-note" class="mt-target-facts"></p>
+        <div id="mt-mark-grid" class="dossier-skill-grid"></div>
       </section>
     </div>
 

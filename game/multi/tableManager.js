@@ -42,7 +42,9 @@ function makeSeat(fields) {
     lastAction: null,
     // Skills (skills/rules.js)
     energy: 0,
+    shownEnergy: 0,
     skills: [],
+    openSkills: [],
     lastExpired: null,
     offer: null,
     hand: null,

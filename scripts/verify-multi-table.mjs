@@ -14,7 +14,7 @@ const { createAppServer } = require("../server/server.js");
 const { AiService } = require("../game/ai/aiService.js");
 const { readAiConfig } = require("../game/ai/config.js");
 const { createDeck } = require("../utils/deck.js");
-const { TABLE_SKILLS } = require("../game/multi/skills/catalog.js");
+const { TABLE_SKILLS, skillPool } = require("../game/multi/skills/catalog.js");
 const { clearHand } = require("../game/multi/skills/rules.js");
 
 const OUT = process.env.MULTI_DIR || "";
@@ -59,6 +59,10 @@ const hand = (...codes) => codes.map((code) => cards[code]);
  * "watched" are the same two moments for somebody who is out and sees every hand.
  */
 const MARKS = [["BLOOD_BATTLE"], ["BLOOD_BATTLE", "LAST_ACT"], ["DESPERATION"], [], ["BOUNTY"], ["BLOOD_BATTLE"]];
+/** Confirmed skills, and what the player has marked: together never more than three. */
+const KNOWN = [[], ["BLOOD_BATTLE"], ["DESPERATION", "RETREAT"], ["PROTOCOL_FULL_HOUSE"], ["DEFENSE"], ["BLOOD_BATTLE"]];
+const GUESSED = [[], [], ["INTEL_ONE"], ["CLAIRVOYANCE", "TOP_SECRET"], ["CHEAT", "DEEP_BREATH"], ["RESTART"]];
+const GUESSES = JSON.stringify({ roomId: "LAYOUT", seats: Object.fromEntries(GUESSED.map((ids, i) => [`S${i}`, ids.map((id) => ({ id, hand: 25 }))])) });
 const SKILL = (id, left, usable, why = null, more = {}) => ({ id, cost: 3, passive: false, big: false, left, usable, why, ...more });
 /** The same moment at a table with skills: full hands, marks, cards seen, a nullified card. */
 function withSkills(state, moment) {
@@ -66,7 +70,8 @@ function withSkills(state, moment) {
   return {
     ...state,
     skillsOn: true,
-    skillRules: { every: 5, keep: 12, sideBet: [3, 4] },
+    skillPool: skillPool("standard"),
+    skillRules: { every: 5, keep: 12, held: 3, sideBet: [3, 4] },
     skillInfo: Object.fromEntries(Object.values(TABLE_SKILLS).map(({ id, cost, holeCost, passive, big }) => [id, { cost, holeCost, passive, big }])),
     magic: {
       energy: 7, cap: 8, guard: null, big: ["DESTINY", "CHEAT", "NULLIFICATION"], gains: state.phase === "hand_end" ? [{ why: "hand", amount: 2 }] : [], sideBet: { seat: 0, reward: 4 }, bounty: { by: 2, target: 4 },
@@ -74,7 +79,7 @@ function withSkills(state, moment) {
       board: [], nullBoard: [4], reads: out ? [] : [{ target: 1, energy: 5, skills: ["DEEP_BREATH", "RESTART", "PROTOCOL_PAIR"], used: ["BLOOD_BATTLE"] }],
     },
     seats: state.seats.map((seat, i) => ({ ...seat, magic: {
-      count: 3, marks: i === 0 ? ["BLOOD_BATTLE", "BOUNTY", "DEFENSE", "SIDE_BET"] : MARKS[i], peek: i === 2 && !out ? ["CQ"] : [],
+      count: 3, energy: 8, known: KNOWN[i], marks: i === 0 ? ["BLOOD_BATTLE", "BOUNTY", "DEFENSE", "SIDE_BET"] : MARKS[i], peek: i === 2 && !out ? ["CQ"] : [],
       ...(out ? { energy: 6, skills: ["CLAIRVOYANCE", "PROTOCOL_TWO_PAIR", "NULLIFICATION"] } : {}),
     } })),
     result: state.result && { ...state.result, skills: [{ kind: "transfer", from: 0, to: 2, amount: 2500, back: false, skills: [{ seat: 2, id: "BLOOD_BATTLE" }] }, { kind: "null_board", index: 4, card: "D5" }] },
@@ -215,6 +220,9 @@ async function layouts() {
   for (const [width, height] of SIZES) {
     for (const locale of ["zh-CN", "en-US"]) {
       const page = await open("layout", { width, height, locale, animation: "low" });
+      await page.evaluate((guesses) => sessionStorage.setItem("overlimit_table_marks_v1", guesses), GUESSES);
+      await page.reload();
+      await page.waitForFunction(() => socket.connected);
       for (const [count, skilled] of [2, 3, 4, 5, 6].flatMap((seats) => [[seats, false], [seats, true]])) {
         for (const moment of ["turn", "showdown", "watching", "watched"]) {
           if (count === 2 && moment.startsWith("watch")) continue; // tables start with three seats
@@ -421,6 +429,8 @@ async function magic() {
   check(await host.locator(`[data-mt-skill="${wanted}"]`).count() === 1, "the skill that was picked is in the bar");
   check(await host.locator("#mt-energy").textContent() === "4", "four energy to begin with");
   check(await host.locator(".mt-count").count() === 3, "every other seat shows how many skills it holds");
+  check((await host.locator(".mt-magic .mt-read b").allTextContents()).join() === "4,4,4", "and the energy it had after the last hand");
+  await marking(host, guest);
 
   // From here on the hand is set up, so that every skill gets its turn.
   const table = server.tables.get(code);
@@ -540,7 +550,41 @@ async function magic() {
   await guest.context().close();
 }
 
+/** Guessing what somebody holds: a tap on the seat, for your eyes only, still there after a reload. */
+async function marking(host, guest) {
+  const seat = guest.locator('.mt-seat[data-seat="0"]');
+  await seat.locator(".mt-mark-open").tap();
+  const choices = guest.locator("#mt-mark-modal:not(.hidden) .dossier-skill-choice");
+  await choices.nth(20).waitFor();
+  if (OUT) await guest.waitForTimeout(400);
+  await shoot(guest, "skills-marks-phone");
+  const taken = (await seat.locator(".mt-known").count());
+  await choices.filter({ hasText: "天命" }).tap();
+  check(await seat.locator(".mt-guess").count() === 1 && await seat.locator(".mt-count").count() === 0, "a guess takes the place of a blank");
+  await choices.filter({ hasText: "压轴" }).tap();
+  await choices.filter({ hasText: "悬赏" }).tap();
+  await choices.filter({ hasText: "千术" }).tap();
+  check(await seat.locator(".mt-guess").count() === 3 - taken, "no more than three guesses for one player");
+  await choices.filter({ hasText: "悬赏" }).tap();
+  check(await guest.locator("#mt-mark-grid .selected").count() === 2, "a second tap takes a guess back");
+  await guest.keyboard.press("Escape");
+  await guest.locator("#mt-mark-modal").waitFor({ state: "hidden" });
+  check(await host.locator(".mt-guess").count() === 0, "guesses stay with whoever made them");
+  await host.locator('.mt-seat[data-seat="2"] .mt-magic').click();
+  await host.locator("#mt-mark-modal:not(.hidden)").waitFor();
+  await host.locator("#mt-mark-grid button", { hasText: "协议·葫芦" }).click();
+  if (OUT) await host.waitForTimeout(400);
+  await shoot(host, "skills-marks");
+  await host.click("#btn-mt-mark-close");
+  if (OUT) await host.waitForTimeout(400);
+  await shoot(host, "skills-marked");
+  await guest.reload();
+  await guest.locator('.mt-seat[data-seat="0"] .mt-guess').nth(1).waitFor({ timeout: 8000 });
+  check(await guest.locator(".mt-guess").count() === 2, "guesses survive a reload");
+}
+
 async function duel() {
+  await duelWithSkills();
   const page = await open("Duel");
   await page.click('[data-room-action="create"]');
   const invites = page.locator("#wait-ai-models button");
@@ -558,6 +602,37 @@ async function duel() {
   check((await page.locator("#opponent-connection").textContent()).includes("Kimi K3.1 Pro"), "and which model it is");
   await shoot(page, "duel-say");
   await page.context().close();
+}
+
+/** An AI player in a room with skills: it brings a hidden build, and uses it. */
+async function duelWithSkills() {
+  for (const [width, height] of SIZES) {
+    const page = await open("Room", { width, height, animation: "low" });
+    await page.evaluate(() => {
+      localStorage.setItem("abyss_skill_loadout_v2", JSON.stringify(["DEEP_BREATH", "BLOOD_BATTLE"]));
+    });
+    await page.reload();
+    await page.waitForFunction(() => socket.connected);
+    await page.evaluate(() => setSkillMode("abyss"));
+    await page.click('[data-room-action="create"]');
+    const invites = page.locator("#wait-ai-models button");
+    await invites.first().waitFor();
+    check(await invites.count() === 4, `${width}x${height}: a room with skills offers every model`);
+    const cut = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll("#wait-ai-models button")].some((node) => node.getBoundingClientRect().right > innerWidth));
+    check(!cut, `${width}x${height}: the invitations fit`);
+    await shoot(page, `duel-skills-waiting-${width}`);
+    if (width === SIZES[0][0]) {
+      await invites.filter({ hasText: "Grok 4.7" }).click();
+      await page.waitForFunction(() => document.body.dataset.screen === "game" && state.handNo === 1);
+      check(await page.evaluate(() => getOpponent().skills.loadoutConfirmed && !getOpponent().skills.equippedSkillIds), "its build is there, but hidden");
+      await page.evaluate(() => setInterval(() => {
+        document.querySelector('#screen-game [data-action="check"]:not(.hidden):not(:disabled), #screen-game [data-action="call"]:not(.hidden):not(:disabled)')?.click();
+      }, 60));
+      await page.waitForFunction(() => state.handNo >= 2, null, { timeout: 60000 });
+      await shoot(page, "duel-skills");
+    }
+    await page.context().close();
+  }
 }
 
 const parts = { layouts, flow, watching, magic, duel };

@@ -14,19 +14,31 @@
 .mt-big-one { display: grid; place-items: center; width: max(24px, calc(26 * var(--u))); height: max(24px, calc(26 * var(--u))); border-radius: 50%; background: color-mix(in srgb, var(--skill) 14%, #100f1e); color: var(--skill); }
 .mt-big-one .skill-icon { width: 68%; height: 68%; }
 
-/* ---- Beside the other seats ------------------------------------------------------------------ */
-.mt-magic { --sign: max(16px, calc(19 * var(--u))); position: absolute; bottom: calc(100% + 7 * var(--u)); left: 50%; display: flex; align-items: center; gap: max(4px, calc(5 * var(--u))); height: var(--sign); transform: translateX(-50%); }
-[data-side="top"] .mt-magic { bottom: calc(4 * var(--u)); left: calc(100% + 14 * var(--u)); transform: none; }
+/* ---- Under the other seats ------------------------------------------------------------------- */
+/* Energy after the last hand, then the skills: confirmed, guessed (dashed ring), still unknown. */
+.mt-magic { --sign: max(16px, calc(22 * var(--u))); position: absolute; top: calc(100% + 31 * var(--u)); left: 50%; display: flex; align-items: center; gap: max(4px, calc(5 * var(--u))); height: var(--sign); transform: translateX(-50%); }
+[data-side="top"] .mt-magic { top: auto; bottom: calc(4 * var(--u)); left: calc(100% + 14 * var(--u)); transform: none; }
 .mt-count { display: inline-flex; gap: 3px; }
-.mt-count i { width: max(5px, calc(6 * var(--u))); height: max(8px, calc(10 * var(--u))); border-radius: 2px; background: #8f86dd; }
-.mt-magic-mark, .mt-read i { display: grid; place-items: center; width: var(--sign); height: var(--sign); color: var(--skill); }
+.mt-count i { display: grid; place-items: center; width: max(13px, calc(15 * var(--u))); height: max(16px, calc(18 * var(--u))); border-radius: 4px; background: rgb(143 134 221 / .24); color: #bdb6f5; font: 700 12px/1 var(--font-num); font-style: normal; }
+.mt-count i::before { content: "?"; }
+.mt-magic.is-markable { cursor: pointer; }
+.mt-mark-open { position: absolute; inset: 0; border-radius: inherit; cursor: pointer; transition: box-shadow 140ms ease; }
+.mt-mark-open[hidden] { display: none; }
+@media (hover: hover) { .mt-pod:has(.mt-mark-open:hover, .mt-magic.is-markable:hover) .mt-mark-open { box-shadow: 0 0 0 1px var(--violet-soft); } }
+.mt-known, .mt-guess, .mt-magic-mark, .mt-read i { display: grid; place-items: center; width: var(--sign); height: var(--sign); color: var(--skill); }
 .mt-magic-mark { border-radius: 50%; background: color-mix(in srgb, var(--skill) 22%, #0d0c18); }
 .mt-magic-mark .skill-icon { width: 76%; height: 76%; }
+.mt-known .skill-icon { width: 88%; height: 88%; }
+.mt-guess { border: 1px dashed color-mix(in srgb, var(--skill) 70%, transparent); border-radius: 50%; }
+.mt-guess .skill-icon { width: 74%; height: 74%; }
 .mt-read { display: inline-flex; align-items: center; gap: 3px; height: var(--sign); padding: 0 6px 0 4px; border-radius: 99px; background: #17152a; color: var(--cyan); font-size: 12px; }
-.mt-read .icon { width: 12px; height: 12px; }
-.mt-read b { margin-right: 2px; color: var(--text); font: 700 max(12px, calc(13 * var(--u)))/1 var(--font-num); }
+.mt-read .icon { width: max(12px, calc(14 * var(--u))); height: max(12px, calc(14 * var(--u))); }
+.mt-read b:not(:last-child) { margin-right: 2px; }
+.mt-read b { color: var(--text); font: 700 max(12px, calc(16 * var(--u)))/1 var(--font-num); }
 .mt-read .skill-icon { width: 84%; height: 84%; }
 .mt-seat:is(.is-folded, .is-offline) .mt-magic { opacity: .6; }
+
+@media (min-aspect-ratio: 11/10) and (min-height: 521px) { .mt-has-skills .mt-seat:not([data-side="top"]) .mt-say { top: calc(100% + 58 * var(--u)); } }
 
 /* A board card that only you have seen, in the place where it is due. */
 .card.mt-ghost { opacity: .5; outline: 1px dashed var(--cyan); outline-offset: -1px; }
@@ -92,6 +104,14 @@
   .mt-choice-code:hover:not(:disabled) { background: #fff; box-shadow: 0 0 0 2px var(--cyan); }
 }
 
+/* ---- Your guesses ---------------------------------------------------------------------------------- */
+.modal-panel.mt-mark-panel { width: min(calc(860 * var(--d)), 100%); gap: calc(10 * var(--d)); }
+/* Longer names take a second line: "Protocol: ..." says nothing when it is cut off. */
+.mt-mark-panel .dossier-choice-copy strong { line-height: 1.2; white-space: normal; }
+/* Also under the pointer that has just pressed it. */
+.mt-mark-panel button.dossier-skill-choice.selected:not(:disabled) { border-color: var(--violet); background: rgb(139 124 255 / .24); }
+.mt-mark-facts { font-weight: 600; font-size: calc(15 * var(--d)); }
+
 @media (max-width: 1240px) {
   .mt-skills .skill-use-name > span { display: none; }
   .mt-skills .skill-use-name::after { content: attr(data-tile); }
@@ -124,19 +144,23 @@
   .mt-skill-left { top: calc(5 * var(--u)); left: calc(7 * var(--u)); font-size: 12px; }
   .mt-skill-none { padding-left: calc(8 * var(--u)); }
   /* Your own skills glow on their tiles. What others did to you has its sign beside your cards. */
-  .mt-skills > .active-effects { bottom: calc(100% + 52 * var(--u)); left: calc(266 * var(--u)); width: auto; }
+  .mt-skills > .active-effects { bottom: calc(100% + 52 * var(--u)); left: calc(259 * var(--u)); width: auto; }
   .mt-skills > .active-effects .effect-chip:not([data-mark="BOUNTY"]) { display: none; }
   .mt-skills > .active-effects .effect-chip { width: max(22px, calc(24 * var(--u))); padding: 0; justify-content: center; font-size: 0; }
   .mt-skills > .active-effects .skill-icon { display: block !important; width: 16px; height: 16px; }
 
-  .mt-magic { --sign: max(12px, calc(14 * var(--u))); bottom: calc(50% + 72 * var(--u)); left: 0; gap: 3px; transform: none; }
+  /* Small signs, and blanks without a question mark: there is only the width of a plate. */
+  .mt-count i { width: max(5px, calc(6 * var(--u))); height: max(8px, calc(10 * var(--u))); border-radius: 2px; background: #8f86dd; }
+  .mt-count i::before { content: none; }
+  .mt-magic { --sign: max(12px, calc(13 * var(--u))); top: auto; bottom: calc(50% + 72 * var(--u)); left: 0; gap: 2px; transform: none; }
   [data-side="right"] .mt-magic { right: 0; left: auto; }
-  .mt-seat:has(.is-open) .mt-magic { --sign: 12px; bottom: calc(50% + 114 * var(--u)); gap: 2px; }
+  .mt-seat:has(.is-open) .mt-magic { --sign: 12px; bottom: calc(50% + 110 * var(--u)); gap: 2px; }
   :is([data-slot="ll"], [data-slot="rl"]) .mt-magic, :is([data-slot="ll"], [data-slot="rl"]):has(.is-open) .mt-magic { top: calc(100% + max(20px, 22 * var(--u))); bottom: auto; }
-  :is([data-side="left"]) .mt-magic { margin-left: calc(7 * var(--u)); }
-  :is([data-side="right"]) .mt-magic { margin-right: calc(7 * var(--u)); }
+  :is([data-side="left"]) .mt-magic { margin-left: calc(3 * var(--u)); }
+  :is([data-side="right"]) .mt-magic { margin-right: calc(3 * var(--u)); }
   [data-side="top"] .mt-magic, [data-side="top"]:has(.is-open) .mt-magic { top: 50%; right: calc(100% + 32 * var(--u)); bottom: auto; left: auto; transform: translateY(-50%); }
   .mt-read { gap: 1px; padding: 0 3px 0 5px; }
+  .mt-read:not(:has(i:not(.icon))) { padding: 0 2px; background: none; }
   .mt-read .icon { display: none; }
   .mt-read b { color: var(--cyan); }
 

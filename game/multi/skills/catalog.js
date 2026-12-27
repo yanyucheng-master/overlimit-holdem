@@ -75,7 +75,12 @@ const PROTOCOLS = Object.freeze({
 });
 
 const BIG_SKILLS = Object.freeze(Object.values(TABLE_SKILLS).filter((skill) => skill.big).map((skill) => skill.id));
+/** Every skill that can turn up under a deal, for the page where players note their guesses. */
+const skillPool = (gameMode) => {
+  const protocols = PROTOCOLS[gameMode] || PROTOCOLS.standard;
+  return Object.values(TABLE_SKILLS).filter((skill) => !skill.protocol || protocols.includes(skill.id)).map((skill) => skill.id);
+};
 const draftRules = (gameMode) => SKILL_RULES.DRAFT[gameMode] || SKILL_RULES.DRAFT.standard;
 const isDraftHand = (gameMode, handNo) => (handNo - 1) % draftRules(gameMode).every === 0;
 
-module.exports = { SKILL_RULES, TABLE_SKILLS, PROTOCOLS, BIG_SKILLS, draftRules, isDraftHand };
+module.exports = { SKILL_RULES, TABLE_SKILLS, PROTOCOLS, BIG_SKILLS, skillPool, draftRules, isDraftHand };

@@ -1875,9 +1875,8 @@ function renderWaitingRoom() {
       ["waiting", "drafting"].includes(state.phase || "waiting");
     el.waitPasswordPanel.classList.toggle("hidden", !canSetPassword);
   }
-  // Classic rooms only: AI players do not know the skills.
   const canInviteAi = state.aiModels.length > 0 && isHost && !guest && !state.matchSource
-    && state.skillMode !== "abyss" && state.phase === "waiting" && !state.handNo;
+    && state.phase === "waiting" && !state.handNo;
   el.waitAiInvite.classList.toggle("hidden", !canInviteAi);
   if (canInviteAi && el.waitAiModels.childElementCount !== state.aiModels.length) {
     el.waitAiModels.replaceChildren(...state.aiModels.map((model) => guestButton(...modelName(model), () => {

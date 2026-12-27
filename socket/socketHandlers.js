@@ -351,13 +351,13 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       gameEngine.tryStartGame(room);
     });
 
-    // Instead of waiting for a friend, the host can play an AI player. Classic rooms only: it does not know the skills.
+    // Instead of waiting for a friend, the host can play an AI player, with skills or without.
     socket.on("room:invite_ai", (rawPayload = {}) => {
       if (!allowRate("room")) return;
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return socket.emit("action_error", { message: "当前未加入房间" });
       const { room } = found;
-      const allowed = room.skillMode === "off" && !room.matchSource
+      const allowed = !room.matchSource
         && room.phase === "waiting" && room.handNo === 0 && room.ownerPlayerId === room.players[found.playerIndex].playerId;
       const model = allowed ? ai?.find(safePayload(rawPayload).model) : null;
       const added = model ? roomManager.addBotPlayer(room, model.name, model) : { ok: false };

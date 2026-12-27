@@ -2,6 +2,7 @@
 
 const { STYLES, decideLocally, viewEquity } = require("../bots/cardAwareBot");
 const { think } = require("../multi/skills/bot");
+const { thinkDuel } = require("../skills/duelAi");
 const { readAiConfig } = require("./config");
 const { buildMessages, buildNamingMessages } = require("./prompt");
 
@@ -214,7 +215,7 @@ class AiService {
       if (decision) return { ...decision, source: "ai" };
     }
     const style = STYLES[character?.style] || STYLES.steady;
-    const plan = view.skills?.length ? think(view, { style, random: this.random }) : decideLocally(view, { style, equity, random: this.random });
+    const plan = view.skills?.length ? (view.duel ? thinkDuel : think)(view, { style, random: this.random }) : decideLocally(view, { style, equity, random: this.random });
     return { ...plan, say: "", source: "local" };
   }
 }
