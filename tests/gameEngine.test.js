@@ -216,8 +216,8 @@ describe("gameEngine", () => {
   test("declared all-in keeps its presentation when effective stacks normalize it to a raise", () => {
     const { engine, emitted } = createHarness({ deckFactory: () => createDeck() });
     const room = makeRoom();
-    room.players[0].chips = 1900;
-    room.players[1].chips = 100;
+    room.players[0].chips = 1300;
+    room.players[1].chips = 700;
     engine.startHand(room);
 
     expect(engine.handlePlayerAction(room, 0, "allin").ok).toBe(true);

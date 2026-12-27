@@ -585,6 +585,7 @@
           <fieldset class="setting-row allin-style-setting">
             <legend id="allin-style-title" data-i18n="settings.allIn">ALL IN 特效</legend>
             <button id="btn-preview-allin" class="button button-ghost" type="button" data-i18n="settings.preview">预览所选特效</button>
+            <small class="allin-style-hint" data-i18n="settings.allInHint">全押超过 500 时播放，同桌的人都会看到你选的这一款</small>
             <div id="allin-style-picker" class="allin-style-picker" role="radiogroup" aria-labelledby="allin-style-title">
               <label class="allin-style-option" data-style="abyss">
                 <input type="radio" name="allin-style" value="abyss" />
@@ -612,6 +613,34 @@
                 <span class="allin-style-option-body">
                   <span class="allin-style-swatch" aria-hidden="true"><span>ALL IN</span></span>
                   <strong data-i18n="settings.singularity">零点坍缩</strong>
+                </span>
+              </label>
+              <label class="allin-style-option" data-style="eclipse">
+                <input type="radio" name="allin-style" value="eclipse" />
+                <span class="allin-style-option-body">
+                  <span class="allin-style-swatch" aria-hidden="true"><span>ALL IN</span></span>
+                  <strong data-i18n="settings.eclipse">日蚀降临</strong>
+                </span>
+              </label>
+              <label class="allin-style-option" data-style="ink">
+                <input type="radio" name="allin-style" value="ink" />
+                <span class="allin-style-option-body">
+                  <span class="allin-style-swatch" aria-hidden="true"><span>ALL IN</span></span>
+                  <strong data-i18n="settings.ink">泼墨成局</strong>
+                </span>
+              </label>
+              <label class="allin-style-option" data-style="shatter">
+                <input type="radio" name="allin-style" value="shatter" />
+                <span class="allin-style-option-body">
+                  <span class="allin-style-swatch" aria-hidden="true"><span>ALL IN</span></span>
+                  <strong data-i18n="settings.shatter">碎镜一击</strong>
+                </span>
+              </label>
+              <label class="allin-style-option" data-style="vault">
+                <input type="radio" name="allin-style" value="vault" />
+                <span class="allin-style-option-body">
+                  <span class="allin-style-swatch" aria-hidden="true"><span>ALL IN</span></span>
+                  <strong data-i18n="settings.vault">金库开启</strong>
                 </span>
               </label>
             </div>
@@ -1332,6 +1361,7 @@
     <script src="./skill-fx-audio.js"></script>
     <script src="./skill-fx-manager.js"></script>
     <script src="./skill-fx-gallery.js"></script>
+    <script src="./allin-fx.js"></script>
     <script src="./table-music.js"></script>
     <script src="./bet-scale.js"></script>
     <script src="./client.js"></script>

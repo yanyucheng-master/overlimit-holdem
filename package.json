@@ -28,6 +28,7 @@
     "capture:tutorial": "node scripts/capture-tutorial.mjs",
     "verify:online": "node scripts/verify-online-sync.js",
     "verify:multi-table": "node scripts/verify-multi-table.mjs",
+    "verify:allin-fx": "node scripts/verify-allin-fx.mjs",
     "verify:loan-ui": "node scripts/verify-loan-ui.mjs",
     "verify:top-secret-ui": "node scripts/verify-top-secret-ui.mjs",
     "verify:i18n": "node scripts/verify-i18n.mjs",

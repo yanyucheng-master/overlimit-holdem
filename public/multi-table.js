@@ -708,9 +708,11 @@
   function playEvent(event) {
     if (event.type === "hand") {
       playTone("deal");
+      prepareAllInFx();
       if (event.levelUp) showToast(t("multi.levelUp", { small: amount(table.blinds.small), big: amount(table.blinds.big) }), "info");
     } else if (event.type === "action") {
-      playTone(event.action === "allin" ? (event.raised ? "raise" : "call") : event.action);
+      if (event.allInFx) playAllInEffect(event.allInFx);
+      else playTone(event.action === "allin" ? (event.raised ? "raise" : "call") : event.action);
       if (event.paid) animateChipFlow(placeOf(event.seat), ui.pot, event.raised ? 5 : 3);
       if (event.refund) {
         animateChipFlow(ui.pot, placeOf(event.seat), 5);
@@ -722,10 +724,10 @@
       playTone(event.type === "draft" ? "upgrade" : "chips");
     } else if (event.type === "turn" && table.turn?.legal) {
       playTone("connect");
+    } else if (event.type === "runout") {
+      playTone("deal"); // the hands turn up; the shows belong to the all-ins before this
     } else if (event.type === "street") {
       playTone(event.phase);
-    } else if (event.type === "runout") {
-      playAllInEffect(null);
     } else if (event.type === "result") {
       table.result.net.forEach((net, index) => { if (net > 0) animateChipFlow(ui.pot, placeOf(index), 7); });
       // Then the chips that skills move from seat to seat.

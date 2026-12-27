@@ -23,6 +23,7 @@ npm run verify:ui
 npm run verify:interactions
 npm run verify:online
 npm run verify:multi-table
+npm run verify:allin-fx
 npm run capture:tutorial
 npm run simulate:overdrive
 npm run simulate:skills
@@ -126,6 +127,7 @@ npm run simulate:chip-economy
 ## 界面
 
 - 牌都在桌上，人和按钮都在桌外。整张桌子随窗口等比缩放，支持电脑、平板、竖屏手机和横放的手机，中英文都能用。
+- 全押超过 500 时，全桌播放全押的人自己选的特效，共八款，在设置里选。
 - 加注按一下就生效，旁边的刻度选金额；全押是单独的按钮。键盘 F / C / R / A 对应弃牌、过牌或跟注、加注、全押，全押和「可以过牌时弃牌」要按两次。
 - 技能构筑可以存三套方案，在大厅直接看到当前这一套。
 - 设计约定、文件分工和检查方法见 `docs/UI_DESIGN.md`，技能动画见 `docs/SKILL_FX_STAGE.md`。

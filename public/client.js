@@ -15,8 +15,9 @@ const MATCH_IN_PROGRESS_PHASES = new Set([
 ]);
 const HAND_SETTLE_MS = 2000;
 const REMATCH_TIMEOUT_MS = 10000;
-const ALL_IN_EFFECT_MS = 1800;
-const ALL_IN_BOARD_PULSE_MS = 2000;
+// Both must stay equal to game/allInFx.js and allin-fx.css.
+const ALL_IN_EFFECT_MS = 1400;
+const ALL_IN_BOARD_PULSE_MS = 1600;
 const ALL_IN_VIBRATION_PATTERN = Object.freeze([80, 45, 130, 55, 220]);
 const ENDGAME_DECLARE_MS = 2600;
 const ENDGAME_KILL_MS = 2800;
@@ -25,7 +26,7 @@ const PRESENTATION_FAILSAFE_MS = 6500;
 const ENDGAME_DECLARE_VIBRATION = Object.freeze([60, 40, 110]);
 const ENDGAME_KILL_VIBRATION = Object.freeze([130, 50, 210, 60, 330]);
 const SKILL_FX_STALE_MS = 2500;
-const ALL_IN_STYLES = Object.freeze(["abyss", "verdict", "royal", "singularity"]);
+const ALL_IN_STYLES = Object.freeze(["abyss", "verdict", "royal", "singularity", "eclipse", "ink", "shatter", "vault"]);
 const QUICKSTART_PAGE_COUNT = 4;
 const QUICKSTART_IMAGE_MIN_SCALE = 1;
 const QUICKSTART_IMAGE_MAX_SCALE = 4;
@@ -799,6 +800,7 @@ let connectionBannerTimer = 0;
 let connectionStatusKey = "connection.ok";
 let allInEffectTimer = 0;
 let allInEffectEndsAt = 0;
+let allInRun = null;
 let endgameDeclareTimer = 0;
 let endgameKillTimer = 0;
 let presentationBarrierTimer = 0;
@@ -1001,10 +1003,8 @@ function saveSettings() {
 
 function applySettings() {
   document.documentElement.dataset.animation = state.settings.animation;
-  document.documentElement.dataset.allinStyle = state.settings.allInStyle;
   skillFxManager?.refreshQuality();
   el.settingAnimation.value = state.settings.animation;
-  el.flash.dataset.allinStyle = state.settings.allInStyle;
   el.settingAllInStyles.forEach((input) => {
     input.checked = input.value === state.settings.allInStyle;
   });
@@ -2123,21 +2123,58 @@ function playAllInHaptics() {
   playFxHaptics(ALL_IN_VIBRATION_PATTERN);
 }
 
-function playAllInEffect(_actorId, { preview = false } = {}) {
+/** The server shows everyone the style of whoever went all in, so it has to know ours. */
+function tellAllInStyle() {
+  if (socket.connected) socket.emit("all_in_style", { style: state.settings.allInStyle });
+}
+
+/** The newer styles are drawn on the WebGL stage (allin-fx.js); false leaves it to allin-fx.css. */
+function playAllInScene(style, preview) {
+  const scene = window.OverlimitAllInFx?.SCENES[style];
+  const stage = scene && state.settings.animation === "high" ? getSkillFxStage() : null;
+  if (!stage) return false;
+  // Compiling now would eat the show; the still version covers for it until the driver is done.
+  prepareAllInFx(style);
+  if (!stage.ready(window.OverlimitAllInFx.programs(style)) || !stage.attach(el.flash)) return false;
+  try {
+    allInRun = stage.play(scene, { mayShake: !preview }, { duration: ALL_IN_EFFECT_MS });
+  } catch (_error) {
+    allInRun = null;
+  }
+  if (!allInRun) stage.attach(el.skillEffectLayer);
+  return Boolean(allInRun);
+}
+
+function stopAllInEffect() {
+  if (allInEffectTimer) clearTimeout(allInEffectTimer);
+  allInEffectTimer = 0;
+  allInEffectEndsAt = 0;
+  if (allInRun) {
+    skillFxStage.stop(allInRun);
+    skillFxStage.attach(el.skillEffectLayer);
+    allInRun = null;
+  }
+  el.flash.classList.add("hidden");
+  el.flash.classList.remove("is-preview", "is-stage");
+  document.body.classList.remove("shake");
+}
+
+/** Plays the all-in show in the given style, or in this player's own when there is none such. */
+function playAllInEffect(style, { preview = false } = {}) {
   if (preview && allInEffectEndsAt > Date.now()) return;
   if (!preview) getSkillFxManager()?.pause(ALL_IN_EFFECT_MS, { clear: true });
-  if (allInEffectTimer) clearTimeout(allInEffectTimer);
-  el.flash.classList.add("hidden");
+  stopAllInEffect();
+  const shown = ALL_IN_STYLES.includes(style) ? style : state.settings.allInStyle;
+  el.flash.dataset.allinStyle = shown;
+  document.documentElement.dataset.allinStyle = shown;
   el.flash.classList.toggle("is-preview", preview);
-  document.body.classList.remove("shake");
   void el.flash.offsetWidth;
   el.flash.classList.remove("hidden");
   if (!preview) allInEffectEndsAt = Date.now() + ALL_IN_EFFECT_MS;
-  const allowShake =
-    !preview &&
-    state.settings.animation === "high" &&
-    window.matchMedia("(min-width: 641px)").matches;
-  if (allowShake) {
+  const onStage = playAllInScene(shown, preview);
+  el.flash.classList.toggle("is-stage", onStage);
+  // Scenes on the stage shake the table themselves, in time with their own blows.
+  if (!preview && !onStage && allowFxShake()) {
     void document.body.offsetWidth;
     document.body.classList.add("shake");
   }
@@ -2145,13 +2182,7 @@ function playAllInEffect(_actorId, { preview = false } = {}) {
     pulseBoard("allin-overload", ALL_IN_BOARD_PULSE_MS);
     wakeTable(ALL_IN_BOARD_PULSE_MS);
   }
-  allInEffectTimer = setTimeout(() => {
-    el.flash.classList.add("hidden");
-    el.flash.classList.remove("is-preview");
-    document.body.classList.remove("shake");
-    allInEffectTimer = 0;
-    if (!preview) allInEffectEndsAt = 0;
-  }, ALL_IN_EFFECT_MS);
+  allInEffectTimer = setTimeout(stopAllInEffect, ALL_IN_EFFECT_MS);
   if (!preview) playAllInHaptics();
   playTone("allin");
 }
@@ -2273,6 +2304,29 @@ function prepareSkillFx(multiTable = false) {
   const step = () => {
     if (!keys.length) return;
     stage.prewarm(keys.splice(0, 4));
+    later(step);
+  };
+  later(step);
+}
+
+// Anybody at the table may have picked one of the drawn all-in shows, so all of them are
+// compiled while the table is idle, one at a time. They need no skills to be in play.
+let allInFxPrepared = false;
+function prepareAllInFx(first = state.settings.allInStyle) {
+  const show = window.OverlimitAllInFx;
+  if (allInFxPrepared || !show || state.settings.animation !== "high") return;
+  const stage = getSkillFxStage();
+  if (!stage) return;
+  allInFxPrepared = true;
+  show.FONTS.forEach((font) => document.fonts?.load?.(font, "ALL IN").catch(() => {}));
+  const later = window.requestIdleCallback
+    ? (task) => window.requestIdleCallback(task, { timeout: 4000 })
+    : (task) => setTimeout(task, 200);
+  const styles = Object.keys(show.SCENES).sort((a, b) => (b === first) - (a === first));
+  const keys = [...new Set(styles.flatMap(show.programs))];
+  const step = () => {
+    if (!keys.length) return;
+    stage.prewarm(keys.splice(0, 1));
     later(step);
   };
   later(step);
@@ -2827,6 +2881,7 @@ function stopEndgameScene() {
 
 function playEndgameScene(kind, node, { execution = false, durationMs = 0, still = false } = {}) {
   stopEndgameScene();
+  if (allInRun) stopAllInEffect(); // there is one canvas, and the endgame needs it
   const kill = kind === "ENDGAME_EXECUTION";
   const id = kill ? "ENDGAME_KILL" : "ENDGAME_DECLARE";
   const scene = window.OverlimitSkillFxScenes?.SCENES?.[id];
@@ -3146,9 +3201,7 @@ function resetTransientUi() {
   el.btnToggleOpponentIntel?.setAttribute("aria-expanded", "false");
   el.btnToggleSkillFeed?.setAttribute("aria-expanded", "false");
   syncTableRailAccessibility();
-  if (allInEffectTimer) clearTimeout(allInEffectTimer);
-  allInEffectTimer = 0;
-  allInEffectEndsAt = 0;
+  stopAllInEffect();
   clearPresentationCoordinator();
   if (delayedHandResultTimer) clearTimeout(delayedHandResultTimer);
   delayedHandResultTimer = 0;
@@ -3160,8 +3213,6 @@ function resetTransientUi() {
   });
   boardPulseTimers.clear();
   modalLayers.forEach((modal) => modal.classList.add("hidden"));
-  el.flash.classList.add("hidden");
-  el.flash.classList.remove("is-preview");
   clearSkillFxQueue();
   el.riverOverload.classList.add("hidden");
   el.protocolBurst.classList.add("hidden");
@@ -6358,6 +6409,7 @@ el.btnSettings.addEventListener("click", () => {
   // The multiplayer screen has its own way out, with its own warning.
   el.settingsNavigation?.classList.toggle("hidden", ["auth", "multi"].includes(document.body.dataset.screen || "auth"));
   setModalVisible(el.settingsModal, true);
+  prepareAllInFx(); // so that the first preview starts at once
   el.btnCloseSettings.focus();
 });
 el.btnCloseSettings.addEventListener("click", () => {
@@ -6457,10 +6509,11 @@ el.settingAllInStyles.forEach((input) => {
     state.settings.allInStyle = input.value;
     saveSettings();
     applySettings();
+    tellAllInStyle();
   });
 });
 el.btnPreviewAllIn?.addEventListener("click", () => {
-  playAllInEffect(state.playerId, { preview: true });
+  playAllInEffect(state.settings.allInStyle, { preview: true });
 });
 el.settingSfx.addEventListener("input", () => {
   state.settings.sfx = Number(el.settingSfx.value);
@@ -6523,6 +6576,7 @@ document.addEventListener("keydown", (event) => {
 
 socket.on("connect", () => {
   setConnectionUI(true);
+  tellAllInStyle();
   playTone("connect");
   const savedRoom = safeStorageGet("sessionStorage", STORAGE.roomId);
   const savedToken = safeStorageGet("sessionStorage", STORAGE.reconnectToken);
@@ -6846,6 +6900,7 @@ socket.on("your_cards", (payload) => {
   if (newHand) {
     playTone("deal");
     prepareSkillFx();
+    prepareAllInFx();
   }
 });
 socket.on("hand_hint", (payload) => {
@@ -6924,10 +6979,10 @@ socket.on("action_made", (payload) => {
     flyChip(payload.playerId);
     playTone("chips");
   }
-  if ((presentedAction === "allin" || payload.forcePublicAllIn) && (!state.chipViewHidden || payload.forcePublicAllIn || payload.playerId === state.playerId)) {
-    const deadEndOwnsPresentation = Boolean(payload.forcePublicAllIn && getSkillFxManager()?.isPlaying("DEAD_END"));
-    if (!deadEndOwnsPresentation) playAllInEffect(payload.playerId);
-  } else playTone(payload.action);
+  // The server names a style only when the all-in is big enough for the show.
+  const deadEndOwnsPresentation = Boolean(payload.forcePublicAllIn && getSkillFxManager()?.isPlaying("DEAD_END"));
+  if (payload.allInFx && !deadEndOwnsPresentation) playAllInEffect(payload.allInFx);
+  else if (!deadEndOwnsPresentation) playTone(payload.action === "allin" ? "raise" : payload.action);
   renderState();
 });
 socket.on("showdown", (payload) => {

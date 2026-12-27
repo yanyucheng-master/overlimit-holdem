@@ -4,7 +4,7 @@ const { AiService } = require("../game/ai/aiService");
 const { readAiConfig } = require("../game/ai/config");
 const logger = require("../utils/logger");
 
-const FAST = { ACTION_MS: 4000, BOT_THINK_MS: 5, SKIP_STEP_MS: 2, DEAL_MS: 5, STREET_MS: 5, RUNOUT_START_MS: 5, RUNOUT_STREET_MS: 5, FOLD_RESULT_MS: 5, SHOWDOWN_RESULT_MS: 5, SKIP_RESULT_MS: 2 };
+const FAST = { ACTION_MS: 4000, BOT_THINK_MS: 5, SKIP_STEP_MS: 2, DEAL_MS: 5, STREET_MS: 5, ALL_IN_FX_MS: 5, RUNOUT_START_MS: 5, RUNOUT_STREET_MS: 5, FOLD_RESULT_MS: 5, SHOWDOWN_RESULT_MS: 5, SKIP_RESULT_MS: 2 };
 
 describe("多人牌桌的联机流程", () => {
   let app;

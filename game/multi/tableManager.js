@@ -109,6 +109,7 @@ class TableManager {
       paused: false,
       timer: null,
       stateSeq: 0,
+      showUntil: 0, // end of the all-in show that is playing
     };
     this.tables.set(roomId, table);
     this.logger.info("TABLE", "多人牌桌创建", { roomId, gameMode: table.gameMode, maxSeats });

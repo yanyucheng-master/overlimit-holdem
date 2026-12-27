@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { ALL_IN_STYLES, ALL_IN_EFFECT_MS } = require("../game/allInFx");
 
 const publicDir = path.join(__dirname, "..", "public");
 
@@ -325,18 +326,17 @@ describe("frontend DOM contract", () => {
   });
 
   test("ALL IN 逻辑计时与视觉时长保持一致", () => {
-    expect(client).toContain("const ALL_IN_EFFECT_MS = 1800");
-    expect(allIn).toContain("--allin-duration: 1800ms");
+    expect(client).toContain(`const ALL_IN_EFFECT_MS = ${ALL_IN_EFFECT_MS};`);
+    expect(allIn).toContain(`--allin-duration: ${ALL_IN_EFFECT_MS}ms`);
   });
 
-  test("ALL IN 提供四种可持久化样式且演出文字仅保留 ALL IN", () => {
-    const styles = ["abyss", "verdict", "royal", "singularity"];
-    expect(client).toContain(
-      'const ALL_IN_STYLES = Object.freeze(["abyss", "verdict", "royal", "singularity"])'
-    );
+  test("ALL IN 提供八种可持久化样式且演出文字仅保留 ALL IN", () => {
+    const styles = [...ALL_IN_STYLES];
+    expect(styles).toHaveLength(8);
+    expect(client).toContain(`const ALL_IN_STYLES = Object.freeze(${JSON.stringify(styles).replace(/,/g, ", ")})`);
     expect(client).toContain("ALL_IN_STYLES.includes(stored.allInStyle)");
     expect(client).toContain("document.documentElement.dataset.allinStyle");
-    expect(client).toContain("el.flash.dataset.allinStyle = state.settings.allInStyle");
+    expect(client).toContain("el.flash.dataset.allinStyle = shown");
     styles.forEach((styleId) => {
       expect(html).toContain(`name="allin-style" value="${styleId}"`);
       expect(allIn).toContain(`[data-allin-style="${styleId}"]`);

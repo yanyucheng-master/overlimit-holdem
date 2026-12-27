@@ -3,6 +3,7 @@
 const crypto = require("crypto");
 const { createShuffledDeck } = require("../../utils/deck");
 const { GAME_MODE } = require("../gameModes");
+const { allInShow } = require("../allInFx");
 const { createDeckCommitment } = require("../deckCommitment");
 const { pickBestFive } = require("../handEvaluator");
 const { STYLES, decideLocally } = require("../bots/cardAwareBot");
@@ -435,10 +436,10 @@ class TableEngine {
       betting.returnUncalled(table);
       table.revealed = true;
       this.sendState(table, { type: "runout" });
-      this.later(table, this.step(table, this.timing.RUNOUT_START_MS), () => this.nextStreet(table));
+      this.later(table, this.step(table, this.showLeft(table) + this.timing.RUNOUT_START_MS), () => this.nextStreet(table));
       return;
     }
-    const wait = this.step(table, table.revealed ? this.timing.RUNOUT_STREET_MS : this.timing.STREET_MS);
+    const wait = this.step(table, Math.max(this.showLeft(table), table.revealed ? this.timing.RUNOUT_STREET_MS : this.timing.STREET_MS));
     this.sendState(table);
     this.later(table, wait, () => (table.phase === "river" ? this.settle(table, "showdown") : this.nextStreet(table)));
   }
@@ -591,14 +592,21 @@ class TableEngine {
       this.later(table, Math.max(0, turn.deadline - Date.now()), () => this.turnTimedOut(table, turn.id));
       return;
     }
-    this.later(table, this.botThinkMs(table), () => {
-      if (seat.kind === "ai" && this.ai) this.askAi(table, seat, turn.id);
+    // An AI player takes longer than the show anyway, so it starts thinking right away.
+    const asks = seat.kind === "ai" && this.ai;
+    this.later(table, asks ? this.botThinkMs(table) : Math.max(this.botThinkMs(table), this.step(table, this.showLeft(table))), () => {
+      if (asks) this.askAi(table, seat, turn.id);
       else this.playLocally(table, turn.id);
     });
   }
 
   botThinkMs(table) {
     return this.step(table, Math.round(this.timing.BOT_THINK_MS * (0.7 + this.random() * 0.6)));
+  }
+
+  /** How much of the all-in show is still to come. */
+  showLeft(table) {
+    return Math.max(0, (table.showUntil || 0) - Date.now());
   }
 
   turnTimedOut(table, turnId) {
@@ -789,8 +797,11 @@ class TableEngine {
     // The first chips of a street are a bet, not a raise.
     seat.lastAction = { action: done.action === "raise" && opens ? "bet" : done.action, to: done.to, paid: done.paid };
     table.actionLog.push({ street: table.phase, seat: index, action: done.action, raised: done.raised, to: done.to });
+    const allInFx = done.action === "allin" && !this.isSkipping(table) ? allInShow(this.io, seat, done.to) : null;
+    if (allInFx) table.showUntil = Date.now() + this.timing.ALL_IN_FX_MS;
     this.sendState(table, {
-      type: "action", seat: index, action: done.action, raised: done.raised, paid: done.paid, to: done.to, ...(refund ? { refund } : {}),
+      type: "action", seat: index, action: done.action, raised: done.raised, paid: done.paid, to: done.to,
+      ...(refund ? { refund } : {}), ...(allInFx ? { allInFx } : {}),
     });
     this.advance(table, index);
     return done;

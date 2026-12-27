@@ -476,7 +476,7 @@ describe("launch skill FX system contract", () => {
   test("FX-STAGE-11 Dead End still owns the forced All In presentation", () => {
     const client = fs.readFileSync(path.join(publicDir, "client.js"), "utf8");
     expect(client).toContain('getSkillFxManager()?.isPlaying("DEAD_END")');
-    expect(client).toContain("if (!deadEndOwnsPresentation) playAllInEffect(payload.playerId)");
+    expect(client).toContain("if (payload.allInFx && !deadEndOwnsPresentation) playAllInEffect(payload.allInFx);");
   });
 
   test("FX-STAGE-12 semantic request identities dedupe the entire stage job", () => {

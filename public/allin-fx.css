@@ -1,12 +1,14 @@
-/* ALL IN, and the short banners of a hand. The four all-in styles keep the values they
-   were designed with. That includes the magenta edge light of the abyss style, which a
-   later skin had turned grey-pink.
-   --allin-duration must stay equal to ALL_IN_EFFECT_MS in client.js. */
+/* ALL IN, and the short banners of a hand. There are eight all-in styles. Abyss, verdict,
+   royal and singularity are drawn here and keep the values they were designed with. That
+   includes the magenta edge light of the abyss style, which a later skin had turned
+   grey-pink. Eclipse, ink, shatter and vault are drawn on the WebGL stage by allin-fx.js
+   (.is-stage); this file only has their still version, for low quality or no WebGL.
+   --allin-duration must stay equal to ALL_IN_EFFECT_MS in client.js and game/allInFx.js. */
 
-:root { --allin-duration: 1800ms; }
+:root { --allin-duration: 1400ms; }
 
 /* What a big moment shoves: the table and everything on it, not the dialogs. */
-body.shake .stage { animation: screen-shake 900ms linear; }
+body.shake .stage { animation: screen-shake 700ms linear; }
 
 .flash-overlay {
   --allin-primary: 255 66 208;
@@ -225,7 +227,7 @@ body.shake .stage { animation: screen-shake 900ms linear; }
   filter: blur(6px);
   transform: translate3d(0, 0, 0) skewX(-18deg);
   will-change: opacity, transform;
-  animation: allin-scan 1600ms 220ms ease-in-out both;
+  animation: allin-scan calc(var(--allin-duration) * 0.88) calc(var(--allin-duration) * 0.12) ease-in-out both;
 }
 
 .flash-overlay[data-allin-style="abyss"] {
@@ -320,7 +322,7 @@ body.shake .stage { animation: screen-shake 900ms linear; }
     0 0 54px rgba(255, 31, 66, 0.96),
     0 0 110px rgba(255, 31, 66, 0.54);
   mask-image: none;
-  animation: allin-verdict-blade 1800ms 80ms cubic-bezier(0.08, 0.76, 0.16, 1) both;
+  animation: allin-verdict-blade var(--allin-duration) 60ms cubic-bezier(0.08, 0.76, 0.16, 1) both;
 }
 
 .flash-overlay[data-allin-style="verdict"] .allin-shards i {
@@ -358,7 +360,7 @@ body.shake .stage { animation: screen-shake 900ms linear; }
   height: 2px;
   background: linear-gradient(90deg, transparent, rgba(255, 55, 85, 0.9), #fff, transparent);
   filter: none;
-  animation: allin-verdict-scan 1450ms 180ms ease-in-out both;
+  animation: allin-verdict-scan calc(var(--allin-duration) * 0.8) calc(var(--allin-duration) * 0.1) ease-in-out both;
 }
 
 .flash-overlay[data-allin-style="royal"] {
@@ -579,17 +581,113 @@ body.shake .stage { animation: screen-shake 900ms linear; }
 
 .flash-overlay[data-allin-style="singularity"] .allin-text::before {
   color: #4feaff;
-  animation: allin-glitch-left 1500ms 160ms steps(2, jump-none) both;
+  animation: allin-glitch-left calc(var(--allin-duration) * 0.83) calc(var(--allin-duration) * 0.09) steps(2, jump-none) both;
 }
 
 .flash-overlay[data-allin-style="singularity"] .allin-text::after {
   color: #f044dc;
-  animation: allin-glitch-right 1500ms 190ms steps(2, jump-none) both;
+  animation: allin-glitch-right calc(var(--allin-duration) * 0.83) calc(var(--allin-duration) * 0.11) steps(2, jump-none) both;
 }
 
 .flash-overlay[data-allin-style="singularity"] .allin-scanline {
   width: 11vw;
   background: linear-gradient(90deg, transparent, rgba(77, 235, 255, 0.38), transparent);
+}
+
+/* ---- Still versions of the four styles that allin-fx.js draws ---- */
+.flash-overlay[data-allin-style="eclipse"] {
+  --allin-primary: 255 183 101;
+  --allin-secondary: 170 130 230;
+  background:
+    radial-gradient(circle, #000 0 25vmin, #fff6e4 25.4vmin, #ffb765 27vmin, rgb(120 66 60 / 0.9) 34vmin, rgb(44 26 66 / 0.94) 52vmin, #030207 84vmin),
+    #030207;
+}
+
+.flash-overlay[data-allin-style="eclipse"] .allin-lockup { border: 0; background: none; }
+
+.flash-overlay[data-allin-style="eclipse"] .allin-text {
+  color: #fffaf0;
+  font-family: var(--font-ui);
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+  text-shadow: 0 0 5px #000, 0 0 16px #000, 0 0 34px rgb(255 183 101 / 0.75);
+}
+
+.flash-overlay[data-allin-style="ink"] {
+  --allin-primary: 26 26 40;
+  --allin-secondary: 217 184 119;
+  --allin-highlight: 60 58 74;
+  background: linear-gradient(rgb(5 4 10 / 0.84) 25%, #161c40 25% 29%, #d9b877 29% 29.4%, #d9cdb5 29.4% 70.6%, #d9b877 70.6% 71%, #161c40 71% 75%, rgb(5 4 10 / 0.84) 75%);
+}
+
+.flash-overlay[data-allin-style="ink"] .allin-vignette { background: none; }
+
+.flash-overlay[data-allin-style="ink"] .allin-lockup { border: 0; background: none; }
+
+.flash-overlay[data-allin-style="ink"] .allin-text {
+  color: #0b0a12;
+  font-family: "Smiley Sans", var(--font-num);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  text-shadow: none;
+}
+
+.flash-overlay[data-allin-style="shatter"] {
+  --allin-primary: 156 196 255;
+  --allin-secondary: 95 143 208;
+  background: conic-gradient(from 24deg at 58% 46%, #0b1730 0 31deg, #3b5d8c 31deg 52deg, #081124 52deg 95deg, #22395e 95deg 128deg, #060c1a 128deg 176deg, #5f86b8 176deg 201deg, #0d1a34 201deg 247deg, #1b2f50 247deg 290deg, #050a16 290deg 333deg, #2a466f 333deg);
+}
+
+.flash-overlay[data-allin-style="shatter"] .allin-lockup { border: 0; background: none; }
+
+.flash-overlay[data-allin-style="shatter"] .allin-text {
+  color: #f4f9ff;
+  font-family: var(--font-num);
+  font-style: normal;
+  letter-spacing: -0.01em;
+  text-shadow: -3px 0 0 rgb(92 190 255 / 0.8), 3px 0 0 rgb(255 170 92 / 0.7), 0 0 26px rgb(156 196 255 / 0.5);
+}
+
+.flash-overlay[data-allin-style="vault"] {
+  --allin-primary: 72 240 172;
+  --allin-secondary: 196 208 216;
+  background:
+    radial-gradient(circle, transparent 0 22vmin, #0b1013 22.2vmin 23vmin, #8f9ca4 23.4vmin 24vmin, #59666d 24.2vmin 35vmin, #0b1013 35.2vmin 36vmin, #a4b1b8 36.3vmin 37vmin, #6a777e 37.2vmin 41vmin, transparent 41.3vmin),
+    repeating-linear-gradient(90deg, #20272b 0 2px, #262e33 2px 5px);
+}
+
+.flash-overlay[data-allin-style="vault"] .allin-lockup {
+  border: 2px solid #7f8d95;
+  border-radius: 18px;
+  background: linear-gradient(#1c2428, #0e1417);
+}
+
+.flash-overlay[data-allin-style="vault"] .allin-text {
+  color: #e9fff6;
+  font-family: var(--font-num);
+  font-style: normal;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 10px rgb(72 240 172 / 0.95), 0 0 40px rgb(72 240 172 / 0.6);
+}
+
+.flash-overlay:is([data-allin-style="eclipse"], [data-allin-style="shatter"], [data-allin-style="vault"]) .allin-text { transform: none; }
+
+/* ---- Drawn on the stage: the canvas lies in the overlay and everything else steps aside ---- */
+.flash-overlay.is-stage {
+  background: none;
+  animation: allin-stage var(--allin-duration) linear both;
+}
+
+.flash-overlay.is-stage > :not(.fx-canvas) {
+  opacity: 0;
+  animation: none;
+}
+
+@keyframes allin-stage {
+  0%, 88% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 @media (max-width: 640px) {
@@ -801,7 +899,7 @@ html[data-animation="low"] .allin-surge {
   .flash-overlay[data-allin-style="verdict"] .allin-text { font-size: clamp(3.5rem, 20vw, 6.2rem); letter-spacing: -.08em; }
 }
 
-/* ---- Pictures of the four styles in the settings ---- */
+/* ---- Pictures of the styles in the settings ---- */
 .allin-style-swatch { position: relative; display: grid; place-items: center; height: 58px; overflow: clip; border-radius: 9px; isolation: isolate; }
 .allin-style-swatch::before, .allin-style-swatch::after { position: absolute; content: ""; }
 .allin-style-swatch::before { z-index: -1; inset: -45%; border: 1px solid currentColor; border-radius: 50%; opacity: .62; transform: rotate(28deg); }
@@ -814,15 +912,32 @@ html[data-animation="low"] .allin-surge {
 [data-style="royal"] .allin-style-swatch::before { border-radius: 3px; box-shadow: 0 0 0 4px rgb(255 216 121 / .1); transform: rotate(45deg) scale(.52); }
 [data-style="singularity"] .allin-style-swatch { background: linear-gradient(rgb(76 223 255 / .12) 1px, transparent 1px) 0 0 / 10px 10px, linear-gradient(90deg, rgb(76 223 255 / .12) 1px, transparent 1px) 0 0 / 10px 10px, radial-gradient(circle, #25104f, #020817 64%); color: #57edff; }
 [data-style="singularity"] .allin-style-swatch::before { box-shadow: 0 0 0 5px rgb(255 57 196 / .1), 0 0 14px rgb(78 230 255 / .38); }
+[data-style="eclipse"] .allin-style-swatch { background: radial-gradient(circle, #000 0 17px, #fff3da 18px, #ffb765 20px, #5b2f3a 28px, #1a1030 46px, #050309 70px); color: #ffd9a0; }
+[data-style="eclipse"] .allin-style-swatch::before, [data-style="eclipse"] .allin-style-swatch::after { content: none; }
+[data-style="ink"] .allin-style-swatch { background: linear-gradient(#161c40 14%, #d9b877 14% 16%, #dccfb6 16% 84%, #d9b877 84% 86%, #161c40 86%); color: #16141f; }
+[data-style="ink"] .allin-style-swatch::before { content: none; }
+[data-style="ink"] .allin-style-swatch::after { inset: auto 14% 23% auto; width: 9px; height: 9px; border-radius: 2px; background: #c5281c; box-shadow: none; transform: rotate(-4deg); }
+[data-style="ink"] .allin-style-swatch > span { color: #0b0a12; font: 400 18px/1 "Smiley Sans", var(--font-num); text-shadow: none; }
+[data-style="shatter"] .allin-style-swatch { background: conic-gradient(from 24deg at 60% 44%, #0b1730 0 31deg, #4a70a4 31deg 52deg, #081124 52deg 95deg, #22395e 95deg 128deg, #060c1a 128deg 176deg, #7ba3d6 176deg 201deg, #0d1a34 201deg 247deg, #1b2f50 247deg 290deg, #050a16 290deg 333deg, #2a466f 333deg); color: #9cc4ff; }
+[data-style="shatter"] .allin-style-swatch::before, [data-style="shatter"] .allin-style-swatch::after { content: none; }
+[data-style="shatter"] .allin-style-swatch > span { font-style: normal; text-shadow: -1px 0 0 rgb(92 190 255 / .8), 1px 0 0 rgb(255 170 92 / .7); }
+[data-style="vault"] .allin-style-swatch { background: radial-gradient(circle, #2c363b 0 12px, #0b1013 13px, #6c7a81 14px 20px, #0b1013 21px, #93a1a8 22px 26px, transparent 27px), repeating-linear-gradient(90deg, #1d2428 0 2px, #242c31 2px 4px); color: #48f0ac; }
+[data-style="vault"] .allin-style-swatch::before { content: none; }
+[data-style="vault"] .allin-style-swatch::after { inset: 32% 17%; height: auto; border: 1px solid #7f8d95; border-radius: 4px; background: #12191c; box-shadow: none; }
+[data-style="vault"] .allin-style-swatch > span { color: #e9fff6; font-style: normal; }
 
-/* ---- The table takes the charge in the colour of the chosen style ---- */
+/* ---- The table takes the charge in the colour of the style that is playing ---- */
 :root { --table-allin-primary: 255 38 147; }
 html[data-allin-style="verdict"] { --table-allin-primary: 255 46 82; }
 html[data-allin-style="royal"] { --table-allin-primary: 255 205 92; }
 html[data-allin-style="singularity"] { --table-allin-primary: 78 231 255; }
+html[data-allin-style="eclipse"] { --table-allin-primary: 255 183 101; }
+html[data-allin-style="ink"] { --table-allin-primary: 226 205 162; }
+html[data-allin-style="shatter"] { --table-allin-primary: 156 196 255; }
+html[data-allin-style="vault"] { --table-allin-primary: 72 240 172; }
 
-.world-table.allin-overload .rim-line { stroke: rgb(var(--table-allin-primary)); animation: rim-charge 2000ms cubic-bezier(.14, .78, .2, 1) both; }
-.allin-overload .pot-core strong { animation: pot-charge 2400ms cubic-bezier(.16, .78, .2, 1) both; }
+.world-table.allin-overload .rim-line { stroke: rgb(var(--table-allin-primary)); animation: rim-charge 1600ms cubic-bezier(.14, .78, .2, 1) both; }
+.allin-overload .pot-core strong { animation: pot-charge 1600ms cubic-bezier(.16, .78, .2, 1) both; }
 @keyframes rim-charge { 0% { stroke-width: 9; } 12% { stroke-width: 5; } 78% { stroke-width: 3; } 100% { stroke-width: 1.5; } }
 @keyframes pot-charge { 0% { transform: scale(.72); } 16% { transform: scale(1.3); } 34%, 78% { transform: scale(1.08); } 100% { transform: none; } }
 .pot-core strong { display: inline-block; }

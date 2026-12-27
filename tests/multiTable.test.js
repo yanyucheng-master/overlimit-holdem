@@ -98,7 +98,7 @@ describe("多人牌桌流程", () => {
     play("allin");
     expect(state(1)).toMatchObject({ revealed: true, turn: null });
     expect(state(1).seats.every((seat) => seat.cards.length === 2)).toBe(true);
-    jest.advanceTimersByTime(TABLE_TIMING.RUNOUT_START_MS + TABLE_TIMING.RUNOUT_STREET_MS * 3);
+    jest.advanceTimersByTime(TABLE_TIMING.ALL_IN_FX_MS + TABLE_TIMING.RUNOUT_START_MS + TABLE_TIMING.RUNOUT_STREET_MS * 3);
     expect(table.result.pots).toEqual([
       { amount: 900, eligible: [0, 1, 2], winners: [{ seat: 0, amount: 900 }] },
       { amount: 800, eligible: [1, 2], winners: [{ seat: 1, amount: 800 }] },
@@ -121,7 +121,7 @@ describe("多人牌桌流程", () => {
     expect(game.table.seats[2]).toMatchObject({ chips: 0, status: "allin" });
     expect(game.state(2).seats[1].cards).toEqual([]);
     game.play("fold");
-    jest.advanceTimersByTime(TABLE_TIMING.RUNOUT_START_MS + TABLE_TIMING.RUNOUT_STREET_MS * 3);
+    jest.advanceTimersByTime(TABLE_TIMING.ALL_IN_FX_MS + TABLE_TIMING.RUNOUT_START_MS + TABLE_TIMING.RUNOUT_STREET_MS * 3);
     expect(game.table).toMatchObject({ phase: "hand_end" });
     expect(game.table.seats[2]).toMatchObject({ chips: 0, place: 3 });
     return game;

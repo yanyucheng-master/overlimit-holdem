@@ -82,6 +82,7 @@
 .allin-style-setting { grid-template-columns: minmax(0, 1fr) auto; }
 .allin-style-setting legend { float: left; padding: 0; font: 600 calc(15 * var(--d))/1.4 var(--font-ui); }
 .allin-style-setting > .button { grid-column: 2; min-height: calc(38 * var(--d)); }
+.allin-style-hint { grid-column: 1 / -1; margin-top: calc(-6 * var(--d)); }
 .allin-style-picker { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(10 * var(--d)); padding-bottom: calc(6 * var(--d)); }
 .allin-style-option { position: relative; min-width: 0; cursor: pointer; }
 .allin-style-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }

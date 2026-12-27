@@ -151,6 +151,10 @@
     return { size, data };
   }
 
+  // Materials that belong to another file (allin-fx.js), by name, same contract as art.QUADS.
+  const moreQuads = {};
+  const addQuads = (quads) => { Object.assign(moreQuads, quads); };
+
   class FxRenderer {
     constructor(canvas, { allowSoftware = false } = {}) {
       this.canvas = canvas;
@@ -239,7 +243,7 @@
 
     sourceFor(key) {
       const [kind, name] = key.split(":");
-      if (kind === "quad") return [art.QUAD_VERTEX, art.HEADER + art.QUADS[name]];
+      if (kind === "quad") return [art.QUAD_VERTEX, art.HEADER + (art.QUADS[name] || moreQuads[name])];
       if (kind === "ribbon") return [art.RIBBON_VERTEX, art.HEADER + art.RIBBONS[name]];
       if (kind === "post") return [art.SCREEN_VERTEX, art.POST[name]];
       if (key === "particles") return [art.PARTICLE_VERTEX, art.PARTICLE_FRAGMENT];
@@ -286,6 +290,16 @@
     // Compile ahead of use without stalling a frame when the driver can work in parallel.
     prewarm(keys) {
       keys.forEach((key) => this.beginProgram(key));
+    }
+
+    // Whether these can be drawn without waiting for the driver. Without the extension a
+    // program that was begun counts as done; there is no way to ask.
+    ready(keys) {
+      const done = this.parallel?.COMPLETION_STATUS_KHR;
+      return keys.every((key) => {
+        const entry = this.programs.get(key);
+        return Boolean(entry) && (entry.ready || !done || this.gl.getProgramParameter(entry.program, done));
+      });
     }
 
     uniform(entry, name) {
@@ -1384,6 +1398,9 @@
     prewarm(keys) {
       if (this.ensure()) this.renderer.prewarm(keys);
     }
+    ready(keys) {
+      return this.available && this.renderer.ready(keys);
+    }
     destroy() {
       this.runs.slice().forEach((run) => this.stop(run));
       this.renderer?.dispose();
@@ -1398,6 +1415,7 @@
     SceneContext,
     HIDDEN_CLASS,
     INSTANCE_FLOATS,
+    addQuads,
     clamp,
     lerp,
     ease,

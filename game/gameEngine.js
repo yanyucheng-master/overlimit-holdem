@@ -52,6 +52,7 @@ const {
   isEconomyFaulted,
   SAFE_ROOM_FAULT_MESSAGE,
 } = require("./chipEconomy");
+const { ALL_IN_EFFECT_MS, allInShow } = require("./allInFx");
 const {
   PRESENTATION_KIND,
   presentationDuration,
@@ -61,9 +62,9 @@ const {
 const HAND_SETTLE_MS = 2000;
 const PARTIAL_BOARD_SETTLE_MS = 4000;
 const FULL_BOARD_SETTLE_MS = 6000;
-const ALL_IN_EFFECT_MS = 1800;
 const REMATCH_TIMEOUT_MS = 10000;
 const ACTION_TIMEOUT_MS = 30000;
+const BOT_THINK_MS = 800;
 /** Between a skill of an AI player and its bet, so that one can be seen before the other. */
 const AI_AFTER_SKILL_MS = 1200;
 
@@ -743,7 +744,7 @@ class GameEngine {
     };
   }
 
-  emitActionMade(room, { playerId, action, declaredAction, amount, toCallBefore = 0, forcePublicAllIn = false }) {
+  emitActionMade(room, { playerId, action, declaredAction, amount, toCallBefore = 0, forcePublicAllIn = false, allInFx = null }) {
     room.players.forEach((viewer) => {
       const hide = isChipViewHiddenFor(room, viewer);
       const actorIsViewer = viewer.playerId === playerId;
@@ -763,6 +764,8 @@ class GameEngine {
         playerChips: this.getViewPlayers(room, viewer),
         forcePublicAllIn,
       };
+      // Whoever cannot see chip counts gets no show: it would say that the bet is a big one.
+      if (allInFx && !hide) payload.allInFx = allInFx;
       if (actorIsViewer) {
         payload.ownAllInStatus = Boolean(
           room.players.find((player) => player.playerId === playerId)?.isAllIn
@@ -2094,6 +2097,9 @@ class GameEngine {
 
   scheduleBotAction(room, botIndex) {
     if (room.botActionTimer) clearTimeout(room.botActionTimer);
+    // The bot answers an all-in after its show; an AI player needs longer than that anyway.
+    const showLeft = Number(room.allInPresentationEndsAt || 0) - Date.now();
+    const thinkMs = room.players[botIndex]?.aiModel ? BOT_THINK_MS : Math.max(BOT_THINK_MS, showLeft);
     const handId = room.handId;
     const turnId = room.turnId;
     const botId = room.players[botIndex]?.playerId;
@@ -2114,7 +2120,7 @@ class GameEngine {
       const turn = getValidActions(room, botIndex);
       const picked = this.chooseBotAction(room, botIndex, turn);
       this.handlePlayerAction(room, botIndex, picked.action, picked.amount);
-    }, 800);
+    }, thinkMs);
     room.botActionTimer = timer;
     if (typeof timer.unref === "function") timer.unref();
   }
@@ -2343,9 +2349,11 @@ class GameEngine {
     }
 
     const actionAt = Date.now();
+    let allInFx = null;
     if (action === "allin" || appliedAction === "allin") {
       room.hadAllInActionThisHand = true;
-      room.allInPresentationEndsAt = actionAt + ALL_IN_EFFECT_MS;
+      allInFx = allInShow(this.io, player, player.streetBet);
+      if (allInFx) room.allInPresentationEndsAt = actionAt + ALL_IN_EFFECT_MS;
     }
 
     if (player.streetBet > oldCurrentBet && ["raise", "allin"].includes(appliedAction)) {
@@ -2398,6 +2406,7 @@ class GameEngine {
       amount: appliedAmount,
       toCallBefore: toCall,
       forcePublicAllIn: Boolean(options.fromSkill === "DEAD_END" || (player.skillRuntime?.deadEndActive && appliedAction === "allin")),
+      allInFx,
     });
 
     if (getActivePlayers(room).length === 1) {

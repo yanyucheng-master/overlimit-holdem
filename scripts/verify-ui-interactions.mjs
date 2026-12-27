@@ -144,17 +144,19 @@ async function settings(page) {
     await page.click("#btn-settings");
     await page.locator("#settings-modal:not(.hidden)").waitFor();
     assert.equal(await page.locator("#btn-settings-lobby").isVisible(), false, "there is no way back to the lobby from the lobby");
-    assert.equal(await page.locator('input[name="allin-style"]').count(), 4);
-    for (const style of ["verdict", "royal", "singularity", "abyss"]) {
+    assert.equal(await page.locator('input[name="allin-style"]').count(), 8);
+    await page.click("#btn-preview-allin");
+    await page.locator("#flash-allin:not(.hidden)").waitFor();
+    for (const style of ["verdict", "royal", "singularity", "eclipse", "ink", "shatter", "vault", "abyss"]) {
       await page.locator(`label:has(input[name="allin-style"][value="${style}"])`).click();
-      await page.click("#btn-preview-allin");
-      await page.locator("#flash-allin:not(.hidden)").waitFor();
+      // Click and look in one go: without a graphics card the first drawing can take longer than the show.
       const show = await page.evaluate(() => {
+        document.getElementById("btn-preview-allin").click();
         const flash = document.getElementById("flash-allin");
         return { style: flash.dataset.allinStyle, stored: JSON.parse(localStorage.getItem("abyss_ui_settings_v2")).allInStyle, text: flash.innerText.replace(/\s+/g, " ").trim(), above: Number(getComputedStyle(flash).zIndex) > Number(getComputedStyle(document.getElementById("settings-modal")).zIndex) };
       });
       assert.deepEqual(show, { style, stored: style, text: "ALL IN", above: true });
-      await page.evaluate(() => document.getElementById("flash-allin").classList.add("hidden"));
+      await page.evaluate(() => window.stopAllInEffect());
     }
     await page.click("#btn-close-settings");
   });
@@ -400,13 +402,15 @@ async function table(page) {
       await allReachable(page, "#screen-game", size);
     });
   }
-  await step("the all-in show takes about two seconds", async () => {
+  await step("the all-in show takes 1.4 seconds", async () => {
     await page.setViewportSize(DESKTOP);
-    await page.evaluate(() => window.playAllInEffect("ui-check"));
-    await page.waitForTimeout(1500);
-    assert.equal(await page.locator("#flash-allin").isVisible(), true);
-    await page.waitForTimeout(700);
-    assert.equal(await page.locator("#flash-allin").isVisible(), false);
+    const ms = await page.evaluate(() => new Promise((resolve) => {
+      const flash = document.getElementById("flash-allin"), from = performance.now();
+      window.playAllInEffect("verdict");
+      const look = () => (flash.classList.contains("hidden") ? resolve(performance.now() - from) : requestAnimationFrame(look));
+      look();
+    }));
+    assert.ok(ms > 1350 && ms < 2000, `${Math.round(ms)} ms`);
   });
 }
 

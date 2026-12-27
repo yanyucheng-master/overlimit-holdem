@@ -1,5 +1,6 @@
 const { listSkillDefinitions } = require("../game/skills/definitions");
 const { getSelfSkillSummary } = require("../game/skills/skillState");
+const { isAllInStyle } = require("../game/allInFx");
 const { INPUT_LIMITS, readText, readGameMode, readSkillMode, safePayload, parseIdentity } = require("./input");
 const { registerTableHandlers } = require("./tableHandlers");
 
@@ -166,6 +167,13 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       multiTable?.leaveTable("other_game");
       removeSocketFromRooms();
     }
+
+    // Which all-in show this player picked in the settings. The others see it when they shove.
+    socket.on("all_in_style", (rawPayload = {}) => {
+      if (!allowRate("response", null)) return;
+      const { style } = safePayload(rawPayload);
+      if (isAllInStyle(style)) socket.data.allInStyle = style;
+    });
 
     function readHasSkillLoadout(value) {
       return value === true;

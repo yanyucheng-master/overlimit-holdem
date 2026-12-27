@@ -196,7 +196,7 @@ function auditLayout() {
   return problems;
 }
 
-const server = createAppServer({ matchmakingAutoStart: false, ai, tableTiming: { DRAFT_END_MS: 60, SKILL_LINE_MS: 100, BOT_THINK_MS: 60, DEAL_MS: 60, STREET_MS: 60, RUNOUT_START_MS: 120, RUNOUT_STREET_MS: 60, FOLD_RESULT_MS: 250, SHOWDOWN_RESULT_MS: 500, SKIP_STEP_MS: 5, SKIP_RESULT_MS: 20 } });
+const server = createAppServer({ matchmakingAutoStart: false, ai, tableTiming: { DRAFT_END_MS: 60, SKILL_LINE_MS: 100, BOT_THINK_MS: 60, DEAL_MS: 60, STREET_MS: 60, ALL_IN_FX_MS: 60, RUNOUT_START_MS: 120, RUNOUT_STREET_MS: 60, FOLD_RESULT_MS: 250, SHOWDOWN_RESULT_MS: 500, SKIP_STEP_MS: 5, SKIP_RESULT_MS: 20 } });
 await new Promise((resolve) => server.httpServer.listen(0, "127.0.0.1", resolve));
 const BASE = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch(chromiumLaunchOptions({ headless: true }));

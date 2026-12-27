@@ -1,5 +1,6 @@
 "use strict";
 
+const { ALL_IN_EFFECT_MS } = require("../allInFx");
 const { SKILL_RULES } = require("./skills/catalog");
 
 const TABLE_CONFIG = Object.freeze({
@@ -23,8 +24,10 @@ const TABLE_TIMING = Object.freeze({
   BOT_THINK_MS: 1_100,
   DEAL_MS: 900,
   STREET_MS: 900,
-  /** Hands turn up under the all-in effect; leave time to look at them before the next card. */
-  RUNOUT_START_MS: 2_800,
+  /** While a big all-in has its show, bots hold their move and no card is dealt. */
+  ALL_IN_FX_MS: ALL_IN_EFFECT_MS,
+  /** Time to look at the hands that were just turned up, after the show if there is one. */
+  RUNOUT_START_MS: 1_200,
   RUNOUT_STREET_MS: 1_500,
   /** Everybody picks a skill at the same time; then a moment before the cards. */
   DRAFT_MS: SKILL_RULES.DRAFT_MS,

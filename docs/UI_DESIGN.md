@@ -43,7 +43,8 @@
 | `multi-table.css` | 多人牌桌：其他座位怎么摆 |
 | `multi-skills.css` | 多人牌桌的技能：抽取面板、选目标、座位旁的标记。竖屏时技能占一行，`html.mt-has-skills` 把设计稿高度从 752 加到 814 |
 | `dialogs.css` | 全部弹窗，包括结算、规则手册、快速入门 |
-| `allin-fx.css` | 四种全押动画，和旧版一样。只有「深渊裂变」的字边光恢复成最初设计的品红，旧版曾被换肤改成灰粉 |
+| `allin-fx.css` | 前四款全押特效的动画；后四款在低画质或没有 WebGL 时的静态版本；设置里八款的缩略图 |
+| `allin-fx.js` | 后四款全押特效的材质和场景，画在技能动画的 WebGL 画布上，见下面「全押特效」 |
 | `visual-quality.css` | 低画质时关掉的东西 |
 | `card-art.js` | 画牌。页面和技能动画用同一份，所以两边的牌一样 |
 | `icons.js` | 界面图标，以及每个技能一个图标。写 `<i data-icon="名字">` |
@@ -60,6 +61,19 @@
 - 轮到谁，桌沿朝着谁的那一段就会亮（`lightTurn`）。
 - 技能动画需要的位置由 `.fx-spot` 标出，见 `SKILL_FX_STAGE.md`。挪动名牌、手牌或操作区时，要一起挪对应的 `.fx-spot`。
 
+## 全押特效
+
+2026-12-27 用户定下：谁全押就播谁选的那款，全桌看到同一款；全押超过 500 才播；时长缩短；多加几款，风格由 Claude 定。
+
+- **八款：**深渊裂变、猩红处刑、金曜终局、零点坍缩用 CSS 画；日蚀降临、泼墨成局、碎镜一击、金库开启用 WebGL 画。名单在 `game/allInFx.js` 的 `ALL_IN_STYLES`，`client.js` 里有一份同样的，测试会核对。
+- **谁决定：**服务器。页面连接时和改设置时用 `all_in_style` 告诉服务器自己选了哪款；全押时服务器把款式写进事件的 `allInFx`，页面只在有这个字段时播放。机器人、AI 和没说过的人随机拿一款，坐在这桌时不变。
+- **500 怎么算：**按这条街上押到的总数，也就是牌桌上显示的全押数额，大于 500 才播（`ALL_IN_FX_OVER`）。双人局里对手筹码较少时，按实际能押进去的数算。跟注到全押也算全押。
+- **保密：**双人技能局里，看不到筹码的人（伪装）收不到 `allInFx`，否则等于告诉他数额超过 500。
+- **时长：**1400 ms，写在三处，要一起改：`game/allInFx.js`、`client.js`、`allin-fx.css` 的 `--allin-duration`。这三处由测试核对。场景里的节拍也按 1400 ms 写。
+- **节奏：**机器人等特效播完才行动，多人桌的下一张牌也等它播完。AI 本来就要想几秒，不额外等。多人桌摊开手牌时不再播特效。
+- **准备：**着色器在发牌时和打开设置时提前编译。还没编译好就有人全押时，这一次先用静态版本，不会卡住。
+- **加一款：**在 `ALL_IN_STYLES` 加名字，在 `allin-fx.js` 写场景（规则和技能场景相同，见 `SKILL_FX_STAGE.md`），在 `allin-fx.css` 写静态版本和缩略图，在 `index.html` 和两份翻译里加选项。
+
 ## 检查
 
 先 `npm start`，再运行：
@@ -71,8 +85,9 @@
 | `npm run verify:multi-table` | 3 到 6 人的每种摆法，以及一场完整的多人比赛 |
 | `npm run verify:lobby-v2`、`verify:lobby-feedback` | 大厅的各种状态、匹配、加入房间、焦点 |
 | `npm run verify:skill-fx` | 每个技能动画播放一遍 |
+| `npm run verify:allin-fx` | 用真实页面检查全押特效：双人和多人都看到全押者选的那款、小额不播、按时结束。加上 `ALLIN_DIR=某个目录` 会给每款存一张图 |
 
-- 提交后 GitHub 会按 `.github/workflows/ci.yml` 把这些全跑一遍，上限 25 分钟。两核的机器上约 15 分钟。
+- 提交后 GitHub 会按 `.github/workflows/ci.yml` 把这些全跑一遍，上限 25 分钟。两核的机器上约 15 分钟。`verify:allin-fx` 还没有加进去：在 `verify:skill-fx` 那行下面加一行 `npm run verify:allin-fx` 即可，约 40 秒。
 - GitHub 用的是 Playwright 自带的 Chromium（现在是 149 版），不是电脑上装的 Chrome。两者的字宽会差一两个像素，焦点的处理也有不同，所以本地全过、GitHub 不过是可能的。推送前用同一个版本跑一遍：`npx playwright install chromium`，再把 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指到它。
 - 只看几种尺寸：`UI_SIZES=390x844,1440x900 npm run verify:ui`。加上 `UI_DIR=某个目录` 会把每个画面存成图片。
 - `scripts/table-demo.js` 能直接摆出一种牌局（下注、欠款、四个效果同时生效、终局窗口等），不用真的打到那一步。新增一种容易拥挤的情况时，在 `SITUATIONS` 里加一条，检查会自动带上。
