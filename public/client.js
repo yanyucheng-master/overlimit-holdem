@@ -685,6 +685,10 @@ function setModalVisible(modal, visible) {
   modal.classList.toggle("hidden", !visible);
   // The page behind has to be reachable again before focus goes back to it.
   syncModalIsolation();
+  if (!visible && modal === el.settingsModal && allInMusicPreview) {
+    allInMusicPreview = null;
+    updateAmbientAudio();
+  }
 }
 
 function modalFocusables(modal) {
@@ -778,6 +782,9 @@ let lastHandSettlePayload = null;
 let lastGameOverPayload = null;
 let audioContext = null;
 let musicSnapshotReady = false;
+let allInMusicPreview = null;
+let previewSerial = 0;
+let allInEffectEndsAt = 0;
 let tableMusicCue = { scene: "daily", key: "daily", playOpening: false };
 const tableMusicPlayer = new window.OverlimitTableMusic.Player({
   getContext: () => {
@@ -799,7 +806,6 @@ const tableMusicDirector = new window.OverlimitTableMusic.Director({
 let connectionBannerTimer = 0;
 let connectionStatusKey = "connection.ok";
 let allInEffectTimer = 0;
-let allInEffectEndsAt = 0;
 let allInRun = null;
 let endgameDeclareTimer = 0;
 let endgameKillTimer = 0;
@@ -963,6 +969,16 @@ function playSkillFxSound(kind, job = null) {
   }
 }
 
+function previewAllInMusic(style) {
+  if (!ALL_IN_STYLES.includes(style) || el.settingsModal.classList.contains("hidden")) return;
+  if (allInEffectEndsAt > Date.now()) return;
+  allInMusicPreview = {
+    scene: "allin", theme: style, preview: true, key: "preview:" + (++previewSerial) + ":" + style,
+    returnKey: allInMusicPreview?.returnKey || tableMusicPlayer.cue.key,
+  };
+  updateAmbientAudio();
+}
+
 function updateAmbientAudio() {
   // The initial auth screen is active in the HTML before showScreen runs.
   const screen = document.body.dataset.screen || "auth";
@@ -971,20 +987,29 @@ function updateAmbientAudio() {
   const reconnectingTable = screen === "wait" && state.reconnecting && state.handNo > 0;
   // The multiplayer screen is a waiting room first and a table once cards are dealt.
   const multiTable = screen === "multi" && Boolean(window.OverlimitMultiTable?.playing);
-  const cue = multiTable ? { scene: "daily", key: "daily", playOpening: false }
+  let cue = multiTable ? window.OverlimitMultiTable.musicCue
     : window.OverlimitTableMusic.cueForScreen(screen === "multi" ? "wait" : screen, tableMusicCue, { reconnectingTable });
+  // A heads-up call can settle in the same socket batch as the show. Let the
+  // latest theme finish the on-screen animation without delaying game state.
+  const current = tableMusicPlayer.cue;
+  if (screen === "game" && cue?.scene === "daily" && current.theme && !current.preview
+      && allInEffectEndsAt > Date.now()) cue = current;
+  if (allInMusicPreview && (allInMusicPreview.returnKey !== cue?.key || el.settingsModal.classList.contains("hidden"))) {
+    allInMusicPreview = null;
+  }
   tableMusicPlayer.setEnvironment({
     atTable: screen === "game" || reconnectingTable || multiTable,
     atLobby: cue?.scene === "lobby",
     visible: !document.hidden,
     connected: Boolean(socket.connected && (musicSnapshotReady || multiTable)),
     volume: state.settings.music,
-  }, cue);
+    allInStyle: state.settings.allInStyle,
+  }, allInMusicPreview || cue);
 }
 
 function renderMusicStatus(status = tableMusicPlayer.getStatus()) {
   if (!el.settingMusicStatus) return;
-  const song = t("music." + status.scene);
+  const song = status.theme ? t("music.themes." + status.theme) : t("music." + status.scene);
   el.settingMusicStatus.textContent = t("music.status." + status.state, { song });
   el.settingMusicStatus.dataset.state = status.state;
   el.settingMusicStatus.dataset.scene = status.scene;
@@ -2182,7 +2207,10 @@ function playAllInEffect(style, { preview = false } = {}) {
     pulseBoard("allin-overload", ALL_IN_BOARD_PULSE_MS);
     wakeTable(ALL_IN_BOARD_PULSE_MS);
   }
-  allInEffectTimer = setTimeout(stopAllInEffect, ALL_IN_EFFECT_MS);
+  allInEffectTimer = setTimeout(() => {
+    stopAllInEffect();
+    if (!preview) updateAmbientAudio();
+  }, ALL_IN_EFFECT_MS);
   if (!preview) playAllInHaptics();
   playTone("allin");
 }
@@ -6504,6 +6532,8 @@ el.settingAnimation.addEventListener("change", () => {
   applySettings();
 });
 el.settingAllInStyles.forEach((input) => {
+  // A selected radio still receives click for replay, but no change event.
+  input.addEventListener("click", () => previewAllInMusic(input.value));
   input.addEventListener("change", () => {
     if (!input.checked || !ALL_IN_STYLES.includes(input.value)) return;
     state.settings.allInStyle = input.value;
@@ -6513,6 +6543,7 @@ el.settingAllInStyles.forEach((input) => {
   });
 });
 el.btnPreviewAllIn?.addEventListener("click", () => {
+  previewAllInMusic(state.settings.allInStyle);
   playAllInEffect(state.settings.allInStyle, { preview: true });
 });
 el.settingSfx.addEventListener("input", () => {

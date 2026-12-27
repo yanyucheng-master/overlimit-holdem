@@ -30,7 +30,7 @@ async function open(style, { width = 960, height = 600, animation = "high" } = {
     window.__OVERLIMIT_FX_SOFTWARE__ = true; // draw effects without a graphics card
     if (localStorage.getItem("abyss_ui_settings_v2")) return;
     localStorage.setItem("overlimit_quickstart_v1", "seen");
-    localStorage.setItem("abyss_ui_settings_v2", JSON.stringify({ language: "zh-CN", languageChosen: true, animation, allInStyle: style, sfx: 0, music: 0 }));
+    localStorage.setItem("abyss_ui_settings_v2", JSON.stringify({ language: "zh-CN", languageChosen: true, animation, allInStyle: style, sfx: 0, music: 10 }));
   }, [style, animation]);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${style}: ${error.message}`));
@@ -39,9 +39,11 @@ async function open(style, { width = 960, height = 600, animation = "high" } = {
   // Every show this page plays: its style, and whether the stage drew it.
   await page.evaluate(() => {
     window.__shows = [];
+    window.__musicAtShow = [];
     const play = window.playAllInEffect;
     window.playAllInEffect = (...args) => {
       play(...args);
+      window.__musicAtShow.push(tableMusicPlayer.getStatus().key);
       const flash = document.getElementById("flash-allin");
       window.__shows.push([flash.dataset.allinStyle, flash.classList.contains("is-stage")]);
     };
@@ -49,6 +51,10 @@ async function open(style, { width = 960, height = 600, animation = "high" } = {
   return page;
 }
 const shows = (page) => page.evaluate(() => window.__shows.map(([style]) => style));
+const hear = (pages, style) => Promise.all(pages.map((page) => page.waitForFunction((style) => {
+  const status = tableMusicPlayer.getStatus();
+  return status.state === "playing" && status.scene === "allin" && status.formats[style] === "mp3";
+}, style, { timeout: 10000 })));
 // The server talks a lot; keep the report readable.
 const log = console.log;
 if (!process.env.ALLIN_LOG) console.log = () => {};
@@ -56,6 +62,25 @@ const step = async (name, run) => {
   await run();
   log(`ok  ${name}`);
 };
+
+await step("settings: click any card, replay, preview and resume the lobby", async () => {
+  const page = await open("abyss");
+  await page.click("#btn-settings");
+  const key = () => page.evaluate(() => tableMusicPlayer.getStatus().key);
+  for (const style of [...ALL_IN_STYLES, "vault"]) {
+    const old = await key();
+    await page.click('.allin-style-option[data-style="' + style + '"]');
+    await hear([page], style);
+    assert.notEqual(await key(), old);
+  }
+  const old = await key();
+  await page.click("#btn-preview-allin");
+  await hear([page], "vault");
+  assert.notEqual(await key(), old);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => tableMusicPlayer.getStatus().scene === "lobby");
+  await page.context().close();
+});
 
 await step("1v1: both see the style of whoever is all in, also one picked a moment ago", async () => {
   const [host, guest] = [await open("ink"), await open("verdict", { width: 390, height: 844 })];
@@ -73,9 +98,18 @@ await step("1v1: both see the style of whoever is all in, also one picked a mome
   const first = await onTurn(), second = first === host ? guest : host;
   await first.click('#screen-game [data-action="allin"]');
   await Promise.all([host, guest].map((page) => page.waitForFunction(() => window.__shows.length === 1)));
+  await hear([host, guest], own.get(first));
   await second.locator('#screen-game [data-action="call"]').click();
+  await hear([host, guest], own.get(second));
   await Promise.all([host, guest].map((page) => page.waitForFunction(() => window.__shows.length === 2)));
   for (const page of [host, guest]) assert.deepEqual(await shows(page), [own.get(first), own.get(second)]);
+  for (const page of [host, guest]) {
+    const [firstKey, callKey] = await page.evaluate(() => window.__musicAtShow);
+    assert.ok(firstKey.endsWith(":" + own.get(first)));
+    assert.ok(callKey.endsWith(":" + own.get(second)));
+    // A call can settle immediately, before the second show has disappeared.
+    await page.waitForFunction(() => tableMusicPlayer.getStatus().scene !== "allin");
+  }
   await Promise.all([host, guest].map((page) => page.context().close()));
 });
 
@@ -110,12 +144,16 @@ await step("multiplayer: all three see it when it happens, a small one gets none
   table.seats[small].chips -= 600;
   table.seats[(small + 1) % 3].chips += 600;
   await press("allin");
+  await Promise.all(pages.map((page) => page.waitForFunction(() => tableMusicPlayer.getStatus().formats.allin)));
   const big = await press("allin");
+  await hear(pages, styles[big]);
   await pages[big].waitForFunction(() => window.__shows.length === 1);
   const last = await press("call");
   while (table.board.length < 3) await new Promise((resolve) => setTimeout(resolve, 20));
   await Promise.all(pages.map((page) => page.waitForFunction(() => window.__shows.length >= 2)));
   for (const page of pages) assert.deepEqual(await shows(page), [styles[big], styles[last]]);
+  await hear(pages, styles[last]);
+  await Promise.all(pages.map((page) => page.waitForFunction(() => tableMusicPlayer.getStatus().scene !== "allin")));
   await Promise.all(pages.map((page) => page.context().close()));
 });
 

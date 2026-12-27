@@ -5,7 +5,14 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
+  // PCM frames at 48 kHz. Only these server-supplied style names can select a theme.
+  const THEME_FRAMES = Object.freeze({
+    abyss: 2679077, verdict: 3567500, royal: 3686400, singularity: 2844592,
+    eclipse: 2633142, ink: 3567487, shatter: 3196300, vault: 3379200,
+  });
+  const isTheme = (style) => typeof style === "string" && Object.prototype.hasOwnProperty.call(THEME_FRAMES, style);
   const PIECES = Object.freeze({
+    ...Object.fromEntries(Object.keys(THEME_FRAMES).map((id) => [id, "allin-" + id + "-loop"])),
     lobby: "l1-before-the-deal-loop",
     daily: "b-velvet-gambit-loop",
     allin: "c2-no-way-back-loop",
@@ -14,7 +21,8 @@
   });
   const ONCE_SECONDS = 12.936354166666666;
   const PIECE_SECONDS = Object.freeze({ lobby: 75.29327083333334, daily: 152.19464583333334, allin: 53.996291666666664,
-    endgameOnce: ONCE_SECONDS, endgameLoop: 42.664625 });
+    endgameOnce: ONCE_SECONDS, endgameLoop: 42.664625,
+    ...Object.fromEntries(Object.entries(THEME_FRAMES).map(([id, frames]) => [id, frames / 48000])) });
   const MARKER = "overlimit_table_music_hand_v1";
   const LOBBY_CUE = Object.freeze({ scene: "lobby", key: "lobby", playOpening: false });
   const LOBBY_SCREENS = new Set(["auth", "wait", "skillLab"]);
@@ -25,6 +33,19 @@
       : LOBBY_SCREENS.has(screen) ? LOBBY_CUE : null;
   const own = (value, key) => Boolean(value && Object.prototype.hasOwnProperty.call(value, key));
   const scope = (roomId, handId) => String(roomId || "") + ":" + String(handId || "");
+  function allInCue(roomId, handId, theme, seq = 0) {
+    const key = "allin:" + scope(roomId, handId);
+    return isTheme(theme) ? { scene: "allin", key: key + ":" + seq + ":" + theme, theme, playOpening: false }
+      : { scene: "allin", key, playOpening: false };
+  }
+
+  function multiCue(table) {
+    if (!table?.handId || table.skip?.on || table.result ||
+        ["draft", "waiting", "hand_end", "game_over"].includes(table.phase) || !table.allInMusic) {
+      return { scene: "daily", key: "daily", playOpening: false };
+    }
+    return allInCue(table.roomId, table.handId, table.allInMusic, table.allInMusicSeq);
+  }
 
   // Only public socket edges enter this director. It never reads the mutable UI
   // players/phase while the next hand's packets are still arriving.
@@ -45,6 +66,8 @@
       this.normalOnly = false;
       this.endgame = false;
       this.allin = false;
+      this.theme = null;
+      this.themeSeq = 0;
       this.opening = false;
       this.cue = null;
       this.publish();
@@ -87,6 +110,8 @@
       this.handNo = Number(handNo) || 0;
       this.liveHand = live;
       this.terminal = this.normalOnly = this.endgame = this.allin = this.opening = false;
+      this.theme = null;
+      this.themeSeq = 0;
       this.restoreMarker();
       this.publish();
       return true;
@@ -106,8 +131,10 @@
         return;
       }
       if (this.terminal) return;
+      if (!payload.chipViewHidden) this.selectTheme(payload.allInMusic, payload.allInMusicSeq);
       this.publicPlayers(payload.players);
       this.skillState(payload.skillState);
+      this.publish();
     }
 
     publicPlayers(players) {
@@ -116,9 +143,18 @@
       this.publish();
     }
 
+    selectTheme(style, seq = 0) {
+      if (!isTheme(style) || seq < this.themeSeq) return;
+      this.theme = style;
+      this.themeSeq = seq;
+      this.allin = true;
+    }
+
     action(payload, { playerId, chipViewHidden } = {}) {
       if (!this.handId || this.terminal || this.normalOnly) return;
       const disclosed = !chipViewHidden || payload.forcePublicAllIn || payload.playerId === playerId;
+      // Only a visible show can replace the previous theme, even for a call to zero.
+      if (!chipViewHidden) this.selectTheme(payload.allInFx, payload.allInMusicSeq);
       if (disclosed && (payload.forcePublicAllIn || payload.declaredAction === "allin" || payload.action === "allin")) {
         this.allin = true;
       }
@@ -163,9 +199,11 @@
     publish() {
       const scene = this.endgame && !this.terminal && !this.normalOnly ? "endgame"
         : this.allin && !this.terminal && !this.normalOnly ? "allin" : "daily";
-      const key = scene === "daily" ? "daily" : scene + ":" + scope(this.roomId, this.handId);
-      if (this.cue?.key === key) return;
-      this.cue = Object.freeze({ scene, key, playOpening: scene === "endgame" && this.opening });
+      const cue = scene === "allin" ? allInCue(this.roomId, this.handId, this.theme, this.themeSeq)
+        : { scene, key: scene === "daily" ? "daily" : scene + ":" + scope(this.roomId, this.handId),
+          playOpening: scene === "endgame" && this.opening };
+      if (this.cue?.key === cue.key) return;
+      this.cue = Object.freeze(cue);
       this.onChange(this.cue);
     }
   }
@@ -190,7 +228,8 @@
     }
 
     getStatus() {
-      return { ...this.status, key: this.cue.key, position: this.currentPosition(),
+      const theme = this.playing ? this.playing.theme : this.cue.theme;
+      return { ...this.status, key: this.cue.key, theme, position: this.currentPosition(),
         phase: this.cue.scene === "endgame" && this.currentPosition() < ONCE_SECONDS ? "openingAndEntry" : "loop",
         decodedPieces: [...this.cache.keys()], formats: this.playing?.formats || {} };
     }
@@ -209,21 +248,28 @@
     setScene(cue) {
       if (!cue || cue.key === this.cue.key) return;
       this.pause();
+      if (cue.preview && !this.cue.preview) this.beforePreview = { key: this.cue.key, position: this.position };
       if (own(this.ambientPositions, this.cue.scene)) this.ambientPositions[this.cue.scene] = this.position;
       this.cue = cue;
       this.position = own(this.ambientPositions, cue.scene) ? this.ambientPositions[cue.scene]
         : cue.scene === "endgame" && !cue.playOpening ? ONCE_SECONDS : 0;
+      if (!cue.preview) {
+        if (this.beforePreview?.key === cue.key) this.position = this.beforePreview.position;
+        this.beforePreview = null;
+      }
       this.failure = false;
       this.reconcile();
     }
 
     setEnvironment(next, cue = this.cue) {
+      const previousStyle = this.environment.allInStyle;
       Object.assign(this.environment, next);
       this.environment.volume = Math.max(0, Math.min(100, Number(this.environment.volume) || 0));
       // Apply screen availability and its cue together; a new cue must never
       // start with the previous screen's connection/snapshot permissions.
       if (cue && cue.key !== this.cue.key) { this.setScene(cue); return; }
       this.reconcile();
+      if (previousStyle !== this.environment.allInStyle && this.playing && this.cue.scene === "daily") this.warm();
     }
 
     unlock() { this.reconcile(); }
@@ -274,9 +320,11 @@
     async load(piece, context, signal) {
       if (this.cache.has(piece)) return this.cache.get(piece);
       let lastError;
-      for (const format of ["flac", "mp3"]) {
+      // Short hands favour the compact file. Keep the lossless master as an alternate.
+      const formats = isTheme(piece) ? ["mp3", "flac"] : ["flac", "mp3"];
+      for (const format of formats) {
         try {
-          let bytes = format === "flac" ? this.encoded.get(piece) : null;
+          let bytes = format === formats[0] ? this.encoded.get(piece) : null;
           if (!bytes) {
             const response = await this.fetchAudio(this.baseUrl + PIECES[piece] + "." + format, { signal });
             if (!response.ok) throw new Error("Audio HTTP " + response.status);
@@ -309,8 +357,16 @@
     async start(context, revision, signal) {
       if (context.state !== "running") await context.resume();
       if (revision !== this.revision || this.blockedState()) return;
-      const keys = this.cue.scene === "endgame" ? ["endgameOnce", "endgameLoop"] : [this.cue.scene];
-      const loaded = await Promise.all(keys.map((key) => this.load(key, context, signal)));
+      const theme = this.cue.scene === "allin" && isTheme(this.cue.theme) ? this.cue.theme : null;
+      const keys = this.cue.scene === "endgame" ? ["endgameOnce", "endgameLoop"] : [theme || this.cue.scene];
+      let loaded;
+      try {
+        loaded = await Promise.all(keys.map((key) => this.load(key, context, signal)));
+      } catch (error) {
+        if (!theme || this.cue.preview || signal.aborted || revision !== this.revision) throw error;
+        keys[0] = "allin";
+        loaded = [await this.load("allin", context, signal)];
+      }
       if (revision !== this.revision || this.blockedState()) return;
       const gain = context.createGain();
       const at = context.currentTime + 0.03;
@@ -341,7 +397,7 @@
           };
         } else make(loop, true, at, (this.position - ONCE_SECONDS) % loop.duration);
       } else make(loaded[0].buffer, true, at, this.position % loaded[0].buffer.duration);
-      this.playing = { context, gain, nodes, startedAt: at, revision,
+      this.playing = { context, gain, nodes, startedAt: at, revision, theme: isTheme(keys[0]) ? keys[0] : null,
         formats: Object.fromEntries(keys.map((key, i) => [key, loaded[i].format])) };
       this.pending = false;
       this.report("playing");
@@ -359,9 +415,15 @@
       this.warmController = controller;
       // Fetch compact encoded cues while B plays; decode only the chosen cue.
       // Turning music off/backgrounding aborts these requests as well.
-      for (const piece of ["allin", "endgameOnce", "endgameLoop"]) {
+      const preferred = this.environment.allInStyle;
+      for (const key of this.encoded.keys()) {
+        if (isTheme(key) && key !== preferred) this.encoded.delete(key);
+      }
+      const pieces = ["allin", "endgameOnce", "endgameLoop"];
+      if (isTheme(preferred)) pieces.unshift(preferred);
+      for (const piece of pieces) {
         if (this.encoded.has(piece) || this.cache.has(piece)) continue;
-        this.fetchAudio(this.baseUrl + PIECES[piece] + ".flac", { signal: controller.signal })
+        this.fetchAudio(this.baseUrl + PIECES[piece] + (isTheme(piece) ? ".mp3" : ".flac"), { signal: controller.signal })
           .then((response) => { if (!response.ok) throw new Error("Prefetch failed"); return response.arrayBuffer(); })
           .then((bytes) => { if (!controller.signal.aborted) this.encoded.set(piece, bytes); })
           .catch(() => {}); // Active loading provides the visible error/retry path.
@@ -392,5 +454,5 @@
     }
   }
 
-  return { Director, Player, PIECES, ONCE_SECONDS, LOBBY_CUE, cueForScreen };
+  return { Director, Player, PIECES, THEME_FRAMES, ONCE_SECONDS, LOBBY_CUE, cueForScreen, multiCue };
 });

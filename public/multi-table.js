@@ -1000,6 +1000,7 @@
     /** Picks up the saved seat without asking the server, for the layout check. */
     adoptSession() { session = readSession(); },
     get playing() { return isPlaying() && table.phase !== "game_over"; },
+    get musicCue() { return window.OverlimitTableMusic.multiCue(table); },
     relocalize() {
       syncDraft();
       if (!table) return;

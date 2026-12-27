@@ -677,6 +677,7 @@ class GameEngine {
   getRoomSnapshot(room, viewer = null) {
     const current = room.players[room.currentPlayerIndex];
     const hideChips = Boolean(viewer && isChipViewHiddenFor(room, viewer));
+    const music = !hideChips && viewer && room.allInMusic?.get(viewer.playerId);
     const snapshot = {
       roomId: room.roomId,
       gameMode: normalizeGameMode(room.gameMode),
@@ -695,6 +696,8 @@ class GameEngine {
       handId: room.handId || null,
       deckCommitment: room.deckCommitment || null,
       chipViewHidden: hideChips,
+      // Resume only a theme already disclosed to this particular seat.
+      ...(music ? { allInMusic: music.style, allInMusicSeq: music.seq } : {}),
       overdriveProfile:
         room.gameMode === GAME_MODE.OVERDRIVE
           ? { enabled: true, label: "OVERDRIVE PROTOCOL" }
@@ -765,7 +768,13 @@ class GameEngine {
         forcePublicAllIn,
       };
       // Whoever cannot see chip counts gets no show: it would say that the bet is a big one.
-      if (allInFx && !hide) payload.allInFx = allInFx;
+      if (allInFx && !hide) {
+        payload.allInFx = allInFx;
+        room.allInMusic ??= new Map();
+        // Count visible shows per seat only. Hidden actions must leave no gap.
+        payload.allInMusicSeq = (room.allInMusic.get(viewer.playerId)?.seq || 0) + 1;
+        room.allInMusic.set(viewer.playerId, { style: allInFx, seq: payload.allInMusicSeq });
+      }
       if (actorIsViewer) {
         payload.ownAllInStatus = Boolean(
           room.players.find((player) => player.playerId === playerId)?.isAllIn
@@ -820,6 +829,7 @@ class GameEngine {
     room.privateHandAuditHistory = [];
     room.hadAllInActionThisHand = false;
     room.allInPresentationEndsAt = 0;
+    room.allInMusic = null;
     room.privateOverdriveProfile = null;
     room.players.forEach((player) => {
       player.chips = INITIAL_STACK;
@@ -1214,6 +1224,7 @@ class GameEngine {
     room.lastGameOverPayload = null;
     room.hadAllInActionThisHand = false;
     room.allInPresentationEndsAt = 0;
+    room.allInMusic = null;
     room.history.push({ type: "hand_start", handNo: room.handNo, at: Date.now() });
 
     for (let i = 0; i < 2; i += 1) {

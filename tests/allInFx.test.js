@@ -79,6 +79,9 @@ describe("ALL IN 特效：双人", () => {
     expect(actions().map(({ payload }) => payload.allInFx)).toEqual([styles[first], styles[first]]);
     expect(engine.handlePlayerAction(room, 1 - first, "call").ok).toBe(true);
     expect(actions().slice(2).map(({ payload }) => payload.allInFx)).toEqual([styles[1 - first], styles[1 - first]]);
+    for (const viewer of room.players) {
+      expect(engine.getRoomSnapshot(room, viewer)).toMatchObject({ allInMusic: styles[1 - first], allInMusicSeq: 2 });
+    }
   });
 
   test("按实际押进去的数算：对手只有 300 时，再多筹码全押也不播，也不多等", () => {
@@ -98,7 +101,12 @@ describe("ALL IN 特效：双人", () => {
     const got = Object.fromEntries(actions().slice(-2).map(({ target, payload }) => [target, payload]));
     expect(got.s1).toMatchObject({ amount: null });
     expect(got.s1).not.toHaveProperty("allInFx");
+    expect(got.s1).not.toHaveProperty("allInMusicSeq");
     expect(got.s2.allInFx).toBe("eclipse");
+    expect(engine.getRoomSnapshot(room, a)).not.toHaveProperty("allInMusic");
+    expect(engine.getRoomSnapshot(room, b).allInMusic).toBe("eclipse");
+    b.skillRuntime.disguiseActive = false;
+    expect(engine.getRoomSnapshot(room, a)).not.toHaveProperty("allInMusic");
   });
 
   test("机器人等特效播完才回应", () => {
@@ -148,6 +156,7 @@ describe("ALL IN 特效：多人", () => {
     play("fold");
     expect(events("action").slice(-3).every(({ payload }) => !("allInFx" in payload.event))).toBe(true);
     expect(events("runout").length).toBe(3);
+    events("runout").forEach(({ payload }) => expect(payload).toMatchObject({ allInMusic: styles[second], allInMusicSeq: 2 }));
     events("runout").forEach(({ payload }) => expect(payload.event).toEqual({ type: "runout" }));
   });
 

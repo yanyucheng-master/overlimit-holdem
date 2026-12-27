@@ -98,6 +98,8 @@ class TableEngine {
       you,
       handNo: table.handNo,
       handId: table.handId,
+      ...(inHand && !table.result && table.allInMusic
+        ? { allInMusic: table.allInMusic, allInMusicSeq: table.allInMusicSeq } : {}),
       blinds: table.blinds && {
         ...table.blinds,
         handsLeft: TABLE_CONFIG.HANDS_PER_LEVEL - ((table.handNo - 1) % TABLE_CONFIG.HANDS_PER_LEVEL) - 1,
@@ -266,6 +268,7 @@ class TableEngine {
   beginDraft(table) {
     const now = Date.now();
     table.phase = "draft";
+    table.allInMusic = null;
     table.draftedFor = table.handNo + 1;
     table.draft = { startedAt: now, deadline: now + this.timing.DRAFT_MS };
     table.board = [];
@@ -339,6 +342,8 @@ class TableEngine {
       return;
     }
     table.handNo += 1;
+    table.allInMusic = null;
+    table.allInMusicSeq = 0;
     const before = table.blinds;
     table.blinds = blindsForHand(table.handNo);
     table.bigBlind = table.blinds.big;
@@ -798,7 +803,13 @@ class TableEngine {
     seat.lastAction = { action: done.action === "raise" && opens ? "bet" : done.action, to: done.to, paid: done.paid };
     table.actionLog.push({ street: table.phase, seat: index, action: done.action, raised: done.raised, to: done.to });
     const allInFx = done.action === "allin" && !this.isSkipping(table) ? allInShow(this.io, seat, done.to) : null;
-    if (allInFx) table.showUntil = Date.now() + this.timing.ALL_IN_FX_MS;
+    if (allInFx) {
+      table.showUntil = Date.now() + this.timing.ALL_IN_FX_MS;
+      table.allInMusic = allInFx;
+      table.allInMusicSeq += 1;
+    } else if (done.action === "allin" && !this.isSkipping(table) && !table.allInMusic) {
+      table.allInMusic = "allin";
+    }
     this.sendState(table, {
       type: "action", seat: index, action: done.action, raised: done.raised, paid: done.paid, to: done.to,
       ...(refund ? { refund } : {}), ...(allInFx ? { allInFx } : {}),

@@ -109,6 +109,10 @@
       lobby: "Before the Deal · Lobby L1",
       daily: "Velvet Gambit · B",
       allin: "No Way Back · C2",
+      themes: {
+        abyss: "Fault Line", verdict: "Red Sentence", royal: "Crown in Play", singularity: "Gravity Well",
+        eclipse: "Black Meridian", ink: "Vermilion Seal", shatter: "Splinter Speed", vault: "Third Tumbler"
+      },
       endgame: "Final Writ · D5",
       retry: "Play / Retry",
       status: {
@@ -143,7 +147,7 @@
       ink: "Ink Scroll",
       shatter: "Shattered Glass",
       vault: "Vault Break",
-      allInHint: "Plays for all-ins above 500. Everyone at the table sees the one you pick.",
+      allInHint: "Tap a style to hear its music. Each all-in above 500 switches to that player's show and theme.",
       preview: "Preview selected effect",
       sfx: "Sound effects",
       music: "Music",

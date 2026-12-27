@@ -49,6 +49,126 @@
         "tempo_changed": false,
         "method": "Raised-cosine overlap, rotate so tail-to-head blend is within the period; constant gain only"
       }
+    },
+    "abyss": {
+      "title": "深渊裂变 / Fault Line",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/8037a8aa-0f7f-47a5-858c-d37090a239ee",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 17.454185,
+        "overlap_seconds": 1.3953488372093024,
+        "gain_db": -7.84,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "verdict": {
+      "title": "猩红处刑 / Red Sentence",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/d7becaec-fcab-46f6-b4da-5644209fbf3a",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 6.153548,
+        "overlap_seconds": 1.5483870967741935,
+        "gain_db": -7.369999999999999,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "royal": {
+      "title": "金曜终局 / Crown in Play",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/48e25f1f-edbc-47ef-a7fe-95cec13a2f79",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 4.768,
+        "overlap_seconds": 1.6,
+        "gain_db": -7.479999999999999,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "singularity": {
+      "title": "零点坍缩 / Gravity Well",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/7e3d3977-524a-45f7-b5f9-37454cb70413",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 16.41185,
+        "overlap_seconds": 1.4814814814814814,
+        "gain_db": -7.16,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "eclipse": {
+      "title": "日蚀降临 / Black Meridian",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/ac9caf39-0ee3-439d-be57-9c71a624cd91",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 4.652872,
+        "overlap_seconds": 1.7142857142857142,
+        "gain_db": -7.649999999999999,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "ink": {
+      "title": "泼墨成局 / Vermilion Seal",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/895b5e56-761b-4830-84ce-49c0c1cd604c",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 8.843855,
+        "overlap_seconds": 1.5483870967741935,
+        "gain_db": -7.59,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "shatter": {
+      "title": "碎镜一击 / Splinter Speed",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/6a52d8a1-f05e-4735-9258-7010c493773d",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 6.244393,
+        "overlap_seconds": 1.3872832369942196,
+        "gain_db": -7.26,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
+    },
+    "vault": {
+      "title": "金库开启 / Third Tumbler",
+      "version": "ALL IN 1",
+      "model": "Lyria 4",
+      "flow_url": "https://www.flowmusic.app/song/53e73925-d53e-445a-bf98-f00b0bd5e6ab",
+      "acceptance": "integrated_pending_user_audition",
+      "record": "artifacts/bgm-allin-20261227/generation-record.json",
+      "processing": {
+        "start_seconds": 4.108001,
+        "overlap_seconds": 1.6,
+        "gain_db": -7.83,
+        "target_lufs": -21.36,
+        "tempo_changed": false
+      }
     }
   },
   "pieces": {
@@ -153,9 +273,193 @@
         "bytes": 1808684,
         "note": "192kbps compatibility encoding; browser sample counts checked separately"
       }
+    },
+    "abyss": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-abyss-loop.wav",
+      "master_sha256": "efa91f4b95e73915e0d6c27c2a963613dc6f5701efd90845ee71e20c52b29d87",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 2679077,
+      "seconds": 55.81410416666667,
+      "flac": {
+        "file": "allin-abyss-loop.flac",
+        "sha256": "d4045f9e8be5be687e3d02712ac3d9260bf2abc71542c5c85c2e8cc6142c6ad6",
+        "bytes": 5530554,
+        "lufs": -21.36,
+        "dbtp": -7.29,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-abyss-loop.mp3",
+        "sha256": "e06e53191a872f0c298a06c4ce56e733cb3520d030a66d950ff98abe56eec759",
+        "bytes": 1340972,
+        "lufs": -21.61,
+        "dbtp": -6.88
+      }
+    },
+    "verdict": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-verdict-loop.wav",
+      "master_sha256": "c825f6a0ed5589a0896838ab24623ed7dc6a5526e06d159ae4e9ae5204da45bb",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 3567500,
+      "seconds": 74.32291666666667,
+      "flac": {
+        "file": "allin-verdict-loop.flac",
+        "sha256": "93c842cdda129537c331eb388928f61a260453d4ecef546b10d64b895d1f8b5e",
+        "bytes": 6823912,
+        "lufs": -21.36,
+        "dbtp": -6.49,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-verdict-loop.mp3",
+        "sha256": "d14fa736a62793a11cc2ccd0d8ef64465b592cee535314aff17e992bbb83e4f1",
+        "bytes": 1785068,
+        "lufs": -21.61,
+        "dbtp": -6.75
+      }
+    },
+    "royal": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-royal-loop.wav",
+      "master_sha256": "f69ec3ad57f822cba92030ad57d6d0c36cf68c597ea8820ca7b1b01bef5e08d0",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 3686400,
+      "seconds": 76.8,
+      "flac": {
+        "file": "allin-royal-loop.flac",
+        "sha256": "1a955382fef4c570f88aa491b5e7dab89d931c79b5b3676abae17f4dce86f7e9",
+        "bytes": 6944743,
+        "lufs": -21.36,
+        "dbtp": -7.38,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-royal-loop.mp3",
+        "sha256": "8f06737603ebc15644d57e55451fda892b60e116c5507a4a39d57bd4b088905e",
+        "bytes": 1844396,
+        "lufs": -21.62,
+        "dbtp": -7.67
+      }
+    },
+    "singularity": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-singularity-loop.wav",
+      "master_sha256": "49c39a42d617833717b3bbf785dbdbccdaf9e121cd441d330e4f492c4c673ab6",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 2844592,
+      "seconds": 59.26233333333333,
+      "flac": {
+        "file": "allin-singularity-loop.flac",
+        "sha256": "e11d106d7ede88ddbcbee96b23aaf2d8bc57f8ea57a42807b628256a83c89c76",
+        "bytes": 4712430,
+        "lufs": -21.36,
+        "dbtp": -6.74,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-singularity-loop.mp3",
+        "sha256": "796114ec50e32d106409c69dbc2a94aa2f45ca59ec6290809383509172c42da7",
+        "bytes": 1423916,
+        "lufs": -21.62,
+        "dbtp": -6.96
+      }
+    },
+    "eclipse": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-eclipse-loop.wav",
+      "master_sha256": "c3e4bbaea44de4c23de9da938b51f13aaea46884c58d8002fcf345a17e8ac01c",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 2633142,
+      "seconds": 54.857125,
+      "flac": {
+        "file": "allin-eclipse-loop.flac",
+        "sha256": "a85c1514199c28f518ea2dc9614686aa0e1627e11e1e698f173cee47a877f494",
+        "bytes": 4312334,
+        "lufs": -21.36,
+        "dbtp": -7.53,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-eclipse-loop.mp3",
+        "sha256": "10994782bbc47825c0696b17be85e37af9622f5bd5074f3b55f3fd10517905a5",
+        "bytes": 1317932,
+        "lufs": -21.62,
+        "dbtp": -7.26
+      }
+    },
+    "ink": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-ink-loop.wav",
+      "master_sha256": "7c1219276b10a78d4c034656f5218a81ff9f28f26a1aad958e840b97d99def17",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 3567487,
+      "seconds": 74.32264583333334,
+      "flac": {
+        "file": "allin-ink-loop.flac",
+        "sha256": "6ee662c19a4105cfe16448ee087127569ee26ac3fe4eb711b995a8f3cc2d3320",
+        "bytes": 6766840,
+        "lufs": -21.36,
+        "dbtp": -7.32,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-ink-loop.mp3",
+        "sha256": "aa17c2f740531f290ad7293e285af4be44a6db8ad02c37c1e9b14a86dc9c18c3",
+        "bytes": 1785068,
+        "lufs": -21.62,
+        "dbtp": -7.23
+      }
+    },
+    "shatter": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-shatter-loop.wav",
+      "master_sha256": "4f71e185ecdce1f3c0b6e728562ae147b9023d869f79f3f6ebcc4dcf6709d7cb",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 3196300,
+      "seconds": 66.58958333333334,
+      "flac": {
+        "file": "allin-shatter-loop.flac",
+        "sha256": "d28cbb7af233d82c9311f4927b960d1efb8c8914d58d5999de50667c2d124166",
+        "bytes": 5586280,
+        "lufs": -21.36,
+        "dbtp": -6.91,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-shatter-loop.mp3",
+        "sha256": "9d34804785645cdecce5326458abe0f469542dc5304f9784e107414e629ea143",
+        "bytes": 1599596,
+        "lufs": -21.62,
+        "dbtp": -7.02
+      }
+    },
+    "vault": {
+      "master": "artifacts/bgm-allin-20261227/loops/allin-vault-loop.wav",
+      "master_sha256": "1b64a2c221e136a5653167105131f7a5282a98a4b02bc0cc2648ee28fdc70075",
+      "sample_rate": 48000,
+      "channels": 2,
+      "frames": 3379200,
+      "seconds": 70.4,
+      "flac": {
+        "file": "allin-vault-loop.flac",
+        "sha256": "5f9fa85ad8dc35f11bbf19d5027c59d43073b9baae02896a625cc6826e89a06d",
+        "bytes": 6286117,
+        "lufs": -21.36,
+        "dbtp": -7.64,
+        "pcm_equal_to_master": true
+      },
+      "fallback": {
+        "file": "allin-vault-loop.mp3",
+        "sha256": "2165922ab401c63a9bb2e93db7bcda6d9f1428fb17e2e46a504b8b31fae4e9e5",
+        "bytes": 1691180,
+        "lufs": -21.62,
+        "dbtp": -7.7
+      }
     }
   },
-  "processing": "Existing approved table masters preserved; lobby uses one-bar overlap and constant gain, then lossless/compatibility encoding; no tempo change",
+  "processing": "Existing B, C2, D5 and L1 masters preserved. Eight ALL IN themes use beat-aligned one-bar raised-cosine overlap and constant gain, no tempo changes. MP3 for fast entry, FLAC alternate.",
   "direct_listening_by_agent": false,
-  "updated_at_utc": "2026-10-07T04:53:29.648078+00:00"
+  "updated_at_utc": "2026-12-27T12:44:04.117511+00:00"
 }

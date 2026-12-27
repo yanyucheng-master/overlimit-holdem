@@ -153,7 +153,7 @@ try {
   await rivalPage.click("#btn-close-settings");
   report.cases.push({ case: "visibility_mute_disconnect_reload_no_declaration_replay", passed: true });
 
-  // Verify all 8 formats against master frame counts in Chromium, then render
+  // Verify both formats against master frame counts in Chromium, then render
   // the actual Player scheduling through OfflineAudioContext across two loops.
   report.browser_audio = await rivalPage.evaluate(async () => {
     const manifest = await (await fetch("./assets/audio/provenance.json")).json();
@@ -165,7 +165,7 @@ try {
         const buffer = await context.decodeAudioData(await (await fetch("./assets/audio/" + file)).arrayBuffer());
         decoded.push({ piece, format, frames: buffer.length, masterFrames: spec.frames,
           sampleRate: buffer.sampleRate, seconds: buffer.duration, framesEqual: buffer.length === spec.frames });
-        if (format === "flac") buffers[piece] = buffer;
+        if (format === "flac" && piece.startsWith("endgame")) buffers[piece] = buffer;
       }
     }
     const once = buffers.endgameOnce, loop = buffers.endgameLoop;
@@ -187,18 +187,41 @@ try {
     }
     const compatibility = new OverlimitTableMusic.Player({ getContext: () => context,
       fetchAudio: (url, options) => url.endsWith(".flac") ? Promise.resolve({ ok: false, status: 415 }) : fetch(url, options) });
-    const compatibilityFrames = [];
+    const compatibilityFrames = [], themeJoins = [];
     for (const [piece, spec] of Object.entries(manifest.pieces)) {
       const value = await compatibility.load(piece, context, new AbortController().signal);
       compatibilityFrames.push({ piece, format: value.format, frames: value.buffer.length, masterFrames: spec.frames,
         framesEqual: value.buffer.length === spec.frames });
+      compatibility.cache.clear();
+      if (!OverlimitTableMusic.THEME_FRAMES[piece]) continue;
+      // Resume just before the seam and compare both channels across the wrap.
+      const target = new OfflineAudioContext(2, 1440 + 48000, 48000);
+      const clock = { state: "running", currentTime: 0, destination: target.destination,
+        createGain: () => target.createGain(), createBufferSource: () => target.createBufferSource() };
+      const theme = new OverlimitTableMusic.Player({ getContext: () => clock });
+      theme.cue = OverlimitTableMusic.multiCue({ roomId: "table", handId: "hand", allInMusic: piece });
+      theme.environment = player.environment;
+      theme.position = (spec.frames - 24000) / 48000;
+      theme.cache.set(piece, value);
+      await theme.start(clock, 0, new AbortController().signal);
+      const mix = await target.startRendering();
+      let error = 0;
+      for (let c = 0; c < 2; c++) {
+        const actual = mix.getChannelData(c), expected = value.buffer.getChannelData(c);
+        for (let i = 6000; i < 48000; i++) {
+          error = Math.max(error, Math.abs(actual[1440 + i] - expected[(spec.frames - 24000 + i) % spec.frames]));
+        }
+      }
+      themeJoins.push({ piece, error });
     }
     await context.close();
-    return { decoded, compatibilityFrames, d5_two_loop_render_max_pcm_error: maxError,
+    return { decoded, compatibilityFrames, themeJoins, d5_two_loop_render_max_pcm_error: maxError,
       meaning: "Engine sample/timing correspondence; does not prove inaudible musical seams" };
   });
   assert.ok(report.browser_audio.decoded.filter((a) => a.format === "flac").every((a) => a.framesEqual));
   assert.ok(report.browser_audio.compatibilityFrames.every((a) => a.framesEqual && a.format === "mp3"));
+  assert.equal(report.browser_audio.themeJoins.length, 8);
+  assert.ok(report.browser_audio.themeJoins.every(({ error }) => error < 0.000001), JSON.stringify(report.browser_audio.themeJoins));
   assert.ok(report.browser_audio.d5_two_loop_render_max_pcm_error < 0.000001);
 
   // Real server execution barrier, held just long enough to observe the cue.

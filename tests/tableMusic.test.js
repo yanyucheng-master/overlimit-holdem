@@ -1,4 +1,5 @@
-const { Director, Player, ONCE_SECONDS } = require("../public/table-music");
+const { Director, Player, ONCE_SECONDS, PIECES, THEME_FRAMES, multiCue } = require("../public/table-music");
+const { ALL_IN_STYLES } = require("../game/allInFx");
 
 function director() {
   const changes = [];
@@ -10,6 +11,47 @@ function director() {
 }
 
 describe("public table music scene selection", () => {
+  test.each(ALL_IN_STYLES)("the %s theme replaces the prior show and survives reconnects", (style) => {
+    const { music } = director();
+    const spec = require("../public/assets/audio/provenance.json").pieces[style];
+    expect(THEME_FRAMES[style]).toBe(spec.frames);
+    expect(PIECES[style] + ".mp3").toBe(spec.fallback.file);
+    music.action({ action: "allin" });
+    const small = music.cue;
+    music.action({ action: "allin", allInFx: "vault", allInMusicSeq: 1 });
+    const first = music.cue;
+    expect(first.key).not.toBe(small.key);
+    music.action({ action: "call", allInFx: style, allInMusicSeq: 2 });
+    const latest = music.cue;
+    expect(latest.theme).toBe(style);
+    expect(latest.key).not.toBe(first.key);
+    const snapshot = { roomId: "ROOM", handId: "HAND1", allInMusic: style, allInMusicSeq: 2, phase: "river" };
+    music.action({ action: "allin" });
+    music.snapshot({ ...snapshot, allInMusic: "vault", allInMusicSeq: 1 });
+    music.snapshot(snapshot);
+    expect(music.cue).toBe(latest);
+    const restored = new Director();
+    restored.snapshot(snapshot);
+    expect(restored.cue).toEqual(latest);
+    expect(multiCue(snapshot)).toEqual(latest);
+    expect(multiCue({ ...snapshot, skip: { on: true } }).scene).toBe("daily");
+    expect(multiCue({ ...snapshot, phase: "hand_end" }).scene).toBe("daily");
+    music.activateEndgame();
+    expect(music.cue.scene).toBe("endgame");
+    music.finishHand();
+    music.beginHand("ROOM", "HAND2");
+    music.action({ action: "allin" });
+    expect(music.cue.theme).toBeUndefined();
+  });
+
+  test("a hidden or malformed style cannot select a track", () => {
+    const { music } = director();
+    music.action({ action: "allin", allInFx: "ink", playerId: "B" }, { playerId: "A", chipViewHidden: true });
+    music.snapshot({ roomId: "ROOM", handId: "HAND1", chipViewHidden: true, allInMusic: "ink" });
+    expect(music.cue.scene).toBe("daily");
+    music.action({ action: "allin", allInFx: "__proto__" });
+    expect(music.cue.theme).toBeUndefined();
+  });
   test("ENDGAME overrides ALL IN, and expiry returns to daily for the rest of this hand", () => {
     const { music } = director();
     music.action({ playerId: "A", action: "allin" });
@@ -127,6 +169,32 @@ function cachedPlayer() {
 }
 
 describe("music transport", () => {
+  test("switching previews and replaying a selection restores the original music position", async () => {
+    const { player, context } = cachedPlayer();
+    player.cache.delete("daily");
+    player.cache.delete("allin");
+    player.setEnvironment(environment, endgame);
+    await flush();
+    context.currentTime = 4;
+    const position = player.currentPosition();
+    for (const [n, theme] of ["ink", "vault", "vault"].entries()) {
+      player.cache.set(theme, { buffer: { duration: 60 }, format: "mp3" });
+      player.setScene({ scene: "allin", theme, key: "preview:" + n, preview: true });
+      await flush();
+      expect(player.getStatus()).toMatchObject({ state: "playing", theme, position: 0 });
+      context.currentTime += 2;
+    }
+    player.setScene(endgame);
+    await flush();
+    expect(player.getStatus()).toMatchObject({ state: "playing", scene: "endgame" });
+    expect(player.currentPosition()).toBeCloseTo(position);
+  });
+  test("unavailable theme falls back to C2 without reporting the missing title", async () => {
+    const { player } = cachedPlayer();
+    player.setEnvironment(environment, multiCue({ roomId: "R", handId: "H", allInMusic: "ink" }));
+    await flush();
+    expect(player.getStatus()).toMatchObject({ state: "playing", theme: null, formats: { allin: "flac" } });
+  });
   test("D5 schedules once then the loop at the exact boundary on the audio clock", async () => {
     const { context, player } = cachedPlayer();
     player.setScene(endgame);

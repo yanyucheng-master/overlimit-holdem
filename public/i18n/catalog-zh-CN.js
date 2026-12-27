@@ -109,6 +109,10 @@
       lobby: "入席之前 · 大厅 L1",
       daily: "暗金博弈 · B",
       allin: "孤注一掷 · C2",
+      themes: {
+        abyss: "深渊裂变", verdict: "猩红处刑", royal: "金曜终局", singularity: "零点坍缩",
+        eclipse: "日蚀降临", ink: "泼墨成局", shatter: "碎镜一击", vault: "金库开启"
+      },
       endgame: "终局裁决 · D5",
       retry: "播放 / 重试",
       status: {
@@ -143,7 +147,7 @@
       ink: "泼墨成局",
       shatter: "碎镜一击",
       vault: "金库开启",
-      allInHint: "全押超过 500 时播放，同桌的人都会看到你选的这一款",
+      allInHint: "点击款式试听配乐。全押超过 500 时播放特效，并切换到该玩家的配乐。",
       preview: "预览所选特效",
       sfx: "音效音量",
       music: "背景音乐音量",
