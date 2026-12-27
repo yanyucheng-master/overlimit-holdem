@@ -5893,6 +5893,209 @@
   };
 
   const PROTOCOL = /^PROTOCOL_/;
+  // ==== ONLY AT THE MULTIPLAYER TABLE ============================================
+
+  // 压轴 — the turn runs round the whole table as a light, passes everybody by, and
+  // comes to rest on the caster: a curtain of light drops there and stays lit.
+  S.LAST_ACT = (fx) => {
+    const u = fx.u,
+      me = mine(fx, "Panel"),
+      mid = fx.box("center"),
+      REST = 1500;
+    fx.resultAt = REST;
+    fx.hitstop(REST, 70);
+    const cx = mid.x,
+      cy = lerp(mid.y, fx.h / 2, 0.4),
+      rx = Math.max(160 * u, Math.abs(me.x - cx), fx.w * 0.3),
+      ry = Math.max(120 * u, Math.abs(me.y - cy), fx.h * 0.24),
+      home = Math.atan2((me.y - cy) / ry, (me.x - cx) / rx),
+      at = (k) => {
+        // One lap clockwise that ends on the caster; the circle tightens onto the seat itself.
+        const a = home - TAU * (1 - k),
+          near2 = seg(k, 0.86, 1, ease.io2);
+        return [lerp(cx + Math.cos(a) * rx, me.x, near2), lerp(cy + Math.sin(a) * ry, me.y, near2)];
+      };
+    const dim = hush(fx, 0.5, me, { radius: 130, soft: 460, color: "#0a0312" }),
+      land = hit(fx, me.x, me.y, REST, { size: 210, color: "#ff8fd0", hot: "#fff2fb", sparks: 30, speed: [90, 460], gravity: 200 });
+    const dust = fx.burst({
+      n: 34, x: me.x, y: me.y - 60 * u, from: { w: me.w * 0.8, h: 120 * u }, at: [REST, REST + 700], angle: [1.2, 1.95], speed: [12, 60],
+      life: [600, 1100], size: [2, 5], shape: "glint", color: ["#fff", "#ffc4e8", "#c5b4ff"], glow: 1.3, spin: 1,
+    });
+    return (t) => {
+      dim(env(t, 0, 380, 2150, 2750));
+      const k = seg(t, 160, REST, ease.io2);
+      if (k > 0 && k < 1) {
+        const pts = [],
+          from = Math.max(0, k - 0.2);
+        for (let i = 0; i <= 26; i += 1) pts.push(...at(lerp(from, k, i / 26)));
+        fx.ribbon("smear", pts, (q) => (1.5 + q * 11) * u, { a: [2.1], c0: "#fff2fb", c1: "#ff6fc4" });
+        const [x, y] = at(k);
+        fx.quad("glow", { x, y, w: 120 * u, h: 120 * u, a: [5, 1.8, 0.15], c0: "#fff", c1: "#ff8fd0" });
+      }
+      if (t > REST - 120) {
+        const drop = seg(t, REST - 120, REST + 120, ease.out3),
+          fade = 1 - seg(t, 2300, 2760, ease.in2),
+          high = 420 * u;
+        fx.quad("beam", {
+          x: me.x, y: me.y + me.h / 2 - (high * drop) / 2, w: me.w * 1.15, h: high * drop, a: [2.4, 0.5, 0.42 + pulse(t, REST, 260), 0.2], b: [0.04],
+          c0: "#fff0fa", c1: "#c65fff", alpha: fade,
+        });
+        fx.quad("dial", {
+          x: me.x, y: me.y, w: 230 * u, h: 230 * u, a: [lerp(40, 88, drop) * u, seg(t, REST, REST + 520, ease.out3), 12, 0.1], b: [2.6 * u, 1.1],
+          c0: "#fff", c1: "#ff8fd0", alpha: fade * 0.9,
+        });
+      }
+      fx.parts(dust);
+      land(t);
+      fx.jolt(fx.el(fx.side + "Panel"), REST, { power: 5, ms: 170, bright: 0.5 });
+    };
+  };
+
+  // 押宝 — a small stack of light leaves your hand, hops over and is set down on
+  // the player you believe in; a ring closes round it, and the bet is on.
+  S.SIDE_BET = (fx) => {
+    const u = fx.u,
+      from = mine(fx, "Energy"),
+      own = fx.data.self === true,
+      seat = own ? mine(fx, "Panel") : theirs(fx, "Panel"),
+      DOWN = 900,
+      up = from.y > seat.y ? 1 : -1;
+    fx.resultAt = DOWN;
+    const to = { x: seat.x, y: seat.y },
+      dim = hush(fx, 0.34, to, { radius: 120, soft: 420, color: "#0a0702" }),
+      tap = hit(fx, to.x, to.y, DOWN, { size: 140, color: "#ffc23d", hot: "#fffbe6", sparks: 24, angle: [-2.9, -0.24], speed: [90, 420], gravity: 620 });
+    const chips = fx.stream({
+      n: 16, from: { x: from.x, y: from.y, w: 26 * u, h: 8 }, to: { x: to.x, y: to.y, w: 40 * u, h: 12 * u }, at: [160, DOWN - 420], life: [400, 430],
+      bend: [0.06, 0.2], ease: 1.5, lift: up * 70, size: [9, 13], end: 1, shape: "chip", color: ["#ffd166", "#fff0c2", "#56e8ff"], solid: 1, glow: 1, spin: 11, fade: [0.04, 0.97],
+    });
+    const glints = fx.burst({
+      n: 18, x: to.x, y: to.y, from: { w: seat.w * 0.7, h: seat.h }, at: [DOWN + 160, 1750], speed: [6, 34], life: [380, 760], size: [3, 7],
+      shape: "glint", color: ["#fff", "#ffe08a"], glow: 1.4, spin: 1,
+    });
+    return (t) => {
+      dim(env(t, 0, 300, 1700, 2250));
+      fx.quad("glow", { x: from.x, y: from.y, w: from.w * 1.5 + 50 * u, h: from.h * 1.8 + 40 * u, a: [3, 0.8, 0], c0: "#fff", c1: "#ffd166", alpha: env(t, 0, 140, 300, 620) });
+      fx.parts(chips);
+      tap(t);
+      if (t > DOWN) {
+        const k = seg(t, DOWN, DOWN + 620, ease.out3),
+          gone = seg(t, 1760, 2240, ease.in2);
+        [[1, 0.05], [0.72, -0.09]].forEach(([scale, spin], i) =>
+          fx.quad("dial", {
+            x: to.x, y: to.y, w: 260 * u, h: 260 * u, a: [lerp(130, 74, k) * scale * u, k, i ? 8 : 24, spin], b: [2.4 * u, 1.1, i * 1.3],
+            c0: "#fffbe6", c1: i ? "#56e8ff" : "#ffc23d", alpha: (1 - gone) * k,
+          }),
+        );
+        halo(fx, seat, { color: "#ffc23d", power: 0.75 * (1 - gone) * k, rim: 0.7, spread: 20 });
+      }
+      fx.parts(glints);
+      fx.jolt(fx.el((own ? fx.side : fx.foe) + "Panel"), DOWN, { power: 4, ms: 150, bright: 0.4 });
+    };
+  };
+
+  // 悬赏 — four hooks of hot iron swing in on the target's plate and close, a brand
+  // is pressed on it, and the price stays burning in the air.
+  S.BOUNTY = (fx) => {
+    const u = fx.u,
+      mark = theirs(fx, "Panel"),
+      from = origin(fx),
+      LOCK = 760,
+      BRAND = 1240,
+      ember = "#ff7a35";
+    fx.resultAt = BRAND;
+    fx.hitstop(BRAND, 90);
+    const dim = hush(fx, 0.52, mark, { radius: 130, soft: 440, color: "#0b0402" }),
+      clamp1 = hit(fx, mark.x, mark.y, LOCK, { size: 130, color: ember, hot: "#ffe9cf", sparks: 16, flash: 0.5, speed: [120, 420] }),
+      brand = hit(fx, mark.x, mark.y, BRAND, { size: 230, color: ember, hot: "#fff3e0", sparks: 46, speed: [160, 720], gravity: 720 });
+    const smoke = fx.burst({
+      n: 20, x: mark.x, y: mark.y, from: { w: mark.w * 0.7, h: 14 * u }, at: [BRAND, BRAND + 620], angle: [-1.9, -1.24], speed: [30, 110], drag: 1.2,
+      life: [800, 1300], size: [18, 40], end: 2, shape: "smoke", color: ["#3a2118", "#55301f"], solid: 0.4, glow: 0.4, fade: [0.2, 0.5],
+    });
+    const ash = fx.burst({
+      n: 36, x: mark.x, y: mark.y, from: { w: mark.w, h: mark.h }, at: [BRAND, 2300], angle: [-2.4, -0.74], speed: [30, 150], drag: 1.4, life: [500, 1000],
+      size: [2, 5], shape: "ash", color: ["#ffd9a0", ember, "#ff4a26"], glow: 1.8, spin: 4,
+    });
+    const throwIt = comet(fx, from, mark, { color: ember, hot: "#ffe9cf", width: 8, bend: 0.12 });
+    return (t) => {
+      dim(env(t, 0, 340, 2250, 2850));
+      throwIt(seg(t, 40, 520, ease.in2) * 1.35);
+      const shut = seg(t, 360, LOCK, ease.in3),
+        gone = seg(t, 2350, 2820, ease.in2),
+        kick = pulse(t, BRAND, 200),
+        gap = lerp(150, 9, shut) * u + kick * 12 * u;
+      if (t > 360)
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
+          const x = mark.x + sx * (mark.w / 2 + gap),
+            y = mark.y + sy * (mark.h / 2 + gap),
+            L = 30 * u;
+          fx.ribbon("cable", [x - sx * L, y, x - sx * L * 0.5, y, x, y, x, y, x, y - sy * L * 0.4, x, y - sy * L * 0.8], 5 * u, {
+            a: [1, 0.5 + kick * 2, 0], c0: "#fff", c1: "#ffc08a", c2: "#4a1c0c", alpha: seg(t, 360, 520) * (1 - gone),
+          });
+        });
+      clamp1(t);
+      if (t > BRAND) {
+        const cool = seg(t, BRAND, BRAND + 900, ease.out2);
+        halo(fx, mark, { color: ember, hot: "#fff0d8", power: (1.5 - cool) * (1 - gone), rim: 1.1, spread: 26 });
+        [0.5, -0.5].forEach((turn, i) =>
+          fx.quad("slash", {
+            x: mark.x, y: mark.y, w: mark.w * 1.25, h: 74 * u, rot: turn * 0.5, a: [seg(t, BRAND + i * 90, BRAND + 190 + i * 90) * 1.06, 0.3, cool * 0.55, 0.2], b: [0.3, 0.06],
+            c0: "#fff3e0", c1: ember, c2: "#ff3a1f", alpha: (1 - seg(t, BRAND + 700, BRAND + 1250)) * 0.9,
+          }),
+        );
+      }
+      fx.parts(smoke);
+      fx.parts(ash);
+      brand(t);
+      fx.jolt(fx.el(fx.foe + "Panel"), BRAND, { power: 9, ms: 220, bright: 0.45 });
+    };
+  };
+
+  // 亮牌 — a bar of light sweeps across the table; under it one card of everybody
+  // still in lifts off the cloth, turns over, and lies down face up.
+  S.OPEN_CARD = (fx) => {
+    const u = fx.u,
+      SWEEP = [260, 1250],
+      REST = 2420;
+    // The card itself where the page shows it; without one, a card back over each hand.
+    const seats = (fx.data.cards || []).map((entry) => ({ face: entry.card, node: entry.node, box: fx.box(entry.node?.() || null) })).filter(({ box }) => !box.missing);
+    if (!seats.length) [mine(fx, "Cards"), theirs(fx, "Cards")].forEach((box) => seats.push({ face: null, node: null, box: { ...box, w: Math.min(box.w, 70 * u), h: Math.min(box.w, 70 * u) * 1.4 } }));
+    const left = Math.min(...seats.map(({ box }) => box.x)) - 160 * u,
+      right = Math.max(...seats.map(({ box }) => box.x)) + 160 * u;
+    fx.resultAt = 1500;
+    const cards = seats.map(({ face, node, box }) => {
+      const when = lerp(SWEEP[0], SWEEP[1], clamp((box.x - left) / Math.max(1, right - left)));
+      return {
+        face, node, when, x: box.x, y: box.y, w: box.w, h: box.h,
+        glints: fx.burst({ n: 14, x: box.x, y: box.y, from: { w: box.w, h: box.h }, at: [when + 260, when + 440], speed: [40, 220], life: [360, 760], size: [3, 7], shape: "glint", color: ["#fff", "#9ff4ff"], glow: 1.7, spin: 2 }),
+      };
+    });
+    const dim = hush(fx, 0.42, { x: fx.w / 2, y: fx.h * 0.45 }, { radius: 420, soft: 520, color: "#02080c" });
+    return (t) => {
+      dim(env(t, 0, 320, 2050, 2600));
+      const k = seg(t, SWEEP[0], SWEEP[1]);
+      if (k > 0 && k < 1)
+        fx.quad("beam", { x: lerp(left, right, k), y: fx.h / 2, w: 150 * u, h: fx.h * 1.1, a: [6, 0.3, 0.7, 0], b: [0.02], c0: "#fff", c1: "#59dfff", alpha: env(k, 0, 0.12, 0.86, 1) });
+      cards.forEach((card, i) => {
+        // The page has turned the card already: keep it covered until it has turned here.
+        const real = card.node?.();
+        if (real && t < REST) fx.hide(real);
+        if (t > REST + 60) return;
+        const up = seg(t, card.when - 60, card.when + 260, ease.out3) * (1 - seg(t, card.when + 620, card.when + 980, ease.io2)),
+          turn = seg(t, card.when + 60, card.when + 480, ease.io2),
+          y = card.y - up * 20 * u,
+          grow = 1 + 0.42 * up,
+          lit = up + pulse(t, card.when + 480, 420) * 0.6;
+        halo(fx, { x: card.x, y, w: card.w * grow, h: card.h * grow }, { color: "#59dfff", power: 0.85 * lit, rim: 0.6, spread: 18 });
+        if (card.face || t > card.when - 60)
+          fx.card({
+            x: card.x, y, w: card.w * grow, h: card.h * grow, face: card.face, ry: card.face ? (1 - turn) * Math.PI : 0, rz: Math.sin(t / 220 + i) * 0.03 * up,
+            alpha: card.face ? 1 : env(t, card.when - 60, card.when + 60, 1900, REST),
+          });
+        fx.parts(card.glints);
+      });
+    };
+  };
+
   function sceneFor(skillId, job = null) {
     const id = String(skillId || "").toUpperCase();
     if (job?.event?.context === "settlement" && S.SETTLEMENT && job.event.data?.settlement) return S.SETTLEMENT;

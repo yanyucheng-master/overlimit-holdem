@@ -10,6 +10,8 @@
   const SESSION_KEY = "overlimit_table_session_v1";
   const SAY_MS = 4500;
   const RAISE_UNIT = 25;
+  /** Hands between two drafts, and how many a skill lasts: game/multi/skills/catalog.js. */
+  const SKILL_PACE = { [GAME_MODE.STANDARD]: [5, 12], [GAME_MODE.OVERDRIVE]: [3, 7] };
   const HOTKEYS = { f: "fold", c: "call", r: "raise", a: "allin" };
   const $ = byId;
   const ui = {
@@ -18,7 +20,7 @@
     blinds: $("mt-blinds"), self: $("mt-self"), selfCards: $("mt-self-cards"), selfName: $("mt-self-name"), selfChips: $("mt-self-chips"),
     selfAvatar: $("mt-self-initial"), selfNet: $("mt-self-net"), selfHand: $("mt-self-hand"), selfMarks: $("mt-self-marks"),
     selfBet: $("mt-self-bet"), selfBetValue: $("mt-self-bet-value"),
-    dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), skip: $("btn-mt-skip"), openHands: $("btn-mt-open-hands"), clock: $("mt-clock"),
+    dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), skip: $("btn-mt-skip"), openHands: $("btn-mt-open-hands"), skills: $("btn-mt-skills"), clock: $("mt-clock"),
     raiseLabel: $("mt-raise-label"), raiseValue: $("mt-raise-value"), callLabel: $("mt-call-label"), callAmount: $("mt-call-amount"),
     allInValue: $("mt-allin-value"),
     createModal: $("mt-create-modal"), leaveModal: $("mt-leave-modal"), historyModal: $("mt-history-modal"), overModal: $("mt-over-modal"),
@@ -34,7 +36,7 @@
   let moving = false; // cards that appear in this drawing are dealt, not just there
   let decks = null;
   let commitments = new Map();
-  const draft = { gameMode: GAME_MODE.STANDARD, maxSeats: 6 };
+  const draft = { gameMode: GAME_MODE.STANDARD, maxSeats: 6, skillsOn: false };
   const pods = new Map();
   const says = new Map();
 
@@ -83,6 +85,12 @@
     });
   }
 
+  const magic = window.OverlimitMultiSkills.create({
+    table: () => table, ask, seatName, amount, make,
+    placeOf: (index) => placeOf(index),
+    podOf: (index) => [...pods.values()].find((pod) => pod.node.dataset.seat === String(index)) || null,
+  });
+
   const identity = () => ({ playerName: getEffectivePlayerName(), playerId: state.playerId, locale: currentLocale() });
 
   function saveSession(next) {
@@ -122,6 +130,7 @@
     forgetCards();
     says.forEach((timer) => clearTimeout(timer));
     says.clear();
+    magic.reset();
     cancelAnimationFrame(clockFrame);
   }
 
@@ -204,6 +213,9 @@
     ui.openHands.setAttribute("aria-checked", String(table.openHands));
     ui.openHands.disabled = !host;
     $("mt-open-hands-note").textContent = t(table.openHands ? "multi.openHandsOn" : "multi.openHandsOff");
+    ui.skills.setAttribute("aria-checked", String(table.skillsOn));
+    ui.skills.disabled = !host;
+    $("mt-skills-note").textContent = t(table.skillsOn ? "multi.skillsNoteOn" : "multi.skillsNoteOff");
 
     const list = $("mt-waiting-seats");
     list.textContent = "";
@@ -327,6 +339,7 @@
           <span class="mt-marks"></span>
         </div>
         <span class="mt-act"></span>
+        <span class="mt-magic"></span>
         <p class="mt-say hidden" role="status"></p>
       </div>
       <span class="mt-bet"><i class="chip-mark" aria-hidden="true"></i><b></b></span>`;
@@ -335,7 +348,7 @@
       node,
       cards: node.querySelector(".mt-pod-cards"), plate: node.querySelector(".mt-plate"), name: node.querySelector("strong"),
       chips: node.querySelector(".mt-chips"), model: node.querySelector(".mt-model"), avatar: node.querySelector(".seat-avatar"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
-      bet: node.querySelector(".mt-bet"), betValue: node.querySelector(".mt-bet b"), say: node.querySelector(".mt-say"),
+      bet: node.querySelector(".mt-bet"), betValue: node.querySelector(".mt-bet b"), say: node.querySelector(".mt-say"), magic: node.querySelector(".mt-magic"),
     };
   }
 
@@ -426,8 +439,11 @@
       // Players who are out may also be sent folded hands; those stay up, dimmed like the seat.
       const open = seat.cards.length > 0;
       const showing = open || (isLive(seat) && seat.hasCards);
-      pod.cards.classList.toggle("is-open", open);
-      renderCards(pod.cards, seat.cards, { count: showing ? 2 : 0, back: true, best: open && isLive(seat) ? best : null, order: dealOrder(index) });
+      // One card that a skill showed you lies open beside the one you do not know.
+      const seen = open ? seat.cards : showing ? magic.peek(seat) : [];
+      pod.cards.classList.toggle("is-open", open || seen.length > 0);
+      magic.renderSeat(pod.magic, seat, index);
+      renderCards(pod.cards, seen, { count: showing ? 2 : 0, back: true, best: open && isLive(seat) ? best : null, order: dealOrder(index) });
     });
     pods.forEach((pod, key) => {
       if (keep.has(key)) return;
@@ -453,6 +469,7 @@
 
   function renderCenter(best) {
     renderCards(ui.board, table.board, { count: 5, slot: true, best });
+    if (table.skillsOn) magic.renderBoard(ui.board);
     const settled = table.phase === "hand_end" && table.result;
     rollNumber(ui.potValue, settled ? table.result.pot : table.pot, amount);
     const [main, ...side] = settled ? [] : splitPot();
@@ -461,8 +478,12 @@
       node.append(make("b", "", amount(total)));
       return node;
     }));
-    const lines = settled ? resultLines(table.result, table.seats.map(seatName)) : [];
-    [ui.result, ui.dockResult].forEach((node) => node.replaceChildren(...lines.map((line) => make("p", "", line))));
+    const names = table.seats.map(seatName);
+    const lines = settled ? resultLines(table.result, names).map((line) => make("p", "", line)) : [];
+    // The table has room for three lines. What does not fit stands in the match record.
+    const extra = settled ? magic.resultLines(table.result.skills, names).slice(0, Math.max(0, (mySeat()?.status === "out" ? 2 : 3) - lines.length)) : [];
+    lines.push(...extra.map((line) => make("p", "mt-skill-line", line)));
+    [ui.result, ui.dockResult].forEach((node) => node.replaceChildren(...lines.map((line) => line.cloneNode(true))));
   }
 
   /** One line per pot; a single pot reads as a sentence with the winning hand. */
@@ -517,6 +538,7 @@
     if (turn?.legal) return t("game.yourTurn");
     if (turn) return t("multi.turnOf", { name: seatName(table.seats[turn.seat]) });
     if (table.phase === "hand_end") return "";
+    if (table.phase === "draft") return t("multi.drafting");
     if (me.status === "folded") return t("multi.folded");
     if (me.status === "allin") return t("multi.allInWait");
     return table.handNo && !table.board.length ? t("multi.dealing") : "";
@@ -626,6 +648,7 @@
     ui.waiting.classList.toggle("hidden", playing);
     ui.play.classList.toggle("hidden", !playing);
     $("btn-mt-history").classList.toggle("hidden", !playing);
+    magic.clockOffset = clockOffset;
     ui.felt.classList.toggle("is-overdrive", table.gameMode === GAME_MODE.OVERDRIVE);
     renderTopbar();
     if (!playing) {
@@ -637,6 +660,7 @@
       renderSelf(best);
       renderDock();
     }
+    magic.render();
     moving = false;
     renderLight();
     runClock();
@@ -655,6 +679,14 @@
     } else if (event.type === "action") {
       playTone(event.action === "allin" ? (event.raised ? "raise" : "call") : event.action);
       if (event.paid) animateChipFlow(placeOf(event.seat), ui.pot, event.raised ? 5 : 3);
+      if (event.refund) {
+        animateChipFlow(ui.pot, placeOf(event.seat), 5);
+        magic.play({ type: "skill", skill: "RETREAT", seat: event.seat, refund: event.refund, status: "REVEALED" });
+      }
+    } else if (event.type === "skill" || event.type === "own_skill") {
+      magic.play(event);
+    } else if (event.type === "draft" || event.type === "picked") {
+      playTone(event.type === "draft" ? "upgrade" : "chips");
     } else if (event.type === "turn" && table.turn?.legal) {
       playTone("connect");
     } else if (event.type === "street") {
@@ -663,6 +695,11 @@
       playAllInEffect(null);
     } else if (event.type === "result") {
       table.result.net.forEach((net, index) => { if (net > 0) animateChipFlow(ui.pot, placeOf(index), 7); });
+      // Then the chips that skills move from seat to seat.
+      const moves = (table.result.skills || []).flatMap((line) => (line.kind === "transfer" ? [line] : line.kind === "bounty_lost" ? [{ from: line.by, to: line.target }]
+        : line.kind === "bounty_won" ? line.paid.map((entry) => ({ from: line.target, to: entry.seat })) : []));
+      const { handId } = table;
+      moves.forEach((line, at) => setTimeout(() => { if (table?.handId === handId) animateChipFlow(placeOf(line.from), placeOf(line.to), 5); }, 700 + at * 450));
       const mine = table.result.net[table.you];
       playTone(mine > 0 ? "win" : mine < 0 && mySeat().status !== "folded" ? "lose" : "chips");
     } else if (event.type === "game_over") {
@@ -708,7 +745,7 @@
         renderCards(cards, result.board);
         row.append(cards);
       }
-      resultLines(result, names).forEach((line) => row.append(make("p", "", line)));
+      [...resultLines(result, names), ...magic.resultLines(result.skills, names)].forEach((line) => row.append(make("p", "", line)));
       list.append(row);
     });
   }
@@ -777,6 +814,10 @@
   function syncDraft() {
     chooseOption("mode", draft.gameMode);
     chooseOption("seats", draft.maxSeats);
+    chooseOption("skills", draft.skillsOn ? "on" : "off");
+    $("mt-skill-hint").textContent = t(draft.skillsOn ? "multi.skillsOnHint" : "multi.skillsOffHint");
+    const [every, keep] = SKILL_PACE[draft.gameMode];
+    $("mt-rule-note").textContent = draft.skillsOn ? t("multi.rulesSkills", { every, keep }) : t("multi.rules");
     $("mt-mode-hint").textContent = t(draft.gameMode === GAME_MODE.OVERDRIVE ? "multi.overdriveHint" : "multi.standardHint");
   }
 
@@ -801,6 +842,10 @@
     draft.maxSeats = Number(button.dataset.mtSeats);
     syncDraft();
   }));
+  document.querySelectorAll("[data-mt-skills]").forEach((button) => button.addEventListener("click", () => {
+    draft.skillsOn = button.dataset.mtSkills === "on";
+    syncDraft();
+  }));
   document.querySelectorAll(".mt-segment").forEach((group) => group.addEventListener("keydown", (event) => {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
     if (!step) return;
@@ -820,6 +865,7 @@
   $("btn-mt-here").addEventListener("click", () => ask("table:back"));
   ui.skip.addEventListener("click", () => ask("table:skip", { on: !table?.skip?.mine }));
   ui.openHands.addEventListener("click", () => ask("table:open-hands", { on: !table.openHands }));
+  ui.skills.addEventListener("click", () => ask("table:skills", { on: !table.skillsOn }));
   $("btn-mt-history").addEventListener("click", () => {
     renderHistory();
     setModalVisible(ui.historyModal, true);
@@ -852,6 +898,7 @@
     if (event.key === "Escape") {
       if (top === ui.createModal) closeCreate();
       else if (top === ui.leaveModal || top === ui.historyModal) setModalVisible(top, false);
+      else if (top === magic.dialog) magic.closeDialog();
       return;
     }
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;

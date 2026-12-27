@@ -36,7 +36,7 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
       number: "02",
       title: "游戏模式",
       shortTitle: "游戏模式",
-      keywords: "标准局 高爆局 标准牌堆 强牌 河牌反超 技能关闭 技能开启 多人牌桌 边池 盲注升级 淘汰赛 standard overdrive skill multiplayer side pot",
+      keywords: "标准局 高爆局 标准牌堆 强牌 河牌反超 技能关闭 技能开启 多人牌桌 多人技能 抽取 大技能 压轴 押宝 悬赏 亮牌 边池 盲注升级 淘汰赛 standard overdrive skill multiplayer side pot",
       content: `
         <p>发牌模式与技能模式相互独立。玩家可分别选择牌堆类型与是否启用技能。</p>
         <section id="rule-mode-standard" data-rule-entry data-rule-entry-title="标准局">
@@ -54,7 +54,7 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
         </section>
         <section id="rule-mode-multi" data-rule-entry data-rule-entry-title="多人牌桌">
           <h4>多人牌桌（3～6 人）</h4>
-          <p>可选标准或高爆，暂不支持技能，也不发放牌型基础奖励。手册其余章节介绍的是双人对局。</p>
+          <p>可选标准或高爆，不发放牌型基础奖励。技能默认关闭，建房时可以打开。手册其余章节介绍的是双人对局。</p>
           <ul>
             <li><strong>赛制：</strong>每人 1000 筹码，输光即出局，打到只剩一人；开赛后不能加入，出局后可以旁观。</li>
             <li><strong>旁观：</strong>从出局后的下一手起，可以看到所有人的手牌，包括弃掉的牌。房主可以在开赛前关掉这一项，关掉后要等真人全部出局才能看到。真人全部出局后，牌局照常进行，也可以快进到结束。</li>
@@ -65,6 +65,41 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
             <li><strong>亮牌：</strong>打到摊牌的玩家亮牌，弃牌的玩家不亮（旁观者除外）；完整牌堆在整场结束后公开，供核对。</li>
             <li><strong>离线：</strong>轮到离线玩家时自动过牌或弃牌，5 分钟未返回由机器人接手；主动离开则立即由机器人接手。</li>
           </ul>
+        </section>
+        <section id="rule-multi-skills" data-rule-entry data-rule-entry-title="多人牌桌的技能">
+          <h4>多人牌桌的技能</h4>
+          <p>建房时可以打开「超限技能」，默认关闭。规则和双人对局不同，以这里为准。</p>
+          <ul>
+            <li><strong>抽取：</strong>开局抽一次，之后标准每 5 手、高爆每 3 手抽一次。全桌同时从三个候选里选一个，限时 12 秒，超时随机拿一个。</li>
+            <li><strong>期限：</strong>标准保留 12 手，高爆保留 7 手，到期离手。最多同时带 3 个。</li>
+            <li><strong>大技能：</strong>天命、千术、零化全桌各只有一份，每人最多带一个，用一次就离手。全桌能看到哪些大技能在场，看不到在谁手里。</li>
+            <li><strong>能量：</strong>开局 4 点，上限 8 点。每手赢 +1，摊牌输 +2，弃牌 +1，撤退不加。别人看不到你的能量。</li>
+            <li><strong>发动：</strong>在自己的下注回合用，每个技能每手一次，用完仍要下注。押宝除外，弃牌后也能用。</li>
+            <li><strong>倍率：</strong>按底池逐层算，只向走到摊牌并输掉那一层的人多收，最多收到他剩下的筹码。弃牌的人不付，平分的那一层不加倍。</li>
+            <li><strong>先后：</strong>同一张牌被改两次，后发动的算数。情报只保证看到的那一刻是真的。零化跟着位置走，换上来的牌也不算数。</li>
+          </ul>
+          <div class="rules-table-wrap"><table class="rules-table">
+            <thead><tr><th>技能</th><th>能量</th><th>效果</th></tr></thead>
+            <tbody>
+            <tr><th scope="row">深呼吸</th><td>1</td><td>本手不再用别的技能，结束时回 2 点能量。</td></tr>
+            <tr><th scope="row">防守</th><td>4</td><td>摊牌输了，赢家退还你四分之一的投入。</td></tr>
+            <tr><th scope="row">撤退</th><td>3</td><td>先发动，本手之后弃牌时，拿回自己的全部投入。</td></tr>
+            <tr><th scope="row">重启</th><td>3</td><td>两张底牌换成随机的新牌，公共牌不受影响。</td></tr>
+            <tr><th scope="row">情报</th><td>4</td><td>看一名对手的随机一张底牌，或看一张还没发的公共牌。</td></tr>
+            <tr><th scope="row">灵视</th><td>2</td><td>看一名对手的能量、带着的技能，以及本手用过的技能。</td></tr>
+            <tr><th scope="row">绝密（被动）</th><td>3</td><td>有人要看、零化或让你亮底牌时，自动付 3 点能量挡住，本手一直有效。</td></tr>
+            <tr><th scope="row">血战</th><td>3</td><td>你赢了，摊牌的输家再付一份；你输了，自己也再付一份。弃牌同样要多付。</td></tr>
+            <tr><th scope="row">绝境（被动）</th><td>0</td><td>开手筹码不超过 200 或 4 个大盲时，摊牌赢了 ×3，并多得 1 点能量。</td></tr>
+            <tr><th scope="row">压轴</th><td>2</td><td>翻牌前发动。从翻牌起，每一圈都由你最后行动。每手全桌限一次。</td></tr>
+            <tr><th scope="row">押宝</th><td>1</td><td>翻牌后、河牌前猜谁赢这一手，猜中得 3 或 4 点能量。没弃牌时押自己，弃牌后押别人。只剩两个人时不能用。</td></tr>
+            <tr><th scope="row">悬赏</th><td>3</td><td>指定一名对手。他摊牌输了，赢家多收他 2 个大盲，你回 3 点能量；他摊牌赢了，你付他 1 个大盲。每手全桌限一次。</td></tr>
+            <tr><th scope="row">亮牌</th><td>4</td><td>所有没弃牌的人各亮出一张随机底牌，包括你自己。每手全桌限一次。</td></tr>
+            <tr><th scope="row">天命（大技能）</th><td>7</td><td>转牌圈点名一张牌作为河牌。牌在别人手里或已烧掉就会失败，退回 4 点能量，技能留在手里。</td></tr>
+            <tr><th scope="row">千术（大技能）</th><td>6</td><td>用一张底牌换一张公共牌（已发或未发），或换牌堆里的随机一张。</td></tr>
+            <tr><th scope="row">零化（大技能）</th><td>6 / 7</td><td>翻牌后，让一张公共牌对所有人无效（6 点），或让一名对手的随机一张底牌无效（7 点）。摊牌时才揭晓。</td></tr>
+            <tr><th scope="row">协议·某牌型（被动）</th><td>0</td><td>摊牌时以指定牌型获胜，输家再付一份（×2）。你本手已有别的倍率时不触发。最多带 1 个。标准出一对到葫芦，高爆出顺子到四条。</td></tr>
+            </tbody>
+          </table></div>
         </section>
       `,
     },

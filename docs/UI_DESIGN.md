@@ -41,6 +41,7 @@
 | `lobby.css`、`loadout.css` | 大厅和等待室（邀请机器人和模型的按钮 `.guest-button` 两种等待室共用）；技能构筑 |
 | `table.css` | 双人牌桌。多人牌桌共用其中的名牌、手牌和操作区 |
 | `multi-table.css` | 多人牌桌：其他座位怎么摆 |
+| `multi-skills.css` | 多人牌桌的技能：抽取面板、选目标、座位旁的标记。竖屏时技能占一行，`html.mt-has-skills` 把设计稿高度从 752 加到 814 |
 | `dialogs.css` | 全部弹窗，包括结算、规则手册、快速入门 |
 | `allin-fx.css` | 四种全押动画，和旧版一样。只有「深渊裂变」的字边光恢复成最初设计的品红，旧版曾被换肤改成灰粉 |
 | `visual-quality.css` | 低画质时关掉的东西 |

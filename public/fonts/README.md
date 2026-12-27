@@ -15,13 +15,13 @@
 
 ## 重新生成得意黑子集
 
-得意黑是各处标题的字体（`base.css` 里的 `--font-display`），也用于胜负大字、技能名牌、终局大字和动画里的倍率（`skill-fx-art.css`、`skill-fx-engine.js`）。子集包含 ASCII 字符、`×½−·！：→＋`，以及 `public/i18n/catalog-zh-CN.js`、`skills-zh-CN.js`、`rulebook-data.js` 和 `index.html` 里出现的全部汉字。标题里用到子集没有的字时，那个字会变成思源黑体，看上去就是一行里混了两种字体；按下面的步骤重新生成：
+得意黑是各处标题的字体（`base.css` 里的 `--font-display`），也用于胜负大字、技能名牌、终局大字和动画里的倍率（`skill-fx-art.css`、`skill-fx-engine.js`）。子集包含 ASCII 字符、`×½−·！：→＋`，以及 `public/i18n/catalog-zh-CN.js`、`skills-zh-CN.js`、`multi-skills.js`、`rulebook-data.js` 和 `index.html` 里出现的全部汉字。标题里用到子集没有的字时，那个字会变成思源黑体，看上去就是一行里混了两种字体；按下面的步骤重新生成：
 
 ```bash
 pip install fonttools brotli
 # 1. 下载 SmileySans-Oblique.ttf（https://github.com/atelier-anchor/smiley-sans/releases）
 # 2. 提取所需字符
-python -c "import string;t=''.join(open('public/'+f,encoding='utf-8').read() for f in ('i18n/catalog-zh-CN.js','i18n/skills-zh-CN.js','rulebook-data.js','index.html'));s=set(string.printable.strip())|set(' ×½−·！：→＋')|{c for c in t if '　'<=c<='鿿' or '＀'<=c<='￯'};open('chars.txt','w',encoding='utf-8').write(''.join(sorted(s)))"
+python -c "import string;t=''.join(open('public/'+f,encoding='utf-8').read() for f in ('i18n/catalog-zh-CN.js','i18n/skills-zh-CN.js','i18n/multi-skills.js','rulebook-data.js','index.html'));s=set(string.printable.strip())|set(' ×½−·！：→＋')|{c for c in t if '　'<=c<='鿿' or '＀'<=c<='￯'};open('chars.txt','w',encoding='utf-8').write(''.join(sorted(s)))"
 # 3. 生成子集
 pyftsubset SmileySans-Oblique.ttf --text-file=chars.txt --flavor=woff2 --layout-features='*' --output-file=public/fonts/smiley-sans-oblique-ui-subset.woff2
 ```

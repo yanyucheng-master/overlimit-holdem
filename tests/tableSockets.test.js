@@ -120,6 +120,31 @@ describe("多人牌桌的联机流程", () => {
     expect(seat.socketId).toBe(back.id);
   });
 
+  test("技能是房主的开关，默认关；开了以后先抽技能再发牌", async () => {
+    const [host, guest] = [await connect("HOST"), await connect("GUEST")];
+    const made = await host.ask("table:create", { maxSeats: 3 });
+    await guest.ask("table:join", { roomId: made.roomId });
+    await until(() => guest.state?.seats.length === 2, "two seats");
+    expect(guest.state.skillsOn).toBe(false);
+    expect(await guest.ask("table:skills", { on: true })).toEqual({ ok: false, error: "not_host" });
+    expect(await host.ask("table:skills", { on: 1 })).toEqual({ ok: false, error: "bad_request" });
+    expect(await host.ask("table:skill", { skill: "DEFENSE" })).toEqual({ ok: false, error: "illegal" });
+    expect(await host.ask("table:skills", { on: true })).toEqual({ ok: true });
+    await until(() => guest.state.skillsOn === true, "the switch");
+    await host.ask("table:add", { kind: "bot" });
+    expect(await host.ask("table:start")).toEqual({ ok: true });
+    await until(() => host.state?.phase === "draft" && guest.state?.phase === "draft", "the draft");
+    expect(host.state.draft.offer).toHaveLength(3);
+    expect(await host.ask("table:pick", { at: "0" })).toEqual({ ok: false, error: "illegal" });
+    expect(await host.ask("table:pick", { at: 2 })).toEqual({ ok: true });
+    expect(await host.ask("table:pick", { at: 1 })).toEqual({ ok: false, error: "not_turn" });
+    expect(await guest.ask("table:pick", { at: 0 })).toEqual({ ok: true });
+    await until(() => host.state.phase === "pre_flop", "the first hand");
+    expect(host.state.magic.skills).toHaveLength(1);
+    expect(host.state.magic).toMatchObject({ energy: 4, cap: 8 });
+    expect(await host.ask("table:skill", { skill: "NOPE" })).toEqual({ ok: false, error: "skill_none" });
+  });
+
   test("同一个人只能在一处：进 1v1 会离开多人桌，进多人桌会离开 1v1 和匹配队列", async () => {
     const player = await connect("SOLO");
     const { roomId } = await player.ask("table:create", { maxSeats: 3 });

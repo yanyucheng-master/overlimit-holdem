@@ -40,6 +40,12 @@ function makeSeat(fields) {
     actedAt: 0,
     raises: 0,
     lastAction: null,
+    // Skills (skills/rules.js)
+    energy: 0,
+    skills: [],
+    lastExpired: null,
+    offer: null,
+    hand: null,
     ...fields,
   };
 }
@@ -60,7 +66,7 @@ class TableManager {
     return this.tables.get(String(code || "").toUpperCase()) || null;
   }
 
-  createTable({ gameMode, maxSeats, password = null, locale = "zh-CN" }) {
+  createTable({ gameMode, maxSeats, password = null, locale = "zh-CN", skillsOn = false }) {
     if (this.tables.size >= TABLE_CONFIG.MAX_TABLES) return null;
     let roomId = randomCode(6);
     while (this.tables.has(roomId) || this.isCodeTaken(roomId)) roomId = randomCode(6);
@@ -72,6 +78,10 @@ class TableManager {
       locale,
       // Players who are out see every hand, even while other people are still playing.
       openHands: true,
+      skillsOn,
+      draft: null,
+      draftedFor: 0,
+      magic: null,
       hostId: null,
       phase: "waiting",
       seats: [],

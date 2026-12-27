@@ -251,6 +251,31 @@
       secondary: "#33d8d0", sound: "veil", persistent: "MASKED",
       resultLabel: "CHIP DATA MASKED",
     }),
+    // ---- only at the multiplayer table ----
+    LAST_ACT: profile({
+      id: "LAST_ACT", name: "压轴", english: "LAST ACT",
+      tier: "FX3", durationMs: 2800,
+      family: "last-act", anchor: "caster", impact: "player", accent: "#ff8fd0",
+      secondary: "#8f7bff", sound: "curtain", persistent: "LAST", resultLabel: "LAST TO ACT",
+    }),
+    SIDE_BET: profile({
+      id: "SIDE_BET", name: "押宝", english: "SIDE BET",
+      tier: "FX2", durationMs: 2300,
+      family: "side-bet", anchor: "target", impact: "player", visibility: VISIBILITY.SECRET,
+      accent: "#ffd166", secondary: "#56e8ff", sound: "wager", persistent: "WAGER", resultLabel: "BET PLACED",
+    }),
+    BOUNTY: profile({
+      id: "BOUNTY", name: "悬赏", english: "BOUNTY",
+      tier: "FX3", durationMs: 2900,
+      family: "bounty", anchor: "opponent", impact: "player", accent: "#ff7a45",
+      secondary: "#ffd08a", sound: "bounty", persistent: "WANTED", resultLabel: "WANTED",
+    }),
+    OPEN_CARD: profile({
+      id: "OPEN_CARD", name: "亮牌", english: "OPEN CARD",
+      tier: "FX3", durationMs: 2700,
+      family: "open-card", anchor: "players", impact: "card", accent: "#7df0ff",
+      secondary: "#ffffff", sound: "reveal", resultLabel: "CARDS SHOWN",
+    }),
   });
 
   const PROTOCOL_SHOWDOWN_PROFILE = profile({

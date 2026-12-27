@@ -2256,8 +2256,8 @@ function getSkillFxManager() {
 // Shaders and lettering are prepared while the table is idle, so the first skill
 // of a match does not pay for them.
 let skillFxPrepared = false;
-function prepareSkillFx() {
-  if (skillFxPrepared || state.skillMode !== "abyss" || state.settings.animation !== "high") return;
+function prepareSkillFx(multiTable = false) {
+  if (skillFxPrepared || (state.skillMode !== "abyss" && !multiTable) || state.settings.animation !== "high") return;
   const stage = getSkillFxStage();
   if (!stage) return;
   skillFxPrepared = true;

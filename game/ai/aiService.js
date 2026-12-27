@@ -1,6 +1,7 @@
 "use strict";
 
 const { STYLES, decideLocally, viewEquity } = require("../bots/cardAwareBot");
+const { think } = require("../multi/skills/bot");
 const { readAiConfig } = require("./config");
 const { buildMessages, buildNamingMessages } = require("./prompt");
 
@@ -43,6 +44,26 @@ function readDecision(answer, legal, speech = false) {
   const amount = Math.round(Number(answer.amount));
   if (!Number.isFinite(amount)) return null;
   return { action, amount: Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, amount)), say };
+}
+
+/**
+ * The skill the model wants to use before it bets, or null. Seats and board places are counted
+ * from 1 in the prompt. Anything unusable is dropped: the bet still stands.
+ */
+function readSkill(answer, view) {
+  const wish = answer?.skill;
+  const id = String(typeof wish === "string" ? wish : wish?.id || "").toUpperCase();
+  if (!view.skills?.some((skill) => skill.id === id && skill.usable)) return null;
+  const { seat, index, zone, card, own } = typeof wish === "object" ? wish : {};
+  const place = (value) => (Number.isInteger(Number(value)) && value !== null && value !== "" ? Number(value) - 1 : undefined);
+  return { id, target: { seat: place(seat), index: place(index), zone, card: typeof card === "string" ? toCode(card) : undefined, own: place(own) } };
+}
+
+const SUIT_LETTERS = { "♠": "S", "♥": "H", "♣": "C", "♦": "D" };
+/** "10♠", "♠10" or "S10" as the engine writes it: "ST". */
+function toCode(text) {
+  const clean = text.trim().toUpperCase().replace(/[♠♥♣♦]/g, (sign) => SUIT_LETTERS[sign]).replace("10", "T");
+  return /^[2-9TJQKA][SHCD]$/.test(clean) ? clean[1] + clean[0] : clean;
 }
 
 /** The nicknames a model made up, without any that cannot be shown at a table. */
@@ -184,12 +205,18 @@ class AiService {
     if (live && client?.ready && this.running < this.maxConcurrent) {
       this.running += 1;
       const decision = await client
-        .request("turn", buildMessages(view, equity, character, locale, this.speech), client.config.effort, (answer) => readDecision(answer, view.legal, this.speech))
+        .request("turn", buildMessages(view, equity, character, locale, this.speech), client.config.effort, (answer) => {
+          const read = readDecision(answer, view.legal, this.speech);
+          const skill = read && readSkill(answer, view);
+          return skill ? { ...read, skill } : read;
+        })
         .finally(() => { this.running -= 1; });
       if (decision) return { ...decision, source: "ai" };
     }
-    return { ...decideLocally(view, { style: STYLES[character?.style] || STYLES.steady, equity, random: this.random }), say: "", source: "local" };
+    const style = STYLES[character?.style] || STYLES.steady;
+    const plan = view.skills?.length ? think(view, { style, random: this.random }) : decideLocally(view, { style, equity, random: this.random });
+    return { ...plan, say: "", source: "local" };
   }
 }
 
-module.exports = { AiService, readDecision, readCharacters };
+module.exports = { AiService, readDecision, readSkill, readCharacters };

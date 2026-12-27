@@ -1157,6 +1157,44 @@
       q.metal(960, "bell", 2637, { ms: 600, gain: 0.08, hall: 0.35 });
     },
 
+    // 压轴: a light runs round the room, then the curtain.
+    LAST_ACT(q) {
+      q.whoosh(160, 1320, { f: [380, 1500, 3200], gain: 0.34, pan: 0.5 });
+      [523, 659, 784, 988].forEach((f, i) => q.metal(300 + i * 270, "bell", f, { ms: 420, gain: 0.09, hall: 0.3, pan: [0.6, 0.2, -0.4, -0.1][i] }));
+      q.boom(1500, { f: [150, 48], ms: 420, gain: 0.7, room: 0.3 });
+      q.choir(1500, 1150, [262, 392, 523], { vowel: "ah", gain: 0.16, a: 60, hold: 420, hall: 0.4 });
+      q.chime(1560, [1047, 1319, 1568], { step: 80, ms: 800, gain: 0.12, hall: 0.4 });
+    },
+
+    // 押宝: a few chips, set down, and a click that closes it.
+    SIDE_BET(q) {
+      q.grains("coin", 180, 640, 12, { gain: 0.2, pitch: [0.9, 1.3], room: 0.2 });
+      q.boom(900, { f: [210, 88], ms: 170, gain: 0.55, click: 0.6, room: 0.2 });
+      q.grains("coin", 900, 150, 5, { gain: 0.32, pitch: [0.8, 1], room: 0.25 });
+      q.metal(1180, "bar", 880, { ms: 120, gain: 0.2, room: 0.2 });
+      q.chime(1240, [784, 1175], { step: 90, ms: 620, gain: 0.13 });
+    },
+
+    // 悬赏: iron swings shut, then the brand.
+    BOUNTY(q) {
+      q.whoosh(60, 460, { f: [300, 1500, 700], gain: 0.34 });
+      [-0.5, 0.5].forEach((pan, i) => q.metal(700 + i * 60, "plate", 236 + i * 30, { ms: 320, gain: 0.28, room: 0.25, pan }));
+      q.slam(1240, { f: 150, gain: 0.72, ms: 460 });
+      q.noise(1240, 1050, { kind: "white", type: "highpass", f: [5200, 2100], gain: 0.2, a: 6, hold: 160, room: 0.2 });
+      q.fire(1260, 1150, 0.34);
+      q.tone(1240, 760, { wave: "sawtooth", f: [98, 87], voices: 2, spread: 14, lp: [1500, 320], gain: 0.2, a: 6, room: 0.2 });
+    },
+
+    // 亮牌: the sweep, and a card turning wherever it passes.
+    OPEN_CARD(q) {
+      q.whoosh(240, 1080, { f: [700, 3600, 1800], gain: 0.34, pan: 0 });
+      [440, 760, 1080, 1360].forEach((at, i) => {
+        q.noise(at, 110, { kind: "white", f: [1800, 4200], q: 0.8, gain: 0.26, a: 8, pan: -0.6 + i * 0.4 });
+        q.metal(at + 90, "bell", [1047, 1175, 1319, 1568][i], { ms: 520, gain: 0.1, hall: 0.35, pan: -0.6 + i * 0.4 });
+      });
+      q.boom(1500, { f: [180, 80], ms: 190, gain: 0.42, room: 0.2 });
+    },
+
     // 反制: six wires go up and vanish. Sprung: the alarm, then the cut.
     COUNTER(q) {
       if (q.variant === "arm") {
@@ -2002,6 +2040,10 @@
     LOAN: () => 1280,
     RETREAT: (q) => (q.variant === "return" ? 1560 : 1180),
     DISGUISE: () => 1180,
+    LAST_ACT: () => 1500,
+    SIDE_BET: () => 900,
+    BOUNTY: () => 1240,
+    OPEN_CARD: () => 1500,
     SETTLEMENT: (q) => {
       const st = q.data.settlement || {};
       return (st.effects || []).some((e) => /^PROTOCOL_/.test(e.skillId))

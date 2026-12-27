@@ -1,5 +1,7 @@
 "use strict";
 
+const { SKILL_RULES } = require("./skills/catalog");
+
 const TABLE_CONFIG = Object.freeze({
   MIN_SEATS: 3,
   MAX_SEATS: 6,
@@ -24,6 +26,13 @@ const TABLE_TIMING = Object.freeze({
   /** Hands turn up under the all-in effect; leave time to look at them before the next card. */
   RUNOUT_START_MS: 2_800,
   RUNOUT_STREET_MS: 1_500,
+  /** Everybody picks a skill at the same time; then a moment before the cards. */
+  DRAFT_MS: SKILL_RULES.DRAFT_MS,
+  DRAFT_END_MS: 900,
+  /** After an open skill its user gets at least this long to bet. */
+  AFTER_SKILL_MS: 12_000,
+  /** Extra time to read each line that skills add to a result. */
+  SKILL_LINE_MS: 900,
   FOLD_RESULT_MS: 2_800,
   SHOWDOWN_RESULT_MS: 7_000,
   /** Everyone still watching asked to skip to the end: the longest any step or result stays up. */

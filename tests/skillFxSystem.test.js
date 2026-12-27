@@ -16,12 +16,12 @@ function createQueuedFxManager() {
 }
 
 describe("launch skill FX system contract", () => {
-  test("exactly 24 non-Endgame skills have data-driven profiles", () => {
+  test("24 non-Endgame skills of the 1v1 table and 4 of the multiplayer table have data-driven profiles", () => {
     const entries = Object.values(profiles.SKILL_FX_PROFILES);
-    expect(entries).toHaveLength(24);
+    expect(entries).toHaveLength(28);
     expect(entries.map((entry) => entry.id)).not.toContain("ENDGAME");
     expect(profiles.getSkillFxProfile("ENDGAME")).toBeNull();
-    expect(new Set(entries.map((entry) => entry.id)).size).toBe(24);
+    expect(new Set(entries.map((entry) => entry.id)).size).toBe(28);
   });
 
   test("every profile stays inside its declared FX tier budget", () => {

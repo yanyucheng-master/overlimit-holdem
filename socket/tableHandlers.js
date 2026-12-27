@@ -53,6 +53,7 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
       maxSeats,
       password: password.value || null,
       locale: payload.locale === "en-US" ? "en-US" : "zh-CN",
+      skillsOn: payload.skillsOn === true,
     });
     if (!table) return fail("busy");
     const { seat } = tables.addHuman(table, { name: identity.playerName, playerId: identity.playerId, socketId: socket.id });
@@ -133,6 +134,13 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     return null;
   }));
 
+  on("table:skills", "response", (payload) => asHost((table) => {
+    if (typeof payload.on !== "boolean") return fail("bad_request");
+    table.skillsOn = payload.on;
+    engine.sendState(table);
+    return null;
+  }));
+
   on("table:start", "response", () => asHost((table, host) => engine.start(table, host.playerId)));
 
   on("table:action", "action", (payload) => {
@@ -140,6 +148,18 @@ function registerTableHandlers({ socket, tables, engine, ai, allowRate, leaveOth
     if (!found) return fail("no_table");
     if (!ACTIONS.has(payload.action)) return fail("illegal");
     const done = engine.handleAction(found.table, found.seat, payload);
+    return done.ok ? null : done;
+  });
+
+  on("table:pick", "action", (payload) => {
+    const found = mine();
+    return found ? engine.pickSkill(found.table, found.seat, payload.at) : fail("no_table");
+  });
+
+  on("table:skill", "action", (payload) => {
+    const found = mine();
+    if (!found) return fail("no_table");
+    const done = engine.handleSkill(found.table, found.seat, payload);
     return done.ok ? null : done;
   });
 
