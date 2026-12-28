@@ -65,6 +65,7 @@
     if (seat.kind === "bot" && seat.botNo) return t("multi.botName", { n: seat.botNo });
     return seat.name;
   }
+  const musicBeds = new window.OverlimitTableMusic.BedKeeper();
   const mySeat = () => table?.seats[table.you] || null;
   const isPlaying = () => Boolean(table && table.phase !== "waiting");
   const isLive = (seat) => seat.status === "active" || seat.status === "allin";
@@ -742,11 +743,17 @@
       const { handId } = table;
       moves.forEach((line, at) => setTimeout(() => { if (table?.handId === handId) animateChipFlow(placeOf(line.from), placeOf(line.to), 5); }, 700 + at * 450));
       const mine = table.result.net[table.you];
+      const rivals = table.seats.map((seat, index) => ({ chips: seat.chips, before: seat.chips - table.result.net[index] }))
+        .filter((_, index) => index !== table.you);
       const sting = window.OverlimitTableMusic.settlementSting({
         eliminated: table.result.out.includes(table.you),
         rare: table.result.reason === "showdown" && table.result.hands.some((hand) => hand.category >= 8),
         won: mine > 0 && table.result.pots.some((pot) => pot.winners.some((w) => w.seat === table.you)),
-        blind: table.blinds.big, pot: table.result.pot, recovered: mySeat().chips - mine <= table.blinds.big * 4,
+        comeback: window.OverlimitTableMusic.isComeback({
+          before: mySeat().chips - mine, after: mySeat().chips, allIn: mySeat().status === "allin",
+          rivalBefore: Math.max(...rivals.map((seat) => seat.before)), rivalAfter: Math.max(...rivals.map((seat) => seat.chips)),
+          blind: table.blinds.big, pot: table.result.pot,
+        }),
         revealed: table.result.skills?.some((line) => ["null_hole", "null_board"].includes(line.kind)),
       }) || (table.result.out.length ? "eliminated" : null);
       if (sting && state.settings.music > 0) tableMusicPlayer.accent(sting);
@@ -1014,7 +1021,7 @@
     /** Picks up the saved seat without asking the server, for the layout check. */
     adoptSession() { session = readSession(); },
     get playing() { return isPlaying(); },
-    get musicCue() { return window.OverlimitTableMusic.multiCue(table); },
+    get musicCue() { return window.OverlimitTableMusic.multiCue(table, musicBeds); },
     relocalize() {
       syncDraft();
       if (!table) return;

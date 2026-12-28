@@ -14,11 +14,14 @@
   // MP3 durations use the master frame counts. The two result files include
   // their non-repeating opening, so playback needs just one buffer each.
   const SCORES = Object.freeze({
-    victory: 3143467, defeat: 2270804, overdrive: 8533329, undercurrent: 8378154,
+    victory: 3114667, defeat: 2178644, overdrive: 8533329, undercurrent: 8378154,
     duel: 5595429, stakes: 3291425, fate: 4407644, draft: 576000, pressure: 4189075,
     seated: 141120, opening: 238560, eliminated: 212640, rare: 281760, arcana: 201600, comeback: 335520,
   });
-  const ENTRY = { victory: 370970 / 48000, defeat: 222720 / 48000 };
+  const ENTRY = { victory: 342170 / 48000, defeat: 130560 / 48000 };
+  // Bar lines inside two loops where the strongest section begins. A shove is
+  // often over in seconds, so these themes open there and still loop in full.
+  const THEME_START = Object.freeze({ vault: 51.2, ink: 2081032 / 48000 });
   const STINGS = new Set(["seated", "opening", "eliminated", "rare", "arcana", "comeback"]);
   const BEDS = new Set(["daily", "overdrive", "undercurrent", "duel", "pressure", "stakes"]);
   const PIECES = Object.freeze({
@@ -67,24 +70,60 @@
     return score(Math.floor((Math.max(1, handNo || 1) - 1) / 5) % 2 ? "undercurrent" : "daily");
   }
 
-  function multiCue(table) {
-    if (!table || table.phase === "waiting") return LOBBY_CUE;
+  // The situational beds stay on for the rest of the hand and through its
+  // settlement. The next live hand decides again, so a short stack that stays
+  // short hears one unbroken piece. An all-in hand returns to the ordinary bed.
+  class BedKeeper {
+    constructor() { this.clear(); }
+    clear() { this.hand = null; this.held = null; }
+    release() { this.held = null; }
+    cue(facts, hand) {
+      const next = bedCue(facts);
+      if (!facts.live) return this.held ? score(this.held) : next;
+      if (hand !== this.hand) { this.hand = hand; this.held = null; }
+      if (next.scene === "stakes" || (next.scene === "pressure" && !this.held)) this.held = next.scene;
+      return this.held ? score(this.held) : next;
+    }
+  }
+
+  // A comeback is a short stack surviving its own all-in, or one big pot that
+  // carries a clearly trailing player past the leader. Stacks are per player.
+  function isComeback({ before, after, rivalBefore, rivalAfter, allIn, pot, blind }) {
+    if (!(blind > 0) || !(before > 0)) return false;
+    if (allIn && before <= blind * 4) return true;
+    return pot >= blind * 12 && before * 3 <= rivalBefore * 2 && after > rivalAfter;
+  }
+
+  function multiCue(table, keeper = null) {
+    if (!table || table.phase === "waiting") { keeper?.clear(); return LOBBY_CUE; }
     const me = table.seats?.[table.you];
     if (table.phase === "game_over") return resultCue(me?.place === 1, table.roomId, table.handId);
     if (table.skip?.on) return score("daily");
     if (table.phase === "draft") return score("draft", "draft:" + scope(table.roomId, table.handNo));
     const live = Boolean(table.handId && !table.result && table.phase !== "hand_end");
+    if (live && table.allInMusic) keeper?.release();
     if (live && table.allInMusic) return allInCue(table.roomId, table.handId, table.allInMusic, table.allInMusicSeq);
-    return bedCue({ gameMode: table.gameMode, handNo: table.handNo, pot: table.pot, live,
+    const facts = { gameMode: table.gameMode, handNo: table.handNo, pot: table.pot, live,
       blind: table.blinds?.big, chips: me?.status === "active" ? me.chips : null,
-      finalTwo: table.seats?.length > 2 && table.seats.filter((s) => !s.place && s.status !== "out").length === 2 });
+      finalTwo: table.seats?.length > 2 && table.seats.filter((s) => !s.place && s.status !== "out").length === 2 };
+    return keeper ? keeper.cue(facts, scope(table.roomId, table.handId)) : bedCue(facts);
   }
 
-  function settlementSting({ rare, eliminated, won, pot, blind, recovered, revealed }) {
+  function settlementSting({ rare, eliminated, won, comeback, revealed }) {
     if (eliminated) return "eliminated";
     if (rare) return "rare";
-    if (won && (recovered || (blind > 0 && pot >= blind * 12))) return "comeback";
+    if (won && comeback) return "comeback";
     return revealed ? "arcana" : null;
+  }
+
+  // Seconds to fade the new piece in and the old one out. Shoves cut in on their
+  // first beat; ordinary beds dissolve into each other.
+  function fadeTimes(from, to) {
+    if (to === "allin") return [0.01, 0.15];
+    if (own(ENTRY, to)) return [0.02, 0.4];
+    if (to === "endgame" || to === "draft") return [0.05, 0.4];
+    if (from === "allin" || from === "endgame") return [0.5, 0.5];
+    return [1.2, 1.2];
   }
 
   // Only public socket edges enter this director. It never reads the mutable UI
@@ -260,7 +299,9 @@
       this.encoded = new Map();
       this.revision = 0;
       this.position = 0;
-      this.ambientPositions = { daily: 0, lobby: 0, overdrive: 0, undercurrent: 0, duel: 0, fate: 0 };
+      this.ambientPositions = { daily: 0, lobby: 0, overdrive: 0, undercurrent: 0, duel: 0, fate: 0, stakes: 0, pressure: 0 };
+      this.fading = new Set();
+      this.fade = [0.12, 0.12];
       this.playing = null;
       this.pending = false;
       this.failure = false;
@@ -287,12 +328,11 @@
 
     setScene(cue) {
       if (!cue || cue.key === this.cue.key) return;
-      // Keep a single audible bed while the requested track loads. Never
-      // promote a superseded request, even if its decoder completes last.
-      const carry = !this.blockedState() && !this.cue.preview && !cue.preview &&
-        (BEDS.has(this.cue.scene) || this.cue.scene === "allin") &&
-        (BEDS.has(cue.scene) || cue.scene === "allin" || own(ENTRY, cue.scene));
+      // Keep the old piece audible while the requested one loads. Never promote
+      // a superseded request, even if its decoder completes last.
+      const carry = !this.blockedState() && !this.cue.preview && !cue.preview;
       this.pause(carry);
+      this.fade = cue.preview ? [0.01, 0.12] : fadeTimes(this.cue.scene, cue.scene);
       if (cue.scene === "allin" || own(ENTRY, cue.scene)) this.stopSting();
       if (cue.preview && !this.cue.preview) this.beforePreview = { key: this.cue.key, position: this.position };
       if (own(this.ambientPositions, this.cue.scene)) this.ambientPositions[this.cue.scene] = this.position;
@@ -308,14 +348,16 @@
     }
 
     setEnvironment(next, cue = this.cue) {
-      const previousStyle = this.environment.allInStyle;
+      const { allInStyle: previousStyle, nextBed: previousBed } = this.environment;
       Object.assign(this.environment, next);
       this.environment.volume = Math.max(0, Math.min(100, Number(this.environment.volume) || 0));
       // Apply screen availability and its cue together; a new cue must never
       // start with the previous screen's connection/snapshot permissions.
       if (cue && cue.key !== this.cue.key) { this.setScene(cue); return; }
       this.reconcile();
-      if (previousStyle !== this.environment.allInStyle && this.playing && BEDS.has(this.cue.scene)) this.warm();
+      if (!this.playing) return;
+      if (BEDS.has(this.cue.scene) ? previousStyle !== this.environment.allInStyle
+        : this.cue.scene === "lobby" && previousBed !== this.environment.nextBed) this.warm();
     }
 
     unlock() { this.reconcile(); }
@@ -369,8 +411,9 @@
     async load(piece, context, signal) {
       if (this.cache.has(piece)) return this.cache.get(piece);
       let lastError;
-      // Short hands favour the compact file. Keep the lossless master as an alternate.
-      const formats = own(SCORES, piece) ? ["mp3"] : isTheme(piece) ? ["mp3", "flac"] : ["flac", "mp3"];
+      // The compact file starts sooner and costs a third of the download. Keep
+      // the lossless master as an alternate.
+      const formats = own(SCORES, piece) ? ["mp3"] : ["mp3", "flac"];
       for (const format of formats) {
         try {
           if (signal.aborted) throw Object.assign(new Error("Superseded"), { name: "AbortError" });
@@ -419,17 +462,27 @@
       }
       if (revision !== this.revision || this.blockedState()) return;
       const gain = context.createGain();
+      const fade = context.createGain();
       const at = context.currentTime + 0.03;
-      gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(this.environment.volume / 100 * (this.sting?.node ? 0.34 : 1), at + 0.12);
+      const [fadeIn, fadeAway] = this.fade;
+      this.fade = [0.12, 0.12]; // Resuming the same piece later is a plain quick fade.
+      // Volume and ducking act on gain, so they can never cut a crossfade short.
+      gain.gain.value = this.environment.volume / 100 * (this.sting?.node ? 0.34 : 1);
+      fade.gain.value = 0;
+      fade.gain.setValueAtTime(0, at);
+      fade.gain.linearRampToValueAtTime(1, at + fadeIn);
+      fade.connect(gain);
       gain.connect(context.destination);
       const nodes = [];
       const make = (buffer, loop, when, offset) => {
         const node = context.createBufferSource();
         node.buffer = buffer;
         node.loop = loop;
-        if (own(ENTRY, this.cue.scene)) node.loopStart = ENTRY[this.cue.scene];
-        node.connect(gain);
+        if (own(ENTRY, this.cue.scene)) {
+          node.loopStart = ENTRY[this.cue.scene];
+          node.loopEnd = buffer.duration; // Without an end, browsers ignore the loop start.
+        }
+        node.connect(fade);
         node.start(when, offset);
         nodes.push(node);
         return node;
@@ -450,12 +503,12 @@
       } else {
         const buffer = loaded[0].buffer;
         const entry = ENTRY[this.cue.scene] || 0;
-        const offset = this.position < entry ? this.position : entry + (this.position - entry) % (buffer.duration - entry);
+        const offset = this.position < entry ? this.position : entry + (this.position + (THEME_START[keys[0]] || 0) - entry) % (buffer.duration - entry);
         make(buffer, this.cue.scene !== "draft", at, offset);
       }
-      if (this.bridge) this.fadeOut(this.bridge, 0.12);
+      if (this.bridge) this.fadeOut(this.bridge, fadeAway);
       this.bridge = null;
-      this.playing = { context, gain, nodes, startedAt: at, revision, theme: isTheme(keys[0]) ? keys[0] : null,
+      this.playing = { context, gain, fade, nodes, startedAt: at, revision, theme: isTheme(keys[0]) ? keys[0] : null,
         formats: Object.fromEntries(keys.map((key, i) => [key, loaded[i].format])) };
       this.pending = false;
       this.report("playing");
@@ -464,7 +517,7 @@
         if (!unused) break;
         this.cache.delete(unused);
       }
-      if (BEDS.has(this.cue.scene) && this.environment.atTable) this.warm();
+      if ((BEDS.has(this.cue.scene) && this.environment.atTable) || this.cue.scene === "lobby") this.warm();
     }
 
     warm() {
@@ -474,9 +527,12 @@
       // Two low-priority workers. No speculative opponent downloads on
       // data-saver connections. Decode only the chosen theme.
       const preferred = this.environment.allInStyle;
-      const pieces = ["opening", "rare", "comeback", "eliminated", "arcana"];
-      if (isTheme(preferred)) pieces.unshift(preferred);
-      if (!globalThis.navigator?.connection?.saveData) {
+      const inLobby = this.cue.scene === "lobby";
+      // Before a match only the first table bed is worth fetching.
+      const pieces = inLobby ? [BEDS.has(this.environment.nextBed) ? this.environment.nextBed : "daily"]
+        : ["opening", "rare", "comeback", "eliminated", "arcana"];
+      if (!inLobby && isTheme(preferred)) pieces.unshift(preferred);
+      if (!inLobby && !globalThis.navigator?.connection?.saveData) {
         pieces.push(...Object.keys(THEME_FRAMES).filter((key) => key !== preferred));
         if (!this.environment.multi) pieces.push("allin", "endgameOnce", "endgameLoop");
       }
@@ -485,8 +541,7 @@
           const piece = pieces.shift();
           if (this.encoded.has(piece) || this.cache.has(piece)) continue;
           try {
-            const suffix = isTheme(piece) || STINGS.has(piece) ? ".mp3" : ".flac";
-            const response = await this.fetchAudio(this.baseUrl + PIECES[piece] + suffix,
+            const response = await this.fetchAudio(this.baseUrl + PIECES[piece] + ".mp3",
               { signal: controller.signal, priority: "low" });
             if (!response.ok) continue;
             const bytes = await response.arrayBuffer();
@@ -552,6 +607,8 @@
         this.stopSting();
         if (this.bridge) this.fadeOut(this.bridge);
         this.bridge = null;
+        // Muting or hiding the page also ends a dissolve that is still ringing.
+        for (const old of [...this.fading]) this.fadeOut(old);
       }
       if (!this.playing) return;
       this.position = this.currentPosition();
@@ -560,22 +617,28 @@
       this.playing = null;
     }
 
-    fadeOut({ context, gain, nodes }, seconds = 0.025) {
+    fadeOut(voice, seconds = 0.025) {
+      const { context, gain, nodes } = voice;
+      const level = (voice.fade || gain).gain;
       const now = context.currentTime;
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setValueAtTime(gain.gain.value, now);
-      gain.gain.linearRampToValueAtTime(0, now + seconds);
+      clearTimeout(voice.timer);
+      this.fading.add(voice);
+      level.cancelScheduledValues(now);
+      level.setValueAtTime(level.value, now);
+      level.linearRampToValueAtTime(0, now + seconds);
       for (const node of nodes) {
         node.onended = null;
         try { node.stop(now + seconds + 0.005); } catch (_error) { /* Already ended. */ }
       }
-      setTimeout(() => {
+      voice.timer = setTimeout(() => {
+        this.fading.delete(voice);
         nodes.forEach((node) => node.disconnect());
+        voice.fade?.disconnect();
         gain.disconnect();
       }, seconds * 1000 + 20);
     }
   }
 
   return { Director, Player, PIECES, THEME_FRAMES, ONCE_SECONDS, LOBBY_CUE, cueForScreen, multiCue,
-    bedCue, resultCue, settlementSting, SCORES, ENTRY };
+    bedCue, resultCue, settlementSting, isComeback, BedKeeper, SCORES, ENTRY, THEME_START };
 });

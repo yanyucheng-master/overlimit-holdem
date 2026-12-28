@@ -1,6 +1,6 @@
 const { Director, Player, ONCE_SECONDS, PIECES, THEME_FRAMES, multiCue } = require("../public/table-music");
 const { ALL_IN_STYLES } = require("../game/allInFx");
-const { bedCue, resultCue, settlementSting, SCORES, ENTRY } = require("../public/table-music");
+const { bedCue, resultCue, settlementSting, isComeback, BedKeeper, SCORES, ENTRY, THEME_START } = require("../public/table-music");
 
 describe("situational scores", () => {
   const seats = [{ status: "active", chips: 900 }, { status: "folded" }, { status: "active" }];
@@ -28,8 +28,37 @@ describe("situational scores", () => {
     expect(settlementSting({ revealed: true, rare: true, eliminated: true })).toBe("eliminated");
     expect(settlementSting({ revealed: true, rare: true })).toBe("rare");
     expect(settlementSting({ revealed: true })).toBe("arcana");
-    expect(settlementSting({ pot: 800, blind: 50, won: false })).toBeNull();
-    expect(settlementSting({ recovered: true, won: true })).toBe("comeback");
+    expect(settlementSting({ comeback: true, won: false })).toBeNull();
+    expect(settlementSting({ won: true })).toBeNull();
+    expect(settlementSting({ comeback: true, won: true })).toBe("comeback");
+  });
+  test("a comeback needs a short all-in, or one big pot that overturns a clear deficit", () => {
+    const steal = { before: 180, after: 255, rivalBefore: 1820, rivalAfter: 1745, pot: 75, blind: 50 };
+    expect(isComeback(steal)).toBe(false);
+    expect(isComeback({ ...steal, after: 360, rivalAfter: 1640, pot: 360, allIn: true })).toBe(true);
+    expect(isComeback({ before: 700, after: 1300, rivalBefore: 1300, rivalAfter: 700, pot: 1200, blind: 50 })).toBe(true);
+    expect(isComeback({ before: 1200, after: 1800, rivalBefore: 800, rivalAfter: 200, pot: 1200, blind: 50 })).toBe(false);
+    expect(isComeback({ before: 990, after: 1310, rivalBefore: 1010, rivalAfter: 690, pot: 640, blind: 50 })).toBe(false);
+    expect(isComeback({ before: 600, after: 950, rivalBefore: 1400, rivalAfter: 1050, pot: 700, blind: 50 })).toBe(false);
+    expect(isComeback({ pot: 900, blind: 50, allIn: true })).toBe(false);
+  });
+  test("a situational bed lasts through its settlement and is decided again by the next hand", () => {
+    const beds = new BedKeeper();
+    const at = (hand, facts) => beds.cue({ live: true, blind: 50, pot: 75, chips: 900, handNo: 1, ...facts }, hand).scene;
+    expect(at("1", { chips: 180 })).toBe("pressure");
+    expect(at("1", { live: false })).toBe("pressure");
+    expect(at("2", { chips: 150 })).toBe("pressure");
+    expect(at("2", { chips: 100, pot: 600 })).toBe("stakes");
+    expect(at("2", { chips: 100, pot: 100 })).toBe("stakes");
+    expect(at("2", { live: false })).toBe("stakes");
+    expect(at("3", {})).toBe("daily");
+    expect(at("3", { pot: 700 })).toBe("stakes");
+    beds.release(); // An all-in took over this hand.
+    expect(at("3", { live: false })).toBe("daily");
+    const all = { ...table, pot: 900 };
+    expect(multiCue(all, beds).scene).toBe("stakes");
+    expect(multiCue({ ...all, allInMusic: "ink" }, beds).theme).toBe("ink");
+    expect(multiCue({ ...all, allInMusic: "ink", phase: "hand_end", result: {} }, beds).scene).toBe("daily");
   });
   test("all published files, loop regions and master lengths match the manifest", () => {
     const { scores } = require("../public/assets/audio/provenance.json");
@@ -236,6 +265,47 @@ describe("music transport", () => {
     expect(context.starts).toHaveLength(2);
     expect(player.bridge).toBeNull();
   });
+  test("the lobby fetches only the first table bed and sounds until that bed is ready", async () => {
+    const { player, context } = cachedPlayer();
+    player.cache.delete("daily");
+    player.cache.set("lobby", { buffer: { duration: 75 }, format: "mp3" });
+    let finish;
+    player.fetchAudio = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+    player.setEnvironment({ ...environment, atTable: false, atLobby: true }, { scene: "lobby", key: "lobby" });
+    await flush();
+    expect(player.fetchAudio.mock.calls.map(([url]) => url)).toEqual(["./assets/audio/b-velvet-gambit-loop.mp3"]);
+    player.setEnvironment({ nextBed: "overdrive" });
+    expect(player.fetchAudio.mock.calls.at(-1)[0]).toMatch("score-overdrive.mp3");
+    const { source } = context.starts[0];
+    player.setEnvironment({ atTable: true, atLobby: false }, { scene: "daily", key: "daily" });
+    await flush();
+    expect(source.stop).not.toHaveBeenCalled();
+    finish({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
+    await flush();
+    expect(source.stop).toHaveBeenCalled();
+    expect(player.playing.formats.daily).toBe("mp3");
+    // Muting must also cut the old piece while it is still dissolving.
+    expect(player.fading.size).toBe(1);
+    player.setEnvironment({ volume: 0 });
+    expect(source.stop).toHaveBeenLastCalledWith(expect.closeTo(0.03));
+  });
+  test("themes with a late peak open on that bar and still wrap through the full loop", async () => {
+    const { player, context } = cachedPlayer();
+    for (const [theme, start] of Object.entries(THEME_START)) {
+      const duration = THEME_FRAMES[theme] / 48000;
+      player.cache.set(theme, { buffer: { duration }, format: "mp3" });
+      player.setEnvironment(environment, multiCue({ roomId: "R", handId: theme, allInMusic: theme }));
+      await flush();
+      expect(context.starts.at(-1).offset).toBeCloseTo(start);
+      expect(player.getStatus().position).toBe(0);
+      context.currentTime += duration;
+      player.setEnvironment({ visible: false });
+      player.setEnvironment({ visible: true });
+      await flush();
+      expect(context.starts.at(-1).offset).toBeCloseTo(start - 0.03);
+    }
+    player.pause();
+  });
   test("draft plays once and a result repeats only after its opening", async () => {
     const { player, context } = cachedPlayer();
     for (const scene of ["draft", "victory", "defeat"]) {
@@ -245,6 +315,7 @@ describe("music transport", () => {
       const { source } = context.starts.at(-1);
       expect(source.loop).toBe(scene !== "draft");
       expect(source.loopStart).toBe(ENTRY[scene]);
+      expect(source.loopEnd).toBe(ENTRY[scene] ? SCORES[scene] / 48000 : undefined);
     }
     player.pause();
   });

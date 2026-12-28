@@ -147,7 +147,7 @@ try {
     const results = [];
     for (const format of ["flac", "mp3"]) {
       const loader = new OverlimitTableMusic.Player({ getContext: () => ctx,
-        fetchAudio: (url, options) => format === "mp3" && url.endsWith(".flac")
+        fetchAudio: (url, options) => !url.endsWith("." + format)
           ? Promise.resolve({ ok: false, status: 415 }) : fetch(url, options) });
       const loaded = await loader.load("lobby", ctx, new AbortController().signal);
       const buffer = loaded.buffer;

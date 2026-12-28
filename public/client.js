@@ -787,7 +787,9 @@ let previewSerial = 0;
 let allInEffectEndsAt = 0;
 let musicHoldUntil = 0;
 let musicHoldTimer = 0;
-let pressureHand = false;
+// What the public snapshots said when this hand began; see isComeback.
+let musicHand = null;
+const bedKeeper = new window.OverlimitTableMusic.BedKeeper();
 const HEADS_UP_BLIND = 50; // Fixed BIG_BLIND in game/chipEconomy.js, no blind levels in 1v1.
 let tableMusicCue = { scene: "daily", key: "daily", playOpening: false };
 const tableMusicPlayer = new window.OverlimitTableMusic.Player({
@@ -983,6 +985,26 @@ function previewAllInMusic(style) {
   updateAmbientAudio();
 }
 
+/** Remembers both stacks as the hand began, blinds included, once they are public. */
+function noteMusicHand(payload) {
+  if (!payload.handId) return;
+  if (musicHand?.id !== payload.handId) musicHand = { id: payload.handId };
+  if (musicHand.mine || state.chipViewHidden || !["pre_flop", "flop", "turn", "river"].includes(payload.phase)) return;
+  const total = (player) => Number(player?.chips) + Number(player?.totalBet);
+  const mine = total(getMe()), rival = total(getOpponent());
+  if (mine > 0 && rival > 0) Object.assign(musicHand, { mine, rival });
+}
+
+function headsUpComeback(payload) {
+  if (!musicHand?.mine || (payload.handId && payload.handId !== musicHand.id)) return false;
+  // Heads-up, the winner gains what the loser matched: half the pot.
+  const half = (Number(payload.pot) || 0) / 2;
+  return window.OverlimitTableMusic.isComeback({
+    before: musicHand.mine, rivalBefore: musicHand.rival, after: musicHand.mine + half, rivalAfter: musicHand.rival - half,
+    allIn: getMe()?.isAllIn === true || musicHand.allIn === true, pot: payload.pot, blind: HEADS_UP_BLIND,
+  });
+}
+
 function updateAmbientAudio() {
   // The initial auth screen is active in the HTML before showScreen runs.
   const screen = document.body.dataset.screen || "auth";
@@ -997,13 +1019,13 @@ function updateAmbientAudio() {
     if (state.gameOver && lastGameOverPayload) {
       cue = window.OverlimitTableMusic.resultCue(lastGameOverPayload.winner === state.playerId, state.roomId, state.handNo);
     } else if (cue.scene === "daily") {
-      cue = window.OverlimitTableMusic.bedCue({
+      cue = bedKeeper.cue({
         gameMode: state.gameMode, handNo: state.handNo, blind: HEADS_UP_BLIND,
-        live: !state.handSettling && ["pre_flop", "flop", "turn", "river"].includes(state.phase),
+        // Between hands the page still holds the last pot and stacks.
+        live: !state.handSettling && !tableMusicDirector.terminal && musicHand?.id === tableMusicDirector.handId && ["pre_flop", "flop", "turn", "river"].includes(state.phase),
         chips: getMe()?.chips, pot: state.pot, hidden: state.chipViewHidden,
-      });
-      if (cue.scene === "pressure") pressureHand = true;
-    }
+      }, tableMusicDirector.handId);
+    } else bedKeeper.release();
   }
   // A heads-up call can settle in the same socket batch as the show. Let the
   // latest theme finish the on-screen animation without delaying game state.
@@ -1026,6 +1048,7 @@ function updateAmbientAudio() {
     atTable: screen === "game" || reconnectingTable || multiTable,
     atLobby: cue?.scene === "lobby" || cue?.scene === "fate",
     multi: multiTable,
+    nextBed: state.gameMode === GAME_MODE.OVERDRIVE ? "overdrive" : "daily",
     visible: !document.hidden,
     connected: Boolean(socket.connected && (musicSnapshotReady || multiTable)),
     volume: state.settings.music,
@@ -3201,7 +3224,8 @@ function clearRoomSession() {
 function resetLocalRoom() {
   lastGameOverPayload = null;
   musicHoldUntil = 0;
-  pressureHand = false;
+  musicHand = null;
+  bedKeeper.clear();
   musicSnapshotReady = false;
   tableMusicDirector.reset();
   updateAmbientAudio();
@@ -3734,7 +3758,7 @@ function startHandSettlement(payload, { review = false } = {}) {
   renderState();
   const sting = window.OverlimitTableMusic.settlementSting({
     rare: payload.reason === "showdown" && payload.players?.some((p) => p.handRank >= 8 && p.bestFive?.length === 5),
-    won: !payload.tie && won && !state.chipViewHidden, pot: payload.pot, blind: HEADS_UP_BLIND, recovered: pressureHand,
+    won: !payload.tie && won && !state.chipViewHidden, comeback: headsUpComeback(payload),
   });
   if (sting && !executionKill && state.settings.music > 0) tableMusicPlayer.accent(sting);
   else playTone(payload.tie || won ? "win" : "lose");
@@ -6926,13 +6950,13 @@ socket.on("room_state", (payload) => {
   renderState();
   releaseHeldSkillFx("state");
   announceNullificationReveals(publicNullifiedCodes(payload));
+  noteMusicHand(payload);
   updateAmbientAudio();
 });
 socket.on("game_started", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
   const openingMatch = !state.handNo && tableMusicDirector.handId !== payload.handId;
   musicHoldUntil = 0;
-  pressureHand = false;
   lastGameOverPayload = null;
   tableMusicDirector.beginHand(state.roomId, payload.handId);
   musicSnapshotReady = true;
@@ -7046,6 +7070,7 @@ socket.on("action_made", (payload) => {
   state.turnId = null;
   invalidateSkillChoiceIfStale({ force: true });
   if (Array.isArray(payload.playerChips)) state.players = payload.playerChips;
+  if (musicHand && getMe()?.isAllIn) musicHand.allIn = true;
   if (payload.pot === null && state.chipViewHidden) state.pot = null;
   else if (typeof payload.pot === "number") state.pot = payload.pot;
   const presentedAction = payload.forcePublicAllIn

@@ -112,8 +112,8 @@ try {
   assert.ok((await status(rivalPage)).position >= start.position);
   await rivalPage.waitForFunction(() => tableMusicPlayer.getStatus().phase === "loop", null, { timeout: 16000 });
   const fast = await status(rivalPage);
-  assert.equal(fast.formats.endgameOnce, "flac");
-  assert.equal(fast.formats.endgameLoop, "flac");
+  assert.equal(fast.formats.endgameOnce, "mp3");
+  assert.equal(fast.formats.endgameLoop, "mp3");
   assert.equal(await rivalPage.evaluate(() => tableMusicPlayer.playing.nodes.filter((n) => n.loop).length), 1);
   await rivalPage.click("#btn-settings");
   await rivalPage.screenshot({ path: path.join(output, "game-endgame-playing.png") });
@@ -204,7 +204,7 @@ try {
       theme.cue = scoreLoop ? { scene: piece, key: piece }
         : OverlimitTableMusic.multiCue({ roomId: "table", handId: "hand", allInMusic: piece });
       theme.environment = player.environment;
-      theme.position = (spec.frames - 24000) / 48000;
+      theme.position = (spec.frames - 24000) / 48000 - (OverlimitTableMusic.THEME_START[piece] || 0);
       theme.cache.set(piece, value);
       await theme.start(clock, 0, new AbortController().signal);
       const mix = await target.startRendering();
