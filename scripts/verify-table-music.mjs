@@ -188,18 +188,21 @@ try {
     const compatibility = new OverlimitTableMusic.Player({ getContext: () => context,
       fetchAudio: (url, options) => url.endsWith(".flac") ? Promise.resolve({ ok: false, status: 415 }) : fetch(url, options) });
     const compatibilityFrames = [], themeJoins = [];
-    for (const [piece, spec] of Object.entries(manifest.pieces)) {
+    for (const [piece, spec] of Object.entries({ ...manifest.pieces, ...manifest.scores })) {
       const value = await compatibility.load(piece, context, new AbortController().signal);
       compatibilityFrames.push({ piece, format: value.format, frames: value.buffer.length, masterFrames: spec.frames,
         framesEqual: value.buffer.length === spec.frames });
       compatibility.cache.clear();
-      if (!OverlimitTableMusic.THEME_FRAMES[piece]) continue;
+      const scoreLoop = manifest.scores[piece]?.loop;
+      if (!OverlimitTableMusic.THEME_FRAMES[piece] && !scoreLoop) continue;
       // Resume just before the seam and compare both channels across the wrap.
       const target = new OfflineAudioContext(2, 1440 + 48000, 48000);
       const clock = { state: "running", currentTime: 0, destination: target.destination,
         createGain: () => target.createGain(), createBufferSource: () => target.createBufferSource() };
       const theme = new OverlimitTableMusic.Player({ getContext: () => clock });
-      theme.cue = OverlimitTableMusic.multiCue({ roomId: "table", handId: "hand", allInMusic: piece });
+      theme.warm = () => {}; // Offline rendering only measures the selected buffer.
+      theme.cue = scoreLoop ? { scene: piece, key: piece }
+        : OverlimitTableMusic.multiCue({ roomId: "table", handId: "hand", allInMusic: piece });
       theme.environment = player.environment;
       theme.position = (spec.frames - 24000) / 48000;
       theme.cache.set(piece, value);
@@ -209,7 +212,8 @@ try {
       for (let c = 0; c < 2; c++) {
         const actual = mix.getChannelData(c), expected = value.buffer.getChannelData(c);
         for (let i = 6000; i < 48000; i++) {
-          error = Math.max(error, Math.abs(actual[1440 + i] - expected[(spec.frames - 24000 + i) % spec.frames]));
+          const index = i < 24000 ? spec.frames - 24000 + i : (spec.loopStart || 0) + i - 24000;
+          error = Math.max(error, Math.abs(actual[1440 + i] - expected[index]));
         }
       }
       themeJoins.push({ piece, error });
@@ -220,7 +224,7 @@ try {
   });
   assert.ok(report.browser_audio.decoded.filter((a) => a.format === "flac").every((a) => a.framesEqual));
   assert.ok(report.browser_audio.compatibilityFrames.every((a) => a.framesEqual && a.format === "mp3"));
-  assert.equal(report.browser_audio.themeJoins.length, 8);
+  assert.equal(report.browser_audio.themeJoins.length, 16);
   assert.ok(report.browser_audio.themeJoins.every(({ error }) => error < 0.000001), JSON.stringify(report.browser_audio.themeJoins));
   assert.ok(report.browser_audio.d5_two_loop_render_max_pcm_error < 0.000001);
 

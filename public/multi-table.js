@@ -132,7 +132,7 @@
   // —— Entering and leaving ——
 
   /** The page may still remember a 1v1 room; the server has just taken us out of it. */
-  function openTable(answer) {
+  function openTable(answer, resumed = false) {
     prepareManualRoomRequest();
     state.atLobby = false;
     saveSession({ roomId: answer.roomId, playerId: answer.playerId, token: answer.token });
@@ -142,6 +142,8 @@
     closeModals();
     showScreen("multi");
     render(null);
+    if (!resumed && table?.phase === "waiting") tableMusicPlayer.accent("seated");
+    if (!resumed && table?.handNo === 1 && table.phase === "pre_flop") tableMusicPlayer.accent("opening");
   }
 
   function clearTable() {
@@ -199,7 +201,7 @@
       ...identity(), playerId: saved.playerId, roomId: saved.roomId, reconnectToken: saved.token, resume: true,
       seats: seatsAt(saved.roomId),
     }, { quiet: true });
-    if (answer.ok) openTable(answer);
+    if (answer.ok) openTable(answer, true);
     else if (!["offline", "timeout", "rate"].includes(answer.error)) {
       const wasOpen = ui.screen.classList.contains("active");
       backToLobby();
@@ -699,14 +701,15 @@
     runClock();
     if (table.phase === "game_over") renderGameOver();
     else setModalVisible(ui.overModal, false);
-    if (live) playEvent(event);
     updateAmbientAudio();
+    if (live) playEvent(event);
   }
 
   const placeOf = (index) => (index === table.you ? ui.self.querySelector(".player-console") : ui.seats.querySelector(`[data-seat="${index}"] .mt-plate`));
 
   function playEvent(event) {
     if (event.type === "hand") {
+      if (table.handNo === 1) tableMusicPlayer.accent("opening");
       playTone("deal");
       prepareAllInFx();
       if (event.levelUp) showToast(t("multi.levelUp", { small: amount(table.blinds.small), big: amount(table.blinds.big) }), "info");
@@ -719,6 +722,9 @@
         magic.play({ type: "skill", skill: "RETREAT", seat: event.seat, refund: event.refund, status: "REVEALED" });
       }
     } else if (event.type === "skill" || event.type === "own_skill") {
+      // Only the open event is public. Its private follow-up must not chime twice.
+      if (event.type === "skill" && event.status === "SUCCESS" &&
+          ["CHEAT", "DESTINY", "NULLIFICATION"].includes(event.skill)) tableMusicPlayer.accent("arcana");
       magic.play(event);
     } else if (event.type === "draft" || event.type === "picked") {
       playTone(event.type === "draft" ? "upgrade" : "chips");
@@ -736,9 +742,17 @@
       const { handId } = table;
       moves.forEach((line, at) => setTimeout(() => { if (table?.handId === handId) animateChipFlow(placeOf(line.from), placeOf(line.to), 5); }, 700 + at * 450));
       const mine = table.result.net[table.you];
-      playTone(mine > 0 ? "win" : mine < 0 && mySeat().status !== "folded" ? "lose" : "chips");
+      const sting = window.OverlimitTableMusic.settlementSting({
+        eliminated: table.result.out.includes(table.you),
+        rare: table.result.reason === "showdown" && table.result.hands.some((hand) => hand.category >= 8),
+        won: mine > 0 && table.result.pots.some((pot) => pot.winners.some((w) => w.seat === table.you)),
+        blind: table.blinds.big, pot: table.result.pot, recovered: mySeat().chips - mine <= table.blinds.big * 4,
+        revealed: table.result.skills?.some((line) => ["null_hole", "null_board"].includes(line.kind)),
+      }) || (table.result.out.length ? "eliminated" : null);
+      if (sting && state.settings.music > 0) tableMusicPlayer.accent(sting);
+      else playTone(mine > 0 ? "win" : mine < 0 && mySeat().status !== "folded" ? "lose" : "chips");
     } else if (event.type === "game_over") {
-      playTone(mySeat()?.place === 1 ? "win" : "lose");
+      if (!state.settings.music) playTone(mySeat()?.place === 1 ? "win" : "lose");
     } else if (event.type === "joined") {
       playTone("connect");
     }
@@ -999,7 +1013,7 @@
     join: joinTable,
     /** Picks up the saved seat without asking the server, for the layout check. */
     adoptSession() { session = readSession(); },
-    get playing() { return isPlaying() && table.phase !== "game_over"; },
+    get playing() { return isPlaying(); },
     get musicCue() { return window.OverlimitTableMusic.multiCue(table); },
     relocalize() {
       syncDraft();

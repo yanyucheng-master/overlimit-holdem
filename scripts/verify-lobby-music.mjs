@@ -6,7 +6,7 @@ import runtime from "./playwright-runtime.js";
 import lobby from "./lobby-test-helpers.js";
 import server from "../server/server.js";
 
-const output = path.resolve("artifacts/bgm-lobby-20261007/reports");
+const output = path.resolve(process.env.BGM_VERIFY_DIR || "artifacts/bgm-lobby-20261007/reports");
 await fs.mkdir(output, { recursive: true });
 const app = server.createAppServer({ matchmakingAutoStart: false });
 await new Promise(resolve => app.httpServer.listen(0, "127.0.0.1", resolve));
@@ -58,7 +58,7 @@ try {
   assert.equal(host.audioRequests.length, 0);
   await page.click("#btn-settings");
   await playing(page, "lobby");
-  const revision = await sourceRevision(page);
+  let revision = await sourceRevision(page);
   assert.match(await page.locator("#setting-music-status").innerText(), /正在播放：入席之前/);
   await page.locator("#setting-language").selectOption("en-US");
   assert.match(await page.locator("#setting-music-status").innerText(), /Playing: Before the Deal/);
@@ -69,12 +69,13 @@ try {
   report.cases.push({ case: "initial_lobby_default_volume_gesture_and_language", passed: true });
 
   await lobby.openLobbyLab(page);
-  await playing(page, "lobby");
-  assert.equal(await sourceRevision(page), revision);
+  await playing(page, "fate");
+  assert.notEqual(await sourceRevision(page), revision);
   await page.click("#btn-back-skill-lab");
   await page.locator("#screen-auth.active").waitFor();
-  assert.equal(await sourceRevision(page), revision);
-  report.cases.push({ case: "loadout_configuration_continues_same_source", passed: true });
+  await playing(page, "lobby");
+  revision = await sourceRevision(page);
+  report.cases.push({ case: "loadout_configuration_has_own_score_then_resumes_lobby", passed: true });
 
   await lobby.startLobbyAction(page, "standard", "off", "create");
   await page.locator("#screen-wait.active").waitFor();

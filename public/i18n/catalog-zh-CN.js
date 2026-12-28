@@ -108,6 +108,10 @@
     music: {
       lobby: "入席之前 · 大厅 L1",
       daily: "暗金博弈 · B",
+      victory: "加冕时刻 · E1", defeat: "筹码归零 · E2",
+      overdrive: "超载协议 · F1", undercurrent: "暗流涌动 · F2",
+      duel: "最后两席 · G1", stakes: "深水博弈 · G2", pressure: "孤狼困境 · G3",
+      fate: "命运构筑 · H1", draft: "命运构筑 · 抽取",
       allin: "孤注一掷 · C2",
       themes: {
         abyss: "深渊裂变", verdict: "猩红处刑", royal: "金曜终局", singularity: "零点坍缩",

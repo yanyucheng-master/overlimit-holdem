@@ -108,6 +108,10 @@
     music: {
       lobby: "Before the Deal · Lobby L1",
       daily: "Velvet Gambit · B",
+      victory: "Ascension · E1", defeat: "Last Chip · E2",
+      overdrive: "Overdrive Protocol · F1", undercurrent: "Undercurrent · F2",
+      duel: "Final Two · G1", stakes: "Deep Stakes · G2", pressure: "Against the Odds · G3",
+      fate: "Deck of Fate · H1", draft: "Deck of Fate · Draft",
       allin: "No Way Back · C2",
       themes: {
         abyss: "Fault Line", verdict: "Red Sentence", royal: "Crown in Play", singularity: "Gravity Well",

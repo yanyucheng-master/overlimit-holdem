@@ -1,5 +1,48 @@
 const { Director, Player, ONCE_SECONDS, PIECES, THEME_FRAMES, multiCue } = require("../public/table-music");
 const { ALL_IN_STYLES } = require("../game/allInFx");
+const { bedCue, resultCue, settlementSting, SCORES, ENTRY } = require("../public/table-music");
+
+describe("situational scores", () => {
+  const seats = [{ status: "active", chips: 900 }, { status: "folded" }, { status: "active" }];
+  const table = { phase: "flop", roomId: "R", handId: "H", seats, you: 0, blinds: { big: 50 }, pot: 75 };
+  test("rotates in five-hand blocks and never measures hidden chips", () => {
+    const hand = { live: true, pot: 600, blind: 50, chips: 200 };
+    expect(bedCue(hand).scene).toBe("stakes");
+    expect(bedCue({ ...hand, pot: 599 }).scene).toBe("pressure");
+    expect(bedCue({ ...hand, hidden: true, handNo: 5 }).scene).toBe("daily");
+    expect(bedCue({ ...hand, hidden: true, handNo: 6 }).scene).toBe("undercurrent");
+    expect(bedCue({ ...hand, live: false, handNo: 11 }).scene).toBe("daily");
+    expect(bedCue({ ...hand, live: false, gameMode: "overdrive" }).scene).toBe("overdrive");
+  });
+  test("eliminations, not folds, determine the final two; draft and placement override the last hand", () => {
+    expect(multiCue(table).scene).toBe("daily");
+    const duel = { ...table, seats: [seats[0], { status: "out", place: 3 }, seats[2]] };
+    expect(multiCue(duel).scene).toBe("duel");
+    expect(multiCue({ ...duel, phase: "draft", allInMusic: "ink" }).scene).toBe("draft");
+    expect(multiCue({ ...duel, allInMusic: "vault", pot: 1000 }).theme).toBe("vault");
+    const done = { ...duel, phase: "game_over", seats: [{ place: 1 }, { place: 3 }, { place: 2 }] };
+    expect(multiCue(done)).toEqual(resultCue(true, "R", "H"));
+    expect(multiCue({ ...done, you: 1 }).scene).toBe("defeat");
+  });
+  test("one settlement accent, with a personal elimination taking priority", () => {
+    expect(settlementSting({ revealed: true, rare: true, eliminated: true })).toBe("eliminated");
+    expect(settlementSting({ revealed: true, rare: true })).toBe("rare");
+    expect(settlementSting({ revealed: true })).toBe("arcana");
+    expect(settlementSting({ pot: 800, blind: 50, won: false })).toBeNull();
+    expect(settlementSting({ recovered: true, won: true })).toBe("comeback");
+  });
+  test("all published files, loop regions and master lengths match the manifest", () => {
+    const { scores } = require("../public/assets/audio/provenance.json");
+    expect(Object.keys(scores)).toHaveLength(15);
+    for (const [key, spec] of Object.entries(scores)) {
+      expect(spec.frames).toBe(SCORES[key]);
+      expect(spec.loopStart).toBe(Math.round((ENTRY[key] || 0) * 48000));
+      expect(spec.file).toBe(PIECES[key] + ".mp3");
+      const bytes = require("fs").readFileSync(require("path").join(__dirname, "../public/assets/audio", spec.file));
+      expect(require("crypto").createHash("sha256").update(bytes).digest("hex")).toBe(spec.sha256);
+    }
+  });
+});
 
 function director() {
   const changes = [];
@@ -169,6 +212,42 @@ function cachedPlayer() {
 }
 
 describe("music transport", () => {
+  test("a slow second show keeps the first audible and muting stops both", async () => {
+    const { player, context } = cachedPlayer();
+    player.cache.set("ink", { buffer: { duration: 52 }, format: "mp3" });
+    const show = (theme) => multiCue({ roomId: "R", handId: "H", allInMusic: theme });
+    player.setEnvironment(environment, show("ink"));
+    await flush();
+    const original = context.starts[0].source;
+    let finish;
+    player.fetchAudio = () => new Promise((resolve) => { finish = resolve; });
+    player.setScene(show("vault"));
+    expect(original.stop).not.toHaveBeenCalled();
+    expect(player.bridge.nodes[0]).toBe(original);
+    finish({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
+    await flush();
+    expect(original.stop).toHaveBeenCalled();
+    expect(player.playing.theme).toBe("vault");
+    player.setScene(show("royal"));
+    player.setEnvironment({ volume: 0 });
+    expect(context.starts[1].source.stop).toHaveBeenCalled();
+    finish({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
+    await flush();
+    expect(context.starts).toHaveLength(2);
+    expect(player.bridge).toBeNull();
+  });
+  test("draft plays once and a result repeats only after its opening", async () => {
+    const { player, context } = cachedPlayer();
+    for (const scene of ["draft", "victory", "defeat"]) {
+      player.cache.set(scene, { buffer: { duration: SCORES[scene] / 48000 }, format: "mp3" });
+      player.setEnvironment(environment, { scene, key: scene });
+      await flush();
+      const { source } = context.starts.at(-1);
+      expect(source.loop).toBe(scene !== "draft");
+      expect(source.loopStart).toBe(ENTRY[scene]);
+    }
+    player.pause();
+  });
   test("switching previews and replaying a selection restores the original music position", async () => {
     const { player, context } = cachedPlayer();
     player.cache.delete("daily");

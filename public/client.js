@@ -785,6 +785,10 @@ let musicSnapshotReady = false;
 let allInMusicPreview = null;
 let previewSerial = 0;
 let allInEffectEndsAt = 0;
+let musicHoldUntil = 0;
+let musicHoldTimer = 0;
+let pressureHand = false;
+const HEADS_UP_BLIND = 50; // Fixed BIG_BLIND in game/chipEconomy.js, no blind levels in 1v1.
 let tableMusicCue = { scene: "daily", key: "daily", playOpening: false };
 const tableMusicPlayer = new window.OverlimitTableMusic.Player({
   getContext: () => {
@@ -989,17 +993,39 @@ function updateAmbientAudio() {
   const multiTable = screen === "multi" && Boolean(window.OverlimitMultiTable?.playing);
   let cue = multiTable ? window.OverlimitMultiTable.musicCue
     : window.OverlimitTableMusic.cueForScreen(screen === "multi" ? "wait" : screen, tableMusicCue, { reconnectingTable });
+  if (screen === "game" || reconnectingTable) {
+    if (state.gameOver && lastGameOverPayload) {
+      cue = window.OverlimitTableMusic.resultCue(lastGameOverPayload.winner === state.playerId, state.roomId, state.handNo);
+    } else if (cue.scene === "daily") {
+      cue = window.OverlimitTableMusic.bedCue({
+        gameMode: state.gameMode, handNo: state.handNo, blind: HEADS_UP_BLIND,
+        live: !state.handSettling && ["pre_flop", "flop", "turn", "river"].includes(state.phase),
+        chips: getMe()?.chips, pot: state.pot, hidden: state.chipViewHidden,
+      });
+      if (cue.scene === "pressure") pressureHand = true;
+    }
+  }
   // A heads-up call can settle in the same socket batch as the show. Let the
   // latest theme finish the on-screen animation without delaying game state.
   const current = tableMusicPlayer.cue;
-  if (screen === "game" && cue?.scene === "daily" && current.theme && !current.preview
-      && allInEffectEndsAt > Date.now()) cue = current;
+  clearTimeout(musicHoldTimer);
+  if (screen === "game" && tableMusicCue.scene === "daily" && !state.gameOver && current.theme && !current.preview) {
+    if (allInEffectEndsAt > Date.now()) cue = current;
+    else if (musicHoldUntil > Date.now() && state.settings.music > 0 && !document.hidden &&
+        (tableMusicPlayer.pending || (tableMusicPlayer.playing && tableMusicPlayer.currentPosition() < 0.65))) {
+      // Give a late second theme a short audible window during the same hand's
+      // settlement. Neither cards nor settlement ever wait for a download.
+      cue = current;
+      musicHoldTimer = setTimeout(updateAmbientAudio, 100);
+    }
+  }
   if (allInMusicPreview && (allInMusicPreview.returnKey !== cue?.key || el.settingsModal.classList.contains("hidden"))) {
     allInMusicPreview = null;
   }
   tableMusicPlayer.setEnvironment({
     atTable: screen === "game" || reconnectingTable || multiTable,
-    atLobby: cue?.scene === "lobby",
+    atLobby: cue?.scene === "lobby" || cue?.scene === "fate",
+    multi: multiTable,
     visible: !document.hidden,
     connected: Boolean(socket.connected && (musicSnapshotReady || multiTable)),
     volume: state.settings.music,
@@ -2195,7 +2221,10 @@ function playAllInEffect(style, { preview = false } = {}) {
   el.flash.classList.toggle("is-preview", preview);
   void el.flash.offsetWidth;
   el.flash.classList.remove("hidden");
-  if (!preview) allInEffectEndsAt = Date.now() + ALL_IN_EFFECT_MS;
+  if (!preview) {
+    allInEffectEndsAt = Date.now() + ALL_IN_EFFECT_MS;
+    musicHoldUntil = allInEffectEndsAt + 1500;
+  }
   const onStage = playAllInScene(shown, preview);
   el.flash.classList.toggle("is-stage", onStage);
   // Scenes on the stage shake the table themselves, in time with their own blows.
@@ -2697,6 +2726,11 @@ function announceSkillResolved(payload) {
   const publicEvent = isPublicSkillAnnounce(payload);
   const isSelf = payload.casterId === state.playerId;
   if (!publicEvent && !isSelf) return;
+  if (publicEvent && ["PUBLIC", "RESULT"].includes(payload.visibility) &&
+      ["SUCCESS", "REVEALED", "RESULT"].includes(payload.status) &&
+      ["CHEAT", "NULLIFICATION", "DESTINY"].includes(payload.skillId)) {
+    tableMusicPlayer.accent("arcana");
+  }
   // Defense is revealed while standard settlement is still being calculated.
   // Its public VFX is played once from hand_result, anchored to the final chip
   // ledger, so the preliminary socket event cannot create a duplicate pulse.
@@ -3165,6 +3199,9 @@ function clearRoomSession() {
 }
 
 function resetLocalRoom() {
+  lastGameOverPayload = null;
+  musicHoldUntil = 0;
+  pressureHand = false;
   musicSnapshotReady = false;
   tableMusicDirector.reset();
   updateAmbientAudio();
@@ -3695,7 +3732,12 @@ function startHandSettlement(payload, { review = false } = {}) {
   }
   updateHandSettleCountdown();
   renderState();
-  playTone(payload.tie || won ? "win" : "lose");
+  const sting = window.OverlimitTableMusic.settlementSting({
+    rare: payload.reason === "showdown" && payload.players?.some((p) => p.handRank >= 8 && p.bestFive?.length === 5),
+    won: !payload.tie && won && !state.chipViewHidden, pot: payload.pot, blind: HEADS_UP_BLIND, recovered: pressureHand,
+  });
+  if (sting && !executionKill && state.settings.music > 0) tableMusicPlayer.accent(sting);
+  else playTone(payload.tie || won ? "win" : "lose");
   document.dispatchEvent(new CustomEvent("overlimit:presentation", {
     detail: { stage: "settlementUiShown", kind: executionKill ? "ENDGAME_EXECUTION" : "STANDARD" },
   }));
@@ -3906,7 +3948,8 @@ function showGameOver(payload) {
   if (payload.rematch) updateRematch({ rematch: payload.rematch });
   else clearRematch();
   renderState();
-  playTone(payload.winner === state.playerId ? "win" : "lose");
+  updateAmbientAudio();
+  if (!state.settings.music) playTone(payload.winner === state.playerId ? "win" : "lose");
 }
 
 async function sha256Hex(text) {
@@ -6778,6 +6821,7 @@ socket.on("room_joined", (payload) => {
   }
 
   resolveLobbyScreenAfterJoin();
+  if (enteringFromLobby && !state.handNo) tableMusicPlayer.accent("seated");
   maybeAutoSubmitLoadout();
   renderSkillDraft();
   renderState();
@@ -6886,6 +6930,10 @@ socket.on("room_state", (payload) => {
 });
 socket.on("game_started", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
+  const openingMatch = !state.handNo && tableMusicDirector.handId !== payload.handId;
+  musicHoldUntil = 0;
+  pressureHand = false;
+  lastGameOverPayload = null;
   tableMusicDirector.beginHand(state.roomId, payload.handId);
   musicSnapshotReady = true;
   clearPresentationCoordinator();
@@ -6899,6 +6947,7 @@ socket.on("game_started", (payload) => {
   el.gameOverModal.classList.add("hidden");
   el.leaveConfirmModal.classList.add("hidden");
   showScreen("game");
+  if (openingMatch) tableMusicPlayer.accent("opening");
   if (state.gameMode === GAME_MODE.OVERDRIVE) triggerProtocolBurst();
 });
 socket.on("your_cards", (payload) => {
@@ -7015,6 +7064,7 @@ socket.on("action_made", (payload) => {
   if (payload.allInFx && !deadEndOwnsPresentation) playAllInEffect(payload.allInFx);
   else if (!deadEndOwnsPresentation) playTone(payload.action === "allin" ? "raise" : payload.action);
   renderState();
+  updateAmbientAudio();
 });
 socket.on("showdown", (payload) => {
   if (shouldIgnoreSyncEvent(payload) || !payload?.endgameExecutionOverride) return;
@@ -7044,6 +7094,7 @@ socket.on("rematch_update", (payload) => {
 });
 socket.on("rematch_started", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
+  lastGameOverPayload = null;
   invalidateSkillChoiceIfStale({ force: true, includeDossier: true });
   clearRematch();
   el.gameOverModal.classList.add("hidden");

@@ -26,15 +26,16 @@ function fixture() {
   return { context, starts, fetchAudio, player };
 }
 
-test("lobby, create-room wait and loadout screens share one cue; table uses the public director", () => {
-  for (const screen of ["auth", "wait", "skillLab"]) expect(cueForScreen(screen, endgame)).toBe(LOBBY_CUE);
+test("lobby and wait share a cue, loadout has its own score, table uses the public director", () => {
+  for (const screen of ["auth", "wait"]) expect(cueForScreen(screen, endgame)).toBe(LOBBY_CUE);
+  expect(cueForScreen("skillLab", endgame).scene).toBe("fate");
   expect(cueForScreen("game", endgame)).toBe(endgame);
   expect(cueForScreen("unknown", endgame)).toBeNull();
 });
 
-test("creation, repeated room snapshots and skill configuration continue the same lobby source", async () => {
+test("creation and repeated waiting room snapshots continue the same lobby source", async () => {
   const { player, context, starts, fetchAudio } = fixture();
-  for (const screen of ["auth", "wait", "wait", "skillLab", "auth"]) {
+  for (const screen of ["auth", "wait", "wait", "wait", "auth"]) {
     player.setEnvironment(lobbyEnvironment, cueForScreen(screen, endgame));
     await flush();
     context.currentTime += 3;
