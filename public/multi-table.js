@@ -463,7 +463,7 @@
       // An AI player can get its nickname after it sat down, so the initial follows the name.
       paintAvatar(pod.avatar, seat);
       const standIn = hasStandIn(seat) ? t("multi.standIn") : "";
-      pod.model.textContent = standIn || seat.model?.short || "";
+      pod.model.textContent = standIn || seat.model?.tag || "";
       pod.plate.title = [seat.model?.name, standIn].filter(Boolean).join(", ");
       pod.act.textContent = seatNote(seat, index);
       const shown = won && table.result.hands.find((entry) => entry.seat === index);

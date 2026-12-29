@@ -145,10 +145,12 @@ npm run simulate:chip-economy
 | --- | --- | --- |
 | DeepSeek V4.1 Flash | `GAME_AI_API_KEY` | 低思考，每步最多 12 秒，每天 2000 次 |
 | Kimi K3.1 Pro | `GAME_AI_KIMI_API_KEY` | 中等思考（接口里的 `high`，只有 low / high / max 三档），25 秒，2000 次 |
+| Kimi K3.2 Flash | 同上，可另设 `GAME_AI_KIMI_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | MiniMax M4 | `GAME_AI_MINIMAX_API_KEY` | 中等思考，25 秒，2000 次 |
+| MiniMax M3.1 Flash | 同上，可另设 `GAME_AI_MINIMAX_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | Grok 4.7 | `GAME_AI_GROK_API_KEY` | 中等思考，25 秒，不限次数 |
 
-每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
+每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`，两个 Flash 的前缀是 `GAME_AI_KIMI_FLASH` 和 `GAME_AI_MINIMAX_FLASH`。Flash 没有单独填密钥或接口地址时，用同一家另一个模型的；其余设置各算各的。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
 
 - Kimi 要用开放平台的密钥。Kimi Code 会员密钥（`sk-kimi-` 开头）只能用于编程工具，填了也不会启用。
 - MiniMax 默认接国内站。国际站的密钥要另设 `GAME_AI_MINIMAX_BASE_URL=https://api.minimax.io/v1`。

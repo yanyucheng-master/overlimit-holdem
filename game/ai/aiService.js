@@ -178,7 +178,7 @@ class AiService {
 
   /** The models that have a key, for the invite buttons. Empty: no AI players are offered. */
   get models() {
-    return [...this.clients.values()].map(({ config: { id, name, short } }) => ({ id, name, short }));
+    return [...this.clients.values()].map(({ config: { id, name, short, tag } }) => ({ id, name, short, tag }));
   }
 
   find(modelId) {

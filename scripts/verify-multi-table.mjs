@@ -24,8 +24,8 @@ if (OUT) mkdirSync(OUT, { recursive: true });
 const quiet = { info() {}, warn() {}, error: (...args) => { throw new Error(`server error: ${JSON.stringify(args)}`); } };
 // What each pretend model calls itself.
 const NAMES = {
-  "deepseek-flash": [["深水老白", "Old Fathom"], ["一线天", "Thin Line"]], "kimi-k3.1-pro": [["月下客", "Moonlit"]],
-  "MiniMax-M4": [["铁算盘", "Iron Abacus"]], "grok-4.7": [["火星浪人", "Mars Drifter"]],
+  "deepseek-flash": [["深水老白", "Old Fathom"], ["一线天", "Thin Line"]], "kimi-k3.1-pro": [["月下客", "Moonlit"]], "kimi-k3.2-flash": [["快刀", "Quick Blade"]],
+  "MiniMax-M4": [["铁算盘", "Iron Abacus"]], "MiniMax-M3.1-Flash": [["小算盘", "Pocket Abacus"]], "grok-4.7": [["火星浪人", "Mars Drifter"]],
 };
 const ai = new AiService({
   logger: quiet,
@@ -89,7 +89,7 @@ function withSkills(state, moment) {
 function makeState(count, moment) {
   const names = ["一二三四五六七八", "WWWWWWWWWWWWWWWW", "火星来的浪人", "机器人", "Midnight Raven", "沉舟"];
   const kinds = ["human", "human", "ai", "bot", "ai", "human"];
-  const models = [null, null, ai.find("deepseek"), null, ai.find("minimax"), null];
+  const models = [null, null, ai.find("minimax-flash"), null, ai.find("deepseek"), null]; // the longest name on a plate, then one with a stand-in
   const holes = [["SA", "HA"], ["SK", "DT"], ["CQ", "D8"], ["C3", "C4"], ["H9", "S9"], ["D2", "H7"]];
   const out = moment.startsWith("watch");
   const show = moment === "showdown" || moment === "watched";
@@ -268,7 +268,7 @@ async function flow() {
   await guest.click("#btn-join");
   await guest.locator("#mt-waiting").waitFor();
   check(await guest.locator("#mt-guest-note").isVisible() && !await guest.locator("#btn-mt-start").isVisible(), "guests wait for the host");
-  check((await host.locator("#mt-invite-list button").allTextContents()).join() === "机器人 练习用,DeepSeek V4.1 Flash,Kimi K3.1 Pro,MiniMax M4,Grok 4.7", "every model is offered by its real name");
+  check((await host.locator("#mt-invite-list button").allTextContents()).join() === "机器人 练习用,DeepSeek V4.1 Flash,Kimi K3.1 Pro,Kimi K3.2 Flash,MiniMax M4,MiniMax M3.1 Flash,Grok 4.7", "every model is offered by its real name");
   check(!await guest.locator("#mt-invite").isVisible(), "only the host can invite");
   await host.locator("#mt-invite-list button", { hasText: "Grok 4.7" }).click();
   await host.locator(".mt-row.is-ai", { hasText: "火星浪人" }).waitFor();
@@ -662,7 +662,7 @@ async function duel() {
   await page.click('[data-room-action="create"]');
   const invites = page.locator("#wait-ai-models button");
   await invites.first().waitFor();
-  check(await invites.count() === 4, "1v1 offers every model");
+  check(await invites.count() === 6, "1v1 offers every model");
   await shoot(page, "duel-waiting");
   await invites.filter({ hasText: "Kimi K3.1 Pro" }).click();
   await page.waitForFunction(() => document.body.dataset.screen === "game" && state.handNo === 1);
@@ -675,6 +675,32 @@ async function duel() {
   check((await page.locator("#opponent-connection").textContent()).includes("Kimi K3.1 Pro"), "and which model it is");
   await shoot(page, "duel-say");
   await page.context().close();
+}
+
+/** Invite buttons whose words touch or cross their border, or that stick out of the window. */
+const tightInvites = (page, list) => page.evaluate((list) => [...document.querySelectorAll(`${list} button`)].filter((button) => {
+  const box = button.getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(button);
+  const words = [...range.getClientRects()].filter((rect) => rect.width);
+  return box.right > innerWidth || words.some((rect) => rect.left < box.left + 1 || rect.right > box.right - 1);
+}).map((button) => button.textContent), list);
+
+/** The host's waiting room with every model on offer, on every screen. */
+async function inviteList() {
+  for (const [width, height] of SIZES) {
+    for (const locale of ["zh-CN", "en-US"]) {
+      const page = await open("Host", { width, height, locale, animation: "low" });
+      await page.click("#btn-open-multi");
+      await page.click("#btn-mt-create");
+      await page.locator("#mt-invite-list button").nth(6).waitFor();
+      const tight = await tightInvites(page, "#mt-invite-list");
+      check(!tight.length, `${width}x${height} ${locale}: these invitations are too narrow: ${tight}`);
+      await page.locator("#mt-invite").scrollIntoViewIfNeeded();
+      await shoot(page, `invites-${width}-${locale}`);
+      await page.context().close();
+    }
+  }
 }
 
 /** An AI player in a room with skills: it brings a hidden build, and uses it. */
@@ -690,9 +716,9 @@ async function duelWithSkills() {
     await page.click('[data-room-action="create"]');
     const invites = page.locator("#wait-ai-models button");
     await invites.first().waitFor();
-    check(await invites.count() === 4, `${width}x${height}: a room with skills offers every model`);
-    const cut = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll("#wait-ai-models button")].some((node) => node.getBoundingClientRect().right > innerWidth));
-    check(!cut, `${width}x${height}: the invitations fit`);
+    check(await invites.count() === 6, `${width}x${height}: a room with skills offers every model`);
+    const tight = await tightInvites(page, "#wait-ai-models");
+    check(!tight.length && !await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), `${width}x${height}: the invitations fit ${tight}`);
     await shoot(page, `duel-skills-waiting-${width}`);
     if (width === SIZES[0][0]) {
       await invites.filter({ hasText: "Grok 4.7" }).click();
@@ -708,7 +734,7 @@ async function duelWithSkills() {
   }
 }
 
-const parts = { layouts, flow, watching, magic, comeback, duel };
+const parts = { layouts, inviteList, flow, watching, magic, comeback, duel };
 try {
   // MULTI_ONLY=magic runs one part.
   for (const part of process.env.MULTI_ONLY ? [process.env.MULTI_ONLY] : Object.keys(parts)) await parts[part]();

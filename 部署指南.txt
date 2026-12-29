@@ -40,8 +40,8 @@ Render 会自动注入 PORT，代码已支持 process.env.PORT。
 AI 玩家（可选）：
   在 Render 的 Environment 页面添加对应的密钥：
     GAME_AI_API_KEY          DeepSeek
-    GAME_AI_KIMI_API_KEY     Kimi 开放平台
-    GAME_AI_MINIMAX_API_KEY  MiniMax（国内站）
+    GAME_AI_KIMI_API_KEY     Kimi 开放平台（K3.1 Pro 和 K3.2 Flash 共用）
+    GAME_AI_MINIMAX_API_KEY  MiniMax（国内站，M4 和 M3.1 Flash 共用）
     GAME_AI_GROK_API_KEY     Grok（xAI）
   没填的模型不会出现在页面上，其他功能照常。密钥不要写进仓库。
   其余可调项见 README 的“机器人与 AI 玩家”。

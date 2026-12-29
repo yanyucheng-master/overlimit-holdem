@@ -42,7 +42,9 @@
 
 2026-12-25 晚按用户要求改成多模型：「玩家可以在创建房间那个界面自由邀请模型入座，名称就写模型本名；至于对局中的昵称，可以让他们自己起名」。原来固定的五个角色已经去掉。
 
-- 可邀请的模型：DeepSeek V4.1 Flash、Kimi K3.1 Pro、MiniMax M4、Grok 4.7。用户指定后三个用中等思考，Grok 先不限量。Kimi K3.2 Flash 的开放平台接口还没上线，上线后改 `GAME_AI_KIMI_MODEL`、`GAME_AI_KIMI_EFFORT` 和页面上的名称（`game/ai/config.js`）。
+- 可邀请的模型：DeepSeek V4.1 Flash、Kimi K3.1 Pro、Kimi K3.2 Flash、MiniMax M4、MiniMax M3.1 Flash、Grok 4.7。除 DeepSeek 外都用中等思考，Grok 先不限量。
+- 两个 Flash 是 2026-12-29 按用户要求新增的，原来的 K3.1 Pro 和 M4 保留。它们默认和同一家的另一个模型共用密钥，不用另外填；次数、停用和昵称各算各的。K3.2 Flash 的开放平台接口 2026-12-28 才开放，思考强度有 low / medium / high / xhigh / max 五档，和 K3.1 Pro 不同，这里的 `medium` 就是中等。
+- 牌桌名牌上的短名（`config.js` 的 `tag`）放不下「MiniMax Flash」，所以两个 Flash 写成 `K3.2 Flash`、`M3.1 Flash`。竖屏和横屏手机的名牌本来就不显示模型名。
 - 昵称和打法由模型一次起好几组，入座时随机取一组，避开同桌的名字。起名失败就用模型本名上桌。
 - AI 玩家默认不发言（2026-12-26 用户决定：「他们打牌先不发对话了」）：提示词里不提台词，模型多给的话也不发出。开关是环境变量 `GAME_AI_SPEECH=on`，打开后才要台词和说话风格，页面上的气泡代码保留。
 - 评估过专门的聊天区，暂时不做：旁观者能看到所有人的底牌，聊天等于报牌；公开网站还要处理骂人和广告；牌桌上也会多一块常驻内容。以后可以加几句固定短语，出局的人不能发。
@@ -66,10 +68,12 @@
 | --- | --- | --- |
 | DeepSeek V4.1 Flash | `GAME_AI_API_KEY` | 低思考，每步最多 12 秒，每天 2000 次 |
 | Kimi K3.1 Pro | `GAME_AI_KIMI_API_KEY` | 中等思考（接口里的 `high`，只有 low / high / max 三档），25 秒，2000 次 |
+| Kimi K3.2 Flash | 同上，可另设 `GAME_AI_KIMI_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | MiniMax M4 | `GAME_AI_MINIMAX_API_KEY` | 中等思考，25 秒，2000 次 |
+| MiniMax M3.1 Flash | 同上，可另设 `GAME_AI_MINIMAX_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | Grok 4.7 | `GAME_AI_GROK_API_KEY` | 中等思考，25 秒，不限次数 |
 
-每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
+每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`，两个 Flash 的前缀是 `GAME_AI_KIMI_FLASH` 和 `GAME_AI_MINIMAX_FLASH`。Flash 没有单独填密钥或接口地址时，用同一家另一个模型的；其余设置各算各的。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
 
 - Kimi 要用开放平台的密钥。Kimi Code 会员密钥（`sk-kimi-` 开头）只能用于编程工具，填了也不会启用。
 - MiniMax 默认接国内站。国际站的密钥要另设 `GAME_AI_MINIMAX_BASE_URL=https://api.minimax.io/v1`。
@@ -109,12 +113,13 @@
 
 ## 没有验证的
 
+- **两个 Flash：**2026-12-29 只用假接口测过，真实的响应时间、失败率和费用要上线后看 Render 日志。
 - **真实 AI：**DeepSeek 已在线上试过，每步 2–4 秒。Kimi、MiniMax、Grok 上线后要实测响应时间和费用。
 - **真手机：**只用浏览器模拟过手机屏幕。
 - **Render 免费档：**多桌同时进行时的表现没有压测。
 
 ## 交接：下一步
 
-1. 四个模型各请上桌打几手，看 Render 日志里的耗时和 token 数，必要时用环境变量调整思考强度和时限。
+1. 六个模型各请上桌打几手，看 Render 日志里的耗时和 token 数，必要时用环境变量调整思考强度和时限。
 2. 多人技能第一批已完成（2026-12-27），见 `MULTI_SKILLS.md`。
 3. 改多人规则时，同步 `game/multi/tableConfig.js`、中英文规则书的「多人牌桌」一节和本文件。英文规则书由 `node scripts/build-rulebook-en.js` 生成。

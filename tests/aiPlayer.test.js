@@ -158,25 +158,42 @@ describe("AI 玩家", () => {
 
   const ALL_KEYS = { GAME_AI_KIMI_API_KEY: "sk-k", GAME_AI_MINIMAX_API_KEY: "sk-m", GAME_AI_GROK_API_KEY: "xai-g" };
 
-  test("四个模型用本名，各自的接口、密钥和思考强度；没填密钥的不出现", async () => {
+  test("六个模型用本名，各自的接口、密钥和思考强度；没填密钥的不出现", async () => {
     const { service, requests } = makeService('{"action":"call"}', { env: ALL_KEYS });
-    expect(service.models.map((model) => model.name)).toEqual(["DeepSeek V4.1 Flash", "Kimi K3.1 Pro", "MiniMax M4", "Grok 4.7"]);
+    expect(service.models.map((model) => model.name)).toEqual(["DeepSeek V4.1 Flash", "Kimi K3.1 Pro", "Kimi K3.2 Flash", "MiniMax M4", "MiniMax M3.1 Flash", "Grok 4.7"]);
     for (const { id } of service.models) expect(await ask(service, {}, { model: id })).toMatchObject({ source: "ai" });
     expect(requests.map(({ url, body, options }) => [url, body.model, body.reasoning_effort, options.headers.Authorization])).toEqual([
       ["https://api.deepseek.com/chat/completions", "deepseek-flash", "low", `Bearer ${KEY}`],
       ["https://api.moonshot.cn/v1/chat/completions", "kimi-k3.1-pro", "high", "Bearer sk-k"],
+      ["https://api.moonshot.cn/v1/chat/completions", "kimi-k3.2-flash", "medium", "Bearer sk-k"],
       ["https://api.minimaxi.com/v1/chat/completions", "MiniMax-M4", "medium", "Bearer sk-m"],
+      ["https://api.minimaxi.com/v1/chat/completions", "MiniMax-M3.1-Flash", "medium", "Bearer sk-m"],
       ["https://api.x.ai/v1/chat/completions", "grok-4.7", "medium", "Bearer xai-g"],
     ]);
-    // These three refuse or ignore what only DeepSeek understands.
+    // These refuse or ignore what only DeepSeek understands.
     requests.slice(1).forEach(({ body }) => expect(Object.keys(body).sort()).toEqual(["max_tokens", "messages", "model", "reasoning_effort"]));
     expect(makeService("{}").service.models.map((model) => model.id)).toEqual(["deepseek"]);
     expect(service.find("gpt")).toBeNull();
   });
 
+  test("同一家的两个模型共用密钥和接口地址，也可以各填各的；名牌上的短名不重复", () => {
+    const read = (env) => Object.fromEntries(readAiConfig({ ...ALL_KEYS, ...env }).models.map((model) => [model.id, model]));
+    const shared = read({ GAME_AI_MINIMAX_BASE_URL: "https://api.minimax.io/v1/" });
+    expect(shared["minimax-flash"]).toMatchObject({ apiKey: "sk-m", baseUrl: "https://api.minimax.io/v1", model: "MiniMax-M3.1-Flash" });
+    expect(shared["kimi-flash"]).toMatchObject({ apiKey: "sk-k", baseUrl: "https://api.moonshot.cn/v1" });
+    // Everything else stays its own: changing one model must not change the other.
+    const own = read({ GAME_AI_KIMI_MODEL: "kimi-k3", GAME_AI_KIMI_EFFORT: "max", GAME_AI_KIMI_DAILY_LIMIT: "5", GAME_AI_KIMI_FLASH_API_KEY: "sk-f", GAME_AI_KIMI_FLASH_BASE_URL: "https://f.test" });
+    expect(own["kimi-flash"]).toMatchObject({ apiKey: "sk-f", baseUrl: "https://f.test", model: "kimi-k3.2-flash", effort: "medium", dailyLimit: 2000 });
+    expect(own.kimi).toMatchObject({ apiKey: "sk-k", baseUrl: "https://api.moonshot.cn/v1", model: "kimi-k3", effort: "max", dailyLimit: 5 });
+    const flashOnly = makeService("{}", { env: { GAME_AI_KIMI_FLASH_API_KEY: "sk-f" } }).service;
+    expect(flashOnly.models.map((model) => model.id)).toEqual(["deepseek", "kimi-flash"]);
+    const tags = makeService("{}", { env: ALL_KEYS }).service.models.map((model) => model.tag);
+    expect(new Set(tags).size).toBe(tags.length);
+  });
+
   test("Kimi Code 会员密钥不能用于公开游戏，视为没有密钥", () => {
     const { service } = makeService("{}", { env: { ...ALL_KEYS, GAME_AI_KIMI_API_KEY: "sk-kimi-abc" } });
-    expect(service.models.map((model) => model.id)).toEqual(["deepseek", "minimax", "grok"]);
+    expect(service.models.map((model) => model.id)).toEqual(["deepseek", "minimax", "minimax-flash", "grok"]);
   });
 
   test("每个模型的次数和停用各算各的；Grok 默认不限量", async () => {
