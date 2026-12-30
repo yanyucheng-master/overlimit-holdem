@@ -1,5 +1,5 @@
-/* Loadout. The whole library fits on one screen as drawings with names; the build you
-   are making and the full text of a skill stand beside it. Also used, smaller, by the
+/* Loadout. The library is drawings with names, four rows and the edge of a fifth, which says
+   that there is more below; the build you are making and the full text of a skill stand beside it. Also used, smaller, by the
    confirm step in the waiting room and by the opponent dossier. */
 
 .lab-body {
@@ -33,9 +33,9 @@
 .skill-catalog { display: grid; align-content: start; min-height: 0; }
 
 #skill-lab-catalog {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-auto-rows: calc(141 * var(--u));
-  gap: calc(10 * var(--u));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: calc(166 * var(--u));
+  gap: calc(14 * var(--u));
   margin: calc(-3 * var(--u));
   padding: calc(3 * var(--u));
   overflow-y: auto;
@@ -63,8 +63,8 @@
 @media (hover: hover) { .skill-card-select:hover:not(:disabled) { border-color: color-mix(in srgb, var(--skill) 45%, transparent); background: color-mix(in srgb, var(--skill) 9%, rgb(14 13 27 / .96)); } }
 .skill-card-select:active:not(:disabled) { transform: scale(.97); }
 
-.skill-card-art { align-self: center; width: calc(52 * var(--u)); height: calc(52 * var(--u)); color: var(--skill); }
-.skill-card-select strong { max-width: 100%; overflow: hidden; font: 600 var(--fs-3)/1.25 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.skill-card-art { align-self: center; width: calc(72 * var(--u)); height: calc(72 * var(--u)); color: var(--skill); }
+.skill-card-select strong { max-width: 100%; overflow: hidden; font: 600 var(--fs-4)/1.25 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Load is drawn as the segments it takes out of the bar; energy is a number. */
 .skill-card-load { position: absolute; top: calc(12 * var(--u)); left: calc(12 * var(--u)); display: flex; gap: 3px; }

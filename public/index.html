@@ -131,6 +131,7 @@
             <path class="rim-glow" pathLength="100" />
             <path class="rim-turn" pathLength="100" />
           </svg>
+          <div class="rim-surge"><i></i><i></i><i></i><b></b><b></b><b></b></div>
         </div>
       </div>
 
@@ -179,10 +180,21 @@
             </div>
 
             <div class="lobby-play">
+              <section id="lobby-loadout" class="lobby-loadout" aria-labelledby="lobby-loadout-title">
+                <button id="btn-open-skill-lab" class="skill-entry" type="button">
+                  <span class="skill-entry-sign" aria-hidden="true"><i data-icon="bolt"></i></span>
+                  <span class="skill-entry-copy">
+                    <strong id="lobby-loadout-title" data-i18n="lab.brand">技能构筑</strong>
+                    <small id="lobby-loadout-status" data-i18n="lobby.loadoutClassic">在超限技能模式中使用</small>
+                  </span>
+                  <span id="lobby-loadout-skills" class="lobby-loadout-skills"></span>
+                  <span class="skill-entry-go" aria-hidden="true"><i data-icon="back"></i></span>
+                </button>
+              </section>
               <button id="lobby-overdrive" type="button" class="lobby-overdrive switch-line" role="switch" aria-checked="false" aria-labelledby="lobby-overdrive-title" aria-describedby="lobby-overdrive-desc">
                 <span><strong id="lobby-overdrive-title" data-i18n="lobby.overdriveDeal">高爆牌面</strong><small id="lobby-overdrive-desc" data-i18n="lobby.overdriveHint">高潜力起手与河牌，提高强牌碰撞概率</small></span>
                 <span id="lobby-overdrive-state" class="sr-only" data-i18n="lobby.modifierOff">关闭</span>
-                <i class="switch" aria-hidden="true"></i>
+                <span class="battery" aria-hidden="true"><span class="battery-cells"><b></b><b></b><b></b><b></b><b></b></span><i data-icon="bolt"></i></span>
               </button>
               <div class="lobby-actions">
                 <button id="btn-find-match" type="button" class="button button-primary lobby-primary-action" data-room-action="match"><span data-i18n="lobby.findMatch">开始匹配</span></button>
@@ -192,13 +204,6 @@
                   <button id="btn-open-multi" type="button" class="button button-secondary lobby-multi-entry" aria-haspopup="dialog" aria-controls="mt-create-modal"><span data-i18n="lobby.multi">多人牌桌</span></button>
                 </div>
               </div>
-              <section id="lobby-loadout" class="lobby-loadout is-inactive" aria-labelledby="lobby-loadout-title" aria-hidden="true" inert>
-                <h3 id="lobby-loadout-title" class="sr-only" data-i18n="lobby.currentLoadout">当前构筑</h3>
-                <div id="lobby-loadout-skills" class="lobby-loadout-skills" role="list" aria-label="已装备技能" data-i18n-attr="aria-label:lobby.equippedSkills"></div>
-                <p id="lobby-loadout-status" role="status" data-i18n="lobby.loadoutIncomplete">尚未完成技能配置</p>
-                <span id="lobby-loadout-meter" class="lobby-loadout-meter hidden"></span>
-                <button id="btn-open-skill-lab" class="button button-secondary lobby-edit-loadout" type="button"><span data-i18n="lobby.editLoadout">编辑构筑</span></button>
-              </section>
             </div>
           </div>
 
@@ -1364,6 +1369,7 @@
     <script src="./allin-fx.js"></script>
     <script src="./table-music.js"></script>
     <script src="./bet-scale.js"></script>
+    <script src="./overdrive-battery.js"></script>
     <script src="./client.js"></script>
     <script src="./multi-skills.js"></script>
     <script src="./multi-table.js"></script>

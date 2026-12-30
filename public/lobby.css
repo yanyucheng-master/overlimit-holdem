@@ -96,23 +96,109 @@
 .lobby-play { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(12 * var(--u)); width: calc(468 * var(--u)); max-width: 100%; }
 
 .lobby-overdrive { padding: 0 calc(4 * var(--u)); }
-.lobby-overdrive[aria-checked="true"] .switch { background: var(--magenta); }
+.lobby-overdrive:active:not(:disabled) { transform: none; }
+.lobby-overdrive strong { transition: color 240ms ease; }
+.lobby-overdrive[aria-checked="true"] strong { color: #ffd2b4; }
+
+/* The overdrive switch is a battery: off it is down to one tired cell, on it fills from the
+   left, one cell every --cell. What flies around it is drawn by overdrive-battery.js. */
+.battery {
+  --cell: 80ms;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: max(66px, calc(84 * var(--u)));
+  height: max(30px, calc(38 * var(--u)));
+  margin-right: max(6px, calc(7 * var(--u)));
+  padding: max(3px, calc(4 * var(--u)));
+  border: max(1.5px, calc(2 * var(--u))) solid rgb(200 194 255 / .42);
+  border-radius: max(8px, calc(11 * var(--u)));
+  background: rgb(9 8 20 / .72);
+  transition: border-color 200ms ease, box-shadow 260ms ease;
+}
+.battery::after { position: absolute; top: 30%; left: calc(100% + max(1.5px, 2 * var(--u)) + 1px); width: max(4px, calc(5 * var(--u))); height: 40%; border-radius: 0 3px 3px 0; background: rgb(200 194 255 / .42); content: ""; transition: background-color 200ms ease; }
+@media (hover: hover) { .lobby-overdrive:hover .battery { border-color: rgb(200 194 255 / .75); } }
+
+.battery-cells { position: relative; display: flex; gap: max(2px, calc(3 * var(--u))); width: 100%; height: 100%; overflow: clip; border-radius: max(4px, calc(6 * var(--u))); }
+.battery-cells b { position: relative; flex: 1; overflow: clip; border-radius: 2px; background: rgb(200 194 255 / .09); }
+.battery-cells b::before { position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--hot) 62%, #fff), var(--hot) 38%, color-mix(in srgb, var(--hot) 76%, #40002c)); content: ""; opacity: 0; transform: scaleX(0); transform-origin: 0 50%; transition: transform 130ms ease-out, opacity 90ms ease; transition-delay: calc((4 - var(--i)) * 45ms); }
+.battery-cells b:nth-child(1) { --i: 0; --hot: #ff3d8f; background: rgb(255 95 168 / .34); }
+.battery-cells b:nth-child(2) { --i: 1; --hot: #ff5585; }
+.battery-cells b:nth-child(3) { --i: 2; --hot: #ff7278; }
+.battery-cells b:nth-child(4) { --i: 3; --hot: #ff9568; }
+.battery-cells b:nth-child(5) { --i: 4; --hot: #ffbb66; }
+.battery .icon-box { position: absolute; display: grid; place-items: center; color: rgb(226 221 255 / .5); font-size: max(17px, calc(22 * var(--u))); transition: color 160ms ease; }
+.battery .icon { width: 1em; height: 1em; }
+
+[aria-checked="true"] > .battery { border-color: #ffb08a; box-shadow: 0 0 calc(18 * var(--u)) rgb(255 95 140 / .55), inset 0 0 calc(8 * var(--u)) rgb(255 120 130 / .4); transition-delay: 380ms; }
+[aria-checked="true"] > .battery::after { background: #ffc78c; transition-delay: 380ms; }
+[aria-checked="true"] > .battery b::before { opacity: 1; transform: none; transition-delay: calc(var(--i) * var(--cell)); }
+[aria-checked="true"] > .battery .icon-box { color: #fff; filter: drop-shadow(0 0 3px rgb(90 0 50 / .85)); transition-delay: 380ms; }
+/* Light passing through a full battery. */
+.battery-cells::after { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 34%, rgb(255 255 255 / .6) 50%, transparent 66%); content: ""; opacity: 0; transform: translateX(-100%); }
+[aria-checked="true"] > .battery .battery-cells::after { opacity: 1; animation: battery-sheen 2800ms 900ms ease-in-out infinite; }
+@keyframes battery-sheen { 0% { transform: translateX(-100%); } 45%, 100% { transform: translateX(100%); } }
+
+.battery.is-surging { animation: battery-burst 460ms 400ms var(--out); }
+.battery::before { position: absolute; z-index: 1; inset: 0; border-radius: inherit; background: #fff2e4; content: ""; opacity: 0; }
+.battery.is-surging::before { animation: battery-flash 460ms 400ms ease-out; }
+@keyframes battery-burst { 12% { transform: scale(1.18); } 34% { transform: scale(.96); } 100% { transform: none; } }
+@keyframes battery-flash { 12% { opacity: .92; } 100% { opacity: 0; } }
+
+.lobby-play { position: relative; }
+.battery-fx { --reach: calc(110 * var(--u)); position: absolute; z-index: 3; top: calc(var(--reach) * -1); left: calc(var(--reach) * -1); width: calc(100% + var(--reach) * 2); height: calc(100% + var(--reach) * 2); mix-blend-mode: screen; pointer-events: none; }
+/* The current that circles the match button and the chosen card, inside each of them. */
+.current-fx { --reach: calc(24 * var(--u)); position: absolute; z-index: 1; top: calc(var(--reach) * -1); left: calc(var(--reach) * -1); width: calc(100% + var(--reach) * 2); height: calc(100% + var(--reach) * 2); pointer-events: none; }
+.lobby-primary-action { position: relative; }
+html[data-animation="low"] :is(.battery-fx, .current-fx) { display: none; }
+html[data-animation="low"] .battery-cells::after { display: none; }
 
 .lobby-actions { display: grid; gap: calc(10 * var(--u)); }
 .lobby-primary-action { width: 100%; min-height: max(48px, calc(58 * var(--u))); border-radius: var(--r-3); font-size: var(--fs-4); }
 .lobby-secondary-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(10 * var(--u)); }
 .lobby-secondary-actions .button { padding: 4px 6px; font-size: var(--fs-2); }
 
-/* The row stays reserved in classic mode, so choosing a mode never moves a button. */
-.lobby-loadout { container: loadout-row / inline-size; display: flex; align-items: center; gap: calc(12 * var(--u)); min-height: max(48px, calc(56 * var(--u))); padding-left: calc(4 * var(--u)); transition: opacity 200ms ease; }
-.lobby-loadout.is-inactive { opacity: 0; visibility: hidden; }
-.lobby-loadout-skills { display: flex; flex: 0 0 auto; gap: calc(7 * var(--u)); }
-.lobby-skill-pill { width: max(34px, calc(42 * var(--u))); height: max(34px, calc(42 * var(--u))); }
-.lobby-loadout > p { flex: 1; color: var(--text-2); font-size: var(--fs-2); line-height: 1.35; }
-.lobby-loadout-meter { flex: 1; color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; }
-.lobby-edit-loadout { margin-left: auto; padding: 4px calc(16 * var(--u)); font-size: var(--fs-2); }
-/* Where the row is too short for all of it, how full the loadout is goes first. */
-@container loadout-row (max-width: 330px) { .lobby-loadout-meter:lang(en) { display: none; } }
+/* The way into the skill lab: a strip of the abyss, the same in both modes and in the same
+   place, so choosing a mode never moves a button. */
+.lobby-loadout { container: skill-entry / inline-size; }
+
+.skill-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--u));
+  width: 100%;
+  height: max(56px, calc(74 * var(--u)));
+  padding: 0 calc(16 * var(--u)) 0 calc(14 * var(--u));
+  overflow: clip;
+  border: 1px solid rgb(139 124 255 / .5);
+  border-radius: var(--r-3);
+  background: #1f1a52;
+  text-align: left;
+  transition: border-color 160ms ease, transform 120ms var(--out);
+}
+.skill-entry::before { position: absolute; inset: 0; background: url("./assets/abyss-vortex.webp") 50% 42% / 150%; content: ""; opacity: .5; transition: opacity 200ms ease; }
+.skill-entry > * { position: relative; }
+@media (hover: hover) { .skill-entry:hover:not(:disabled) { border-color: var(--violet); } .skill-entry:hover:not(:disabled)::before { opacity: .8; } }
+.skill-entry:active:not(:disabled) { transform: scale(.985); }
+.skill-entry-sign { display: grid; flex: none; place-items: center; width: max(36px, calc(46 * var(--u))); height: max(36px, calc(46 * var(--u))); border-radius: var(--r-2); background: var(--violet); color: var(--on-bright); font-size: max(20px, calc(26 * var(--u))); }
+.skill-entry-sign .icon { width: 1em; height: 1em; }
+.skill-entry-copy { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.skill-entry-copy strong { font: 400 max(18px, calc(24 * var(--u)))/1.15 var(--font-display); white-space: nowrap; }
+.skill-entry-copy small { color: #cbc6e6; font: 500 var(--fs-1)/1.2 var(--font-ui); }
+.lobby-loadout-skills { display: flex; flex: none; gap: calc(7 * var(--u)); }
+.lobby-loadout-skills:empty { display: none; }
+.lobby-skill-pill { width: max(32px, calc(42 * var(--u))); height: max(32px, calc(42 * var(--u))); }
+.skill-entry-go { display: grid; flex: none; font-size: max(18px, calc(22 * var(--u))); transform: scaleX(-1); }
+.skill-entry-go .icon { width: 1em; height: 1em; }
+
+/* Where the name and four skills do not both fit, the sign makes room. */
+@container skill-entry (max-width: 400px) { .skill-entry:lang(en):has(.lobby-skill-pill) .skill-entry-sign { display: none; } }
+@container skill-entry (max-width: 320px) {
+  .skill-entry:has(.lobby-skill-pill) .skill-entry-sign { display: none; }
+  .skill-entry .lobby-skill-pill { width: 28px; height: 28px; }
+}
 
 .lobby-identity-row { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(var(--edge) - 2 * var(--u) + var(--safe-r)) calc(16 * var(--u) + var(--safe-b)) calc(var(--edge) - 8 * var(--u) + var(--safe-l)); }
 
@@ -179,10 +265,10 @@
   .mode-copy small { font-size: 12px; }
   .lobby-play { width: calc(352 * var(--u)); gap: calc(10 * var(--u)); }
   .lobby-secondary-actions, .lobby-actions { gap: calc(8 * var(--u)); }
-  .lobby-secondary-actions .button, .lobby-edit-loadout { min-height: 44px; }
-  .lobby-loadout { gap: 9px; }
-  .lobby-skill-pill { width: calc(35 * var(--u)); height: calc(35 * var(--u)); }
-  .lobby-edit-loadout { padding: 4px 14px; }
+  .lobby-secondary-actions .button { min-height: 44px; }
+  .skill-entry { gap: 10px; height: max(56px, calc(60 * var(--u))); padding: 0 10px; }
+  .lobby-loadout-skills { gap: 5px; }
+  .lobby-skill-pill { width: max(28px, calc(33 * var(--u))); height: max(28px, calc(33 * var(--u))); }
   .lobby-identity-row { padding: 0 calc(10 * var(--u)) calc(8 * var(--u) + var(--safe-b)); }
   .screen-bar { height: calc(60 * var(--u) + var(--safe-t)); padding-right: calc(58 * var(--u)); padding-left: calc(6 * var(--u)); gap: calc(6 * var(--u)); }
   .screen-bar h1 { font-size: max(17px, calc(22 * var(--u))); }
@@ -194,8 +280,6 @@
   .lang-btn { min-width: 34px; padding: 0 3px; }
   .lobby-main { padding: 0 10px; }
   .lobby-play { width: 100%; }
-  .lobby-loadout { gap: 7px; padding-left: 0; }
-  .lobby-edit-loadout { padding: 4px 9px; }
   .room-section .field-line { gap: 7px; }
   .room-section :is(input, .button) { padding-inline: 9px; }
 }
@@ -213,11 +297,12 @@
   .lobby-play { width: max(344 * var(--u), 300px); gap: 7px; }
   .lobby-actions, .lobby-secondary-actions { gap: 7px; }
   .lobby-primary-action { min-height: 46px; }
-  .lobby-secondary-actions .button, .lobby-edit-loadout { min-height: 44px; }
-  .lobby-loadout { gap: 9px; min-height: 44px; }
+  .lobby-secondary-actions .button { min-height: 44px; }
   .lobby-loadout-skills { gap: 5px; }
-  .lobby-skill-pill { width: 35px; height: 35px; }
-  .lobby-edit-loadout { padding: 4px 12px; }
+  .skill-entry { gap: 9px; height: 50px; padding: 0 9px; }
+  .skill-entry-sign { width: 34px; height: 34px; font-size: 20px; }
+  .skill-entry-copy strong { font-size: 17px; }
+  .lobby-skill-pill { width: 30px; height: 30px; }
   .lobby-identity-row { padding: 0 calc(10 * var(--u) + var(--safe-r)) 2px calc(10 * var(--u) + var(--safe-l)); }
   .screen-bar { height: 52px; }
   .room-scroll { top: 52px; padding-bottom: 10px; }

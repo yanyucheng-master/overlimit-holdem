@@ -50,7 +50,7 @@ async function auditLobbyLayout(page, viewport) {
     const name = (node) => node.id || node.dataset.lobbyModeCard || node.textContent.trim() || node.className;
     // Everything a player reads or presses, one against the other. The two mode cards lie on
     // the table like a pair of hole cards, so they may touch each other and nothing else.
-    const parts = [...auth.querySelectorAll(".lobby-logo, .brand-title, button, .lobby-loadout-skills > *, #lobby-loadout-status, .lobby-loadout-meter")].filter(seen);
+    const parts = [...auth.querySelectorAll(".lobby-logo, .brand-title, button, .lobby-loadout-skills > *, .skill-entry-copy > *, .skill-entry-go")].filter(seen);
     const card = (node) => node.matches("[data-lobby-mode-card]");
     const overlaps = parts.flatMap((node, i) => parts.slice(i + 1).filter((other) => {
       if (node.contains(other) || other.contains(node) || (card(node) && card(other))) return false;
@@ -67,7 +67,7 @@ async function auditLobbyLayout(page, viewport) {
       const rect = box(node);
       return rect.left < -1 || rect.right > innerWidth + 1 || rect.top < -1 || rect.bottom > innerHeight + 1;
     }).map(name);
-    const textClipped = [...auth.querySelectorAll(".lobby-mode-card strong, .lobby-mode-desc, .lobby-mode-card small, .lobby-overdrive strong, .lobby-overdrive small, .button span, .nav-link")]
+    const textClipped = [...auth.querySelectorAll(".lobby-mode-card strong, .lobby-mode-desc, .lobby-mode-card small, .lobby-overdrive strong, .lobby-overdrive small, .skill-entry-copy > *, .button span, .nav-link")]
       .filter((node) => seen(node) && (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1) && getComputedStyle(node).display !== "inline")
       .map(name);
     return {

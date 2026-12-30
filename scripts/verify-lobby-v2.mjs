@@ -140,14 +140,12 @@ try {
         gameMode: state.gameMode, skillMode: state.skillMode,
         cards: document.querySelectorAll('#screen-auth [role="radiogroup"] [role="radio"]').length,
         actions: document.querySelectorAll("#screen-auth [data-room-action]").length,
-        reservedLoadout: document.getElementById("lobby-loadout").getBoundingClientRect().height > 0,
-        hiddenLoadout: getComputedStyle(document.getElementById("lobby-loadout")).visibility === "hidden",
-        inertLoadout: document.getElementById("lobby-loadout").inert,
-        ariaHiddenLoadout: document.getElementById("lobby-loadout").getAttribute("aria-hidden") === "true",
+        signs: document.querySelectorAll(".lobby-skill-pill").length,
+        entryNote: document.getElementById("lobby-loadout-status").textContent === t("lobby.loadoutClassic"),
         classic: document.querySelector('[data-lobby-mode-card="off"]').getAttribute("aria-checked"),
         overdrive: document.getElementById("lobby-overdrive").getAttribute("aria-checked"),
       }));
-      check(initial, { gameMode: "standard", skillMode: "off", cards: 2, actions: 3, reservedLoadout: true, hiddenLoadout: true, inertLoadout: true, ariaHiddenLoadout: true, classic: "true", overdrive: "false" }, "default information architecture and inactive reserved loadout");
+      check(initial, { gameMode: "standard", skillMode: "off", cards: 2, actions: 3, signs: 0, entryNote: true, classic: "true", overdrive: "false" }, "default information architecture; Classic names the loadout entry without showing a build");
       const classicLayout = await lobby.auditLobbyLayout(page);
       check(classicLayout.ok, true, JSON.stringify(classicLayout));
       const prefix = `${viewport.width}-${locale}-${quality}`;
@@ -161,17 +159,13 @@ try {
       const enterSkills = await auditModeSwitch(page, "abyss");
       check(await selection(page), { gameMode: "overdrive", skillMode: "abyss" }, "Skill selection retains modifier");
       const equipped = await page.evaluate(() => ({
-        visible: getComputedStyle(document.getElementById("lobby-loadout")).visibility === "visible",
-        active: !document.getElementById("lobby-loadout").inert && document.getElementById("lobby-loadout").getAttribute("aria-hidden") === "false",
-        belowActions: document.getElementById("lobby-loadout").getBoundingClientRect().top >= document.querySelector(".lobby-actions").getBoundingClientRect().bottom,
+        aboveActions: document.getElementById("lobby-loadout").getBoundingClientRect().bottom <= document.querySelector(".lobby-actions").getBoundingClientRect().top,
         names: [...document.querySelectorAll(".lobby-skill-pill")].map((sign) => sign.getAttribute("aria-label") || sign.title),
         expected: state.savedLoadout.map((id) => skillCopy(id, "name")),
-        meter: document.getElementById("lobby-loadout-meter").textContent,
+        meter: document.getElementById("lobby-loadout-status").textContent,
         expectedMeter: t("lobby.loadMeter", { load: validateLoadoutIds(state.savedLoadout).load, maxLoad: currentSkillBuildLimits().maxLoad }),
       }));
-      check(equipped.visible, true, "conditional loadout row");
-      check(equipped.active, true, "Skills loadout remains accessible");
-      check(equipped.belowActions, true, "loadout follows the complete launch action group");
+      check(equipped.aboveActions, true, "the loadout stands above the launch buttons");
       check(equipped.names, equipped.expected, "equipped names only");
       check(equipped.meter, equipped.expectedMeter, "load comes from existing validation");
       if (desktop) await capture(page, "desktop-skill-overdrive");
@@ -185,11 +179,13 @@ try {
       if (viewport.width === 390 && locale === "en-US" && quality === "high") await capture(page, "mobile-en");
       const saved = await page.evaluate(() => ({ saved: [...state.savedLoadout], selected: [...state.selectedLoadout], storage: localStorage.getItem("abyss_skill_loadout_v2") }));
       const returnClassic = await auditModeSwitch(page, "off");
-      check(await page.locator("#lobby-loadout").evaluate((row) => row.getBoundingClientRect().height > 0 && row.inert && row.getAttribute("aria-hidden") === "true"), true, "Classic reserves the loadout space but disables interaction and accessibility exposure");
-      check(await page.locator("#btn-open-skill-lab").isVisible(), false, "Classic does not display the loadout entry");
-      await page.keyboard.press("Tab");
-      check(await page.evaluate(() => document.getElementById("lobby-loadout").contains(document.activeElement)), false, "Classic keyboard navigation skips the inactive loadout");
       check(await page.evaluate(() => ({ saved: [...state.savedLoadout], selected: [...state.selectedLoadout], storage: localStorage.getItem("abyss_skill_loadout_v2") })), saved, "Classic preserves both loadouts and storage");
+      check(await page.locator(".lobby-skill-pill").count(), 0, "Classic shows no equipped skills");
+      await page.locator("#btn-open-skill-lab").click();
+      await page.locator("#screen-skill-lab.active").waitFor();
+      await page.locator("#btn-back-skill-lab").click();
+      await page.locator("#screen-auth.active").waitFor();
+      check((await selection(page)).skillMode, "off", "the lab opens from Classic and returns to it");
       await lobby.selectLobbyMode(page, "overdrive", "abyss");
       await page.locator("#btn-open-skill-lab").click();
       await page.locator("#screen-skill-lab.active").waitFor();

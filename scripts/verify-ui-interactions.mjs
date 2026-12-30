@@ -177,6 +177,67 @@ async function loadout(page) {
     return { en: await read("en-US"), zh: await read("zh-CN") };
   };
 
+  await step("the overdrive battery fills, shows its effects, empties and leaves nothing behind", async () => {
+    const lit = () => page.locator("#screen-auth .battery-fx").evaluate((canvas) => {
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      return data.some((value, i) => i % 4 === 3 && value > 0);
+    });
+    const cells = (full) => page.waitForFunction((full) => [...document.querySelectorAll(".battery-cells b")].every((cell) => getComputedStyle(cell, "::before").opacity === (full ? "1" : "0")), full);
+    const quality = (animation) => page.evaluate((animation) => { state.settings.animation = animation; applySettings(); }, animation);
+    const before = await page.evaluate(() => state.settings.animation);
+    await quality("high");
+    await page.click("#lobby-overdrive");
+    await page.waitForTimeout(550);
+    assert.equal(await lit(), true, "nothing is drawn when the battery is full");
+    await cells(true);
+    assert.equal(await page.evaluate(() => state.gameMode), "overdrive");
+    await page.click("#lobby-overdrive");
+    await cells(false);
+    await page.waitForTimeout(1100);
+    assert.equal(await lit(), false, "sparks stay on the canvas");
+    await quality("low");
+    await page.click("#lobby-overdrive");
+    await cells(true);
+    assert.equal(await page.locator(".battery-fx").isVisible(), false);
+    assert.equal(await page.locator("#world-table.is-surging, .battery.is-surging").count(), 0, "the low tier plays the show");
+    await page.click("#lobby-overdrive");
+    await quality(before);
+  });
+  await step("static on the match button and a current round the chosen card while overdrive is on", async () => {
+    const lit = (selector) => page.locator("#screen-auth").evaluate((lobby, selector) => {
+      const canvas = lobby.querySelector(`${selector} > .current-fx`);
+      if (!canvas?.width) return false;
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      return data.some((value, i) => i % 4 === 3 && value > 0);
+    }, selector);
+    const [button, classic, skills] = ["#btn-find-match", '[data-lobby-mode-card="off"]', '[data-lobby-mode-card="abyss"]'];
+    const shows = async (expected) => {
+      let seen;
+      for (let i = 0; i < 40; i++) {
+        seen = [await lit(button), await lit(classic), await lit(skills)];
+        if (String(seen) === String(expected)) return;
+        await page.waitForTimeout(100);
+      }
+      assert.deepEqual(seen, expected);
+    };
+    const quality = (animation) => page.evaluate((animation) => { state.settings.animation = animation; applySettings(); }, animation);
+    const before = await page.evaluate(() => state.settings.animation);
+    await quality("high");
+    await page.click(classic);
+    await page.click("#lobby-overdrive");
+    await shows([true, true, false]);
+    await page.click(skills);
+    await shows([true, false, true]);
+    await page.click(classic);
+    await shows([true, true, false]);
+    await quality("low");
+    await shows([false, false, false]);
+    await quality("high");
+    await shows([true, true, false]);
+    await page.click("#lobby-overdrive");
+    await shows([false, false, false]);
+    await quality(before);
+  });
   await step("the lobby says that a loadout is missing", async () => {
     assert.deepEqual(await status(), { en: "Complete your Skill Loadout", zh: "尚未完成技能配置" });
   });
@@ -187,6 +248,25 @@ async function loadout(page) {
     await page.waitForFunction(() => document.getElementById("lab-detail").textContent.includes("恐吓"));
     assert.deepEqual(await chosen(), []);
     await allReachable(page, "#screen-skill-lab");
+  });
+  await step("crossing other skills on the way to the text does not replace it; resting on one does", async () => {
+    const title = () => page.locator("#lab-detail .lab-detail-head strong").textContent();
+    const middle = async (selector) => { const box = await page.locator(selector).boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+    const from = await middle(card("DEFENSE"));
+    await page.mouse.move(...from);
+    await page.waitForFunction(() => document.getElementById("lab-detail").textContent.includes("防守"));
+    const to = await middle("#lab-detail");
+    const names = new Set();
+    for (let i = 1; i <= 24; i++) {
+      await page.mouse.move(from[0] + (to[0] - from[0]) * i / 24, from[1] + (to[1] - from[1]) * i / 24);
+      names.add(await title());
+    }
+    await page.waitForTimeout(400);
+    names.add(await title());
+    assert.deepEqual([...names], ["防守"]);
+    await page.mouse.move(...await middle(card("RECYCLE")));
+    await page.waitForFunction(() => document.getElementById("lab-detail").textContent.includes("回收利用"));
+    assert.deepEqual(await chosen(), []);
   });
   await step("on a phone the explanation is a dialog; Escape closes it, then the page", async () => {
     await page.setViewportSize(PHONE);
@@ -246,7 +326,7 @@ async function loadout(page) {
     await page.click("#btn-save-loadout");
     await page.locator("#screen-auth.active").waitFor();
     assert.deepEqual((await saved()).sort(), [...LOADOUT].sort());
-    assert.deepEqual(await status(), { en: "Equipped skills: 4 · Load 6/8", zh: "已配置 4 技能 · 负载 6/8" });
+    assert.deepEqual(await status(), { en: "Load 6/8", zh: "负载 6/8" });
   });
 }
 

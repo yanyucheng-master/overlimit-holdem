@@ -376,6 +376,17 @@ html.has-modal-layer .world-vortex i { animation-play-state: paused; }
 .world-table[data-turn="other"] :is(.rim-turn, .rim-glow) { stroke: var(--violet-soft); }
 .world-table.is-urgent :is(.rim-turn, .rim-glow) { stroke: var(--magenta); }
 
+/* Overdrive is switched on in the lobby: two lights leave the near side and meet at the far
+   one. They are pictures moved along the groove, which costs far less than redrawing the rail. */
+.rim-surge { position: absolute; inset: 0; pointer-events: none; }
+.rim-surge > * { position: absolute; top: 0; left: 0; width: calc(96 * var(--u)); height: calc(20 * var(--u)); border-radius: 50%; background: radial-gradient(closest-side, #fff3e2, #ff9a72 16%, rgb(255 70 140 / .5) 42%, transparent); offset-path: var(--rim); offset-rotate: auto; opacity: 0; }
+.rim-surge > :nth-child(3n + 2) { --light: .6; --late: 26ms; }
+.rim-surge > :nth-child(3n) { --light: .32; --late: 54ms; }
+.world-table.is-surging .rim-surge > * { will-change: offset-distance, opacity; animation: rim-surge 780ms var(--late, 0ms) cubic-bezier(.35, .1, .4, 1) both; }
+.world-table.is-surging .rim-surge > b { animation-name: rim-surge-back; }
+@keyframes rim-surge { from { offset-distance: 25%; opacity: 0; } 18%, 82% { opacity: var(--light, 1); } to { offset-distance: 75%; opacity: 0; } }
+@keyframes rim-surge-back { from { offset-distance: 125%; opacity: 0; } 18%, 82% { opacity: var(--light, 1); } to { offset-distance: 75%; opacity: 0; } }
+
 /* A veil keeps text readable on the screens that are mostly text. */
 .world::after {
   position: absolute;

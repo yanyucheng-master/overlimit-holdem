@@ -480,7 +480,6 @@ const el = {
   lobbyLoadout: byId("lobby-loadout"),
   lobbyLoadoutSkills: byId("lobby-loadout-skills"),
   lobbyLoadoutStatus: byId("lobby-loadout-status"),
-  lobbyLoadoutMeter: byId("lobby-loadout-meter"),
   lobbyPlayerName: byId("lobby-player-name"),
   nicknameModal: byId("nickname-modal"),
   nicknameInput: byId("nickname-input"),
@@ -781,6 +780,7 @@ const ACTION_LABELS = Object.freeze({
 let lastHandSettlePayload = null;
 let lastGameOverPayload = null;
 let audioContext = null;
+let overdriveBattery = null;
 let musicSnapshotReady = false;
 let allInMusicPreview = null;
 let previewSerial = 0;
@@ -1078,6 +1078,7 @@ function saveSettings() {
 function applySettings() {
   document.documentElement.dataset.animation = state.settings.animation;
   skillFxManager?.refreshQuality();
+  overdriveBattery?.sync();
   el.settingAnimation.value = state.settings.animation;
   el.settingAllInStyles.forEach((input) => {
     input.checked = input.value === state.settings.allInStyle;
@@ -1250,6 +1251,7 @@ function drawRim() {
   const path = `M${right} ${height / 2}V${bottom - round}${corner(right - round, bottom)}H${left + round}${corner(left, bottom - round)}`
     + `V${top + round}${corner(left + round, top)}H${right - round}${corner(right, top + round)}Z`;
   table.querySelectorAll(".world-rim path").forEach((node) => node.setAttribute("d", path));
+  table.style.setProperty("--rim", `path("${path}")`);
 }
 
 /** How far along the rail, in hundredths, the light has to stand to be in front of an element. */
@@ -4227,35 +4229,26 @@ function syncLobbySelection() {
   el.lobbyOverdrive.setAttribute("aria-checked", String(overdrive));
   el.lobbyOverdriveState.textContent = t(overdrive ? "lobby.modifierOn" : "lobby.modifierOff");
   renderLobbyLoadout();
+  overdriveBattery?.sync();
 }
 
+/** The way into the skill lab. It stays in both modes; only skill matches show the build itself. */
 function renderLobbyLoadout() {
-  const inactive = state.skillMode !== "abyss";
-  el.lobbyLoadout.classList.toggle("is-inactive", inactive);
-  el.lobbyLoadout.inert = inactive;
-  el.lobbyLoadout.setAttribute("aria-hidden", String(inactive));
+  const inPlay = state.skillMode === "abyss";
   const validation = validateLoadoutIds(state.savedLoadout);
   const ready = validation.ok;
   const { maxLoad } = currentSkillBuildLimits();
   el.lobbyLoadout.classList.toggle("is-ready", ready);
-  el.lobbyLoadoutSkills.replaceChildren();
-  if (ready) {
-    for (const id of validation.skillIds) {
-      const badge = skillBadge(id, { role: "listitem" });
-      badge.classList.add("lobby-skill-pill");
-      el.lobbyLoadoutSkills.append(badge);
-    }
-  }
-  el.lobbyLoadoutSkills.classList.toggle("hidden", !ready);
-  el.lobbyLoadoutStatus.classList.toggle("sr-only", ready);
-  el.lobbyLoadoutStatus.textContent = ready
-    ? t("lobby.prepReady", { count: state.savedLoadout.length, load: validation.load, maxLoad })
-    : state.skillCatalogStatus === "error" ? t("lobby.prepError")
-      : state.skillCatalogStatus !== "ready" ? t("lobby.prepLoading")
-        : state.savedLoadout.length ? validation.error : t("lobby.loadoutIncomplete");
-  el.lobbyLoadoutMeter.classList.toggle("hidden", !ready);
-  el.lobbyLoadoutMeter.textContent = ready ? t("lobby.loadMeter", { load: validation.load, maxLoad }) : "";
-  el.btnOpenSkillLab.querySelector("span").textContent = t(ready ? "lobby.editLoadout" : "lobby.configure");
+  el.lobbyLoadoutSkills.replaceChildren(...(inPlay && ready ? validation.skillIds : []).map((id) => {
+    const badge = skillBadge(id);
+    badge.classList.add("lobby-skill-pill");
+    return badge;
+  }));
+  el.lobbyLoadoutStatus.textContent = !inPlay ? t("lobby.loadoutClassic")
+    : ready ? t("lobby.loadMeter", { load: validation.load, maxLoad })
+      : state.skillCatalogStatus === "error" ? t("lobby.prepError")
+        : state.skillCatalogStatus !== "ready" ? t("lobby.prepLoading")
+          : state.savedLoadout.length ? validation.error : t("lobby.loadoutIncomplete");
 }
 
 function getEffectivePlayerName() {
@@ -5210,8 +5203,18 @@ el.lobbyModeCards.forEach((card) => {
     next.focus({ preventScroll: true });
   });
 });
+overdriveBattery = window.OverlimitBattery.create({
+  row: el.lobbyOverdrive,
+  host: el.lobbyOverdrive.closest(".lobby-play"),
+  target: byId("btn-find-match"),
+  card: () => el.lobbyModeCards.find((card) => card.dataset.lobbyModeCard === state.skillMode),
+  rim: el.worldTable,
+  allowed: () => state.settings.animation !== "low",
+  audio: () => ({ context: Number(state.settings.sfx) > 0 ? ensureAudioContext() : null, volume: Number(state.settings.sfx) }),
+});
 el.lobbyOverdrive.addEventListener("click", () => {
   setMode(state.gameMode === GAME_MODE.OVERDRIVE ? GAME_MODE.STANDARD : GAME_MODE.OVERDRIVE);
+  overdriveBattery.play(state.gameMode === GAME_MODE.OVERDRIVE);
 });
 el.lobbyActions.forEach((button) => {
   button.addEventListener("click", () => {
@@ -5315,14 +5318,24 @@ el.btnBackSkillLab?.addEventListener("click", () => {
   returnFromSkillLab();
 });
 el.btnSaveLoadout?.addEventListener("click", saveLoadoutFromLab);
-// Looking at a skill is enough to read it; choosing it is a click.
-["pointerover", "focusin"].forEach((type) => el.skillLabCatalog?.addEventListener(type, (event) => {
-  if (event.pointerType === "touch") return;
+// Looking at a skill is enough to read it; choosing it is a click. The mouse has to come to
+// rest first: on its way to the text it crosses other skills, and those must not replace it.
+const LAB_REST_MS = 150;
+let labRestTimer = 0;
+function readLabSkill(event) {
+  clearTimeout(labRestTimer);
   const id = event.target.closest?.(".skill-card")?.dataset.skillId;
   if (!id || id === labFocusSkillId) return;
   labFocusSkillId = id;
   renderLabDetail();
+}
+["pointerover", "pointermove"].forEach((type) => el.skillLabCatalog?.addEventListener(type, (event) => {
+  if (event.pointerType === "touch") return;
+  clearTimeout(labRestTimer);
+  labRestTimer = setTimeout(readLabSkill, LAB_REST_MS, event);
 }));
+["pointerleave", "pointerdown"].forEach((type) => el.skillLabCatalog?.addEventListener(type, () => clearTimeout(labRestTimer)));
+el.skillLabCatalog?.addEventListener("focusin", readLabSkill);
 el.labPresets?.addEventListener("keydown", (event) => {
   const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
   if (!step) return;
@@ -7305,8 +7318,10 @@ document.addEventListener("focusout", () => requestAnimationFrame(settlePage));
 
 /* ========== 深渊技能 UI ========== */
 function setSkillMode(mode) {
+  const from = el.lobbyModeCards.find((card) => card.dataset.lobbyModeCard === state.skillMode);
   state.skillMode = mode === "abyss" ? "abyss" : "off";
   syncLobbySelection();
+  overdriveBattery?.jump(from);
 }
 
 function loadoutLoad(ids) {
