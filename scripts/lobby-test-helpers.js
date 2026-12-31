@@ -19,9 +19,15 @@ async function selectLobbyMode(page, gameMode, skillMode) {
   assert.equal(await modifier.getAttribute("aria-checked"), String(gameMode === "overdrive"));
 }
 
+/** A friend match first asks where the host wants to sit; at the table unless told otherwise. */
+async function pressLobbyAction(page, action) {
+  await page.locator(`[data-room-action="${action}"]`).click();
+  if (action === "create") await page.locator("#btn-duel-create").click();
+}
+
 async function startLobbyAction(page, gameMode, skillMode, action) {
   await selectLobbyMode(page, gameMode, skillMode);
-  await page.locator(`[data-room-action="${action}"]`).click();
+  await pressLobbyAction(page, action);
 }
 
 async function openLobbyLab(page) {
@@ -95,4 +101,4 @@ async function auditLobbyLayout(page, viewport) {
     && !geometry.textClipped.length && !geometry.clippedParts.length && !inaccessible.length };
 }
 
-module.exports = { stable, selectLobbyMode, startLobbyAction, openLobbyLab, editLobbyName, auditLobbyLayout };
+module.exports = { pressLobbyAction, stable, selectLobbyMode, startLobbyAction, openLobbyLab, editLobbyName, auditLobbyLayout };

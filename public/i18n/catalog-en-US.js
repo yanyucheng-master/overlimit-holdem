@@ -329,6 +329,7 @@
       place: "#{place}",
       act: { fold: "Fold", check: "Check", call: "Call {amount}", bet: "Bet {amount}", raise: "Raise to {amount}", allin: "All in {amount}" },
       wins: "{name} wins {amount}",
+      winsNothing: "{name} wins the hand, but the pot is empty",
       winsWith: "{name} wins {amount} with {hand}",
       splitWith: "{names} split {amount} with {hand}",
       potMain: "Main pot",

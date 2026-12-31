@@ -3,6 +3,9 @@
  * Loaded after client.js and uses its helpers (socket, t, showScreen, createCard, ...).
  * The server sends the whole visible table after every change ("table:state"), so this file
  * only draws what it was last told and never keeps a game state of its own.
+ *
+ * It is also what somebody in a spectator seat sees, here and at a 1v1 match (`duel`). The page
+ * then borrows the place of one player at the near side; `table.watcher` tells the difference.
  */
 (function initMultiTable() {
   "use strict";
@@ -37,13 +40,14 @@
   let moving = false; // cards that appear in this drawing are dealt, not just there
   let decks = null;
   let commitments = new Map();
-  const draft = { gameMode: GAME_MODE.STANDARD, maxSeats: 6, skillsOn: false };
+  const draft = { gameMode: GAME_MODE.STANDARD, maxSeats: 6, skillsOn: false, watch: false };
+  let near = null; // whose place a spectator looks from: a playerId
   const pods = new Map();
   const says = new Map();
 
   // —— Small helpers ——
 
-  const amount = (value) => Number(value || 0).toLocaleString("en-US");
+  const amount = (value) => (value === null ? "—" : Number(value || 0).toLocaleString("en-US"));
   const make = (tag, className, text) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -65,6 +69,8 @@
     if (seat.kind === "bot" && seat.botNo) return t("multi.botName", { n: seat.botNo });
     return seat.name;
   }
+  const iAmHost = () => Boolean(table && session && table.hostId === session.playerId);
+  const isWatching = () => table.watcher || mySeat()?.status === "out";
   const musicBeds = new window.OverlimitTableMusic.BedKeeper();
   const mySeat = () => table?.seats[table.you] || null;
   const isPlaying = () => Boolean(table && table.phase !== "waiting");
@@ -92,6 +98,8 @@
     placeOf: (index) => placeOf(index),
     podOf: (index) => [...pods.values()].find((pod) => pod.node.dataset.seat === String(index)) || null,
   });
+
+  const chat = window.OverlimitGallery.createChat({ ask, describe: magic.describe });
 
   const identity = () => ({ playerName: getEffectivePlayerName(), playerId: state.playerId, locale: currentLocale() });
 
@@ -142,6 +150,7 @@
     decks = null;
     closeModals();
     showScreen("multi");
+    chat.refresh();
     render(null);
     if (!resumed && table?.phase === "waiting") tableMusicPlayer.accent("seated");
     if (!resumed && table?.handNo === 1 && table.phase === "pre_flop") tableMusicPlayer.accent("opening");
@@ -156,6 +165,8 @@
     says.forEach((timer) => clearTimeout(timer));
     says.clear();
     magic.reset();
+    chat.reset();
+    near = null;
     cancelAnimationFrame(clockFrame);
   }
 
@@ -180,8 +191,8 @@
     if (answer.ok) openTable(answer);
   }
 
-  async function joinTable(roomId, password) {
-    const answer = await ask("table:join", { ...identity(), roomId, password: password || undefined, seats: seatsAt(roomId) }, { quiet: true });
+  async function joinTable(roomId, password, { watch = false } = {}) {
+    const answer = await ask("table:join", { ...identity(), roomId, password: password || undefined, seats: seatsAt(roomId), watch }, { quiet: true });
     endUiRequest("room");
     if (answer.ok) {
       openTable(answer);
@@ -189,8 +200,56 @@
     }
     state.atLobby = true;
     showScreen("auth");
-    if (answer.error === "password" || answer.error === "wrong_password") openJoinPasswordModal(roomId);
+    // No seat at the table, but there may be one beside it.
+    if (!watch && (answer.error === "full" || answer.error === "started")) {
+      offerToWatch(roomId, password);
+      return;
+    }
+    if (answer.error === "password" || answer.error === "wrong_password") openJoinPasswordModal(roomId, watch);
     showToast(errorText(answer.error), "error");
+  }
+
+  let offered = null;
+  function offerToWatch(roomId, password) {
+    offered = { roomId, password };
+    setModalVisible($("lobby-join-modal"), false);
+    setModalVisible($("watch-offer-modal"), true);
+    $("btn-watch-offer-go").focus({ preventScroll: true });
+  }
+  function closeOffer() {
+    offered = null;
+    setModalVisible($("watch-offer-modal"), false);
+    $("btn-open-join").focus({ preventScroll: true });
+  }
+
+  /** A 1v1 room whose host watches. To play in one, the page has its own way (create_room). */
+  async function createDuel() {
+    const button = $("btn-duel-create");
+    button.disabled = true;
+    const answer = await ask("table:create", { ...identity(), duel: true, gameMode: state.gameMode, skillMode: state.skillMode });
+    button.disabled = false;
+    if (answer.ok) openTable(answer);
+  }
+
+  /** From a seat in a 1v1 waiting room to the one beside it. */
+  async function leaveDuelSeat() {
+    const answer = await ask("table:place", { to: "watch" });
+    if (answer.ok) openTable(answer);
+  }
+
+  async function changePlace() {
+    // A 1v1 match with skills needs a loadout, as when joining it with the code.
+    if (table.watcher && table.duel && table.skillsOn && !isLoadoutConfigured()) {
+      showToast(t("skill.needLab"), "error");
+      return;
+    }
+    const answer = await ask("table:place", { to: table.watcher ? "play" : "watch" });
+    // The 1v1 page has taken over; only what belongs to this one is put away.
+    if (answer.ok && answer.duel) {
+      saveSession(null);
+      clearTable();
+      closeModals();
+    }
   }
 
   /** After a reload or a dropped connection: back to the same seat, or to the lobby if it is gone. */
@@ -216,7 +275,7 @@
   }
 
   function askToLeave() {
-    const me = mySeat();
+    const me = table.watcher ? null : mySeat();
     const stillIn = isPlaying() && table.phase !== "game_over" && me && !me.place;
     if (!stillIn) return leaveTable("back");
     // With nobody else at the table there is nothing to come back to: it closes.
@@ -230,20 +289,35 @@
   // —— Waiting room ——
 
   function renderWaiting() {
-    const host = table.seats[table.you]?.playerId === table.hostId;
+    const host = iAmHost();
+    const { duel } = table;
     $("mt-room-id").textContent = table.roomId;
-    $("mt-waiting-note").textContent = t("multi.share");
+    const title = $("mt-waiting-title");
+    title.dataset.i18n = duel ? "watch.duelTitle" : "multi.title";
+    title.textContent = t(title.dataset.i18n);
+    $("mt-waiting-note").textContent = t(duel ? "watch.duelNote" : "multi.share");
     $("mt-host-tools").classList.toggle("hidden", !host);
-    $("mt-guest-note").classList.toggle("hidden", host);
-    const ready = table.seats.length >= 3;
+    $("mt-guest-note").classList.toggle("hidden", host || Boolean(duel));
+    const people = duel && table.seats.some((seat) => seat.kind === "human");
+    const ready = duel ? table.seats.length === 2 && !people : table.seats.length >= 3;
     $("btn-mt-start").disabled = !ready;
-    $("btn-mt-start").textContent = ready ? t("multi.start") : t("multi.startNeed");
+    $("btn-mt-start").textContent = ready ? t("multi.start") : !duel ? t("multi.startNeed")
+      : table.seats.length < 2 ? t("watch.duelStartNeed", { count: 2 - table.seats.length }) : t("watch.duelStartWait");
     $("btn-mt-password").textContent = table.hasPassword ? t("wait.pwdOn") : t("wait.setPassword");
 
-    // Everybody sees the switch, only the host can turn it.
-    ui.openHands.setAttribute("aria-checked", String(table.openHands));
-    ui.openHands.disabled = !host;
-    $("mt-open-hands-note").textContent = t(table.openHands ? "multi.openHandsOn" : "multi.openHandsOff");
+    // Both are rules of the multiplayer table; a 1v1 room is made with or without skills.
+    ui.openHands.classList.toggle("hidden", Boolean(duel));
+    ui.skills.classList.toggle("hidden", Boolean(duel));
+    window.OverlimitGallery.renderBox($("mt-gallery"), table.gallery, {
+      host, me: session?.playerId, watching: table.watcher, ask, onMove: changePlace,
+      canMove: table.watcher ? table.seats.length < table.maxSeats : table.gallery?.watchers.length < table.gallery?.seats && (table.gallery.open || host),
+    });
+
+    // Everybody sees the switch, only the host can turn it. A secret match overrules it.
+    const { secret } = table.gallery;
+    ui.openHands.setAttribute("aria-checked", String(table.openHands && !secret));
+    ui.openHands.disabled = !host || secret;
+    $("mt-open-hands-note").textContent = t(secret ? "watch.openHandsSecret" : table.openHands ? "multi.openHandsOn" : "multi.openHandsOff");
     ui.skills.setAttribute("aria-checked", String(table.skillsOn));
     ui.skills.disabled = !host;
     $("mt-skills-note").textContent = t(table.skillsOn ? "multi.skillsNoteOn" : "multi.skillsNoteOff");
@@ -262,10 +336,11 @@
         // Until the model has thought of a nickname, its real name stands in for it.
         seat.kind === "ai" && (seat.naming ? t("multi.naming") : seat.name === seat.model.name ? "AI" : seat.model.name),
         !seat.online && t("multi.offline"),
+        duel && seat.kind === "human" && seat.online && !seat.ready && t("watch.building"),
       ].filter(Boolean);
       copy.append(make("small", "", listJoin(tags)));
       row.append(copy);
-      if (host && seat.playerId !== table.hostId && (seat.kind !== "human" || !seat.online)) {
+      if (host && seat.playerId !== session?.playerId && (seat.kind !== "human" || !seat.online)) {
         const remove = make("button", "mt-remove");
         remove.type = "button";
         remove.innerHTML = window.OverlimitIcons.ui("close");
@@ -517,7 +592,7 @@
     const names = table.seats.map(seatName);
     const lines = settled ? resultLines(table.result, names).map((line) => make("p", "", line)) : [];
     // The table has room for three lines. What does not fit stands in the match record.
-    const extra = settled ? magic.resultLines(table.result.skills, names).slice(0, Math.max(0, (mySeat()?.status === "out" ? 2 : 3) - lines.length)) : [];
+    const extra = settled ? magic.resultLines(table.result.skills, names).slice(0, Math.max(0, (isWatching() ? 2 : 3) - lines.length)) : [];
     lines.push(...extra.map((line) => make("p", "mt-skill-line", line)));
     [ui.result, ui.dockResult].forEach((node) => node.replaceChildren(...lines.map((line) => line.cloneNode(true))));
   }
@@ -531,7 +606,8 @@
       if (pot.winners.length > 1) {
         return [t("multi.splitWith", { names: listJoin(pot.winners.map(({ seat }) => names[seat])), hand: handOf(first.seat), amount: amount(pot.amount) })];
       }
-      const key = result.reason === "showdown" ? "multi.winsWith" : "multi.wins";
+      // Everything in the middle can have gone back to its owners.
+      const key = first.amount === 0 ? "multi.winsNothing" : result.reason === "showdown" ? "multi.winsWith" : "multi.wins";
       return [t(key, { name: names[first.seat], amount: amount(first.amount), hand: handOf(first.seat) })];
     }
     return result.pots.map((pot, at) => t("multi.potLine", {
@@ -544,7 +620,7 @@
   function renderSelf(best) {
     const me = mySeat();
     if (!me) return;
-    ui.selfName.textContent = me.name;
+    ui.selfName.textContent = table.watcher ? seatName(me) : me.name;
     paintAvatar(ui.selfAvatar, me);
     rollNumber(ui.selfChips, me.chips, amount);
     const net = table.phase === "hand_end" ? table.result?.net[table.you] : 0;
@@ -554,7 +630,9 @@
     renderBet(ui.selfBet, ui.selfBetValue, me);
     renderMarks(ui.selfMarks, me, table.you);
     const shown = table.result?.hands.some((hand) => hand.seat === table.you);
-    renderCards(ui.selfCards, me.cards, { best: shown ? best : null, order: dealOrder(table.you) });
+    // A spectator of a secret match sees the back of these cards too.
+    const hidden = table.watcher && !me.cards.length && me.hasCards && isLive(me);
+    renderCards(ui.selfCards, me.cards, { ...(hidden ? { count: 2, back: true } : {}), best: shown ? best : null, order: dealOrder(table.you) });
     ui.self.classList.toggle("is-turn", table.turn?.seat === table.you);
     ui.self.classList.toggle("is-folded", me.status === "folded");
     ui.self.classList.toggle("is-out", me.place > 1);
@@ -564,10 +642,15 @@
   function statusText() {
     const me = mySeat();
     const { turn } = table;
+    if (table.watcher) {
+      // The rail already shows whose turn it is.
+      return table.phase === "game_over" ? "" : t(table.gallery.secret ? "watch.statusSecret" : "watch.status");
+    }
     if (me.place > 1) {
       const place = t("multi.out", { place: me.place });
       if (me.status !== "out" || table.phase === "game_over") return place;
-      return `${place}\n${t(table.watching ? "multi.watchOpen" : "multi.watchClosed")}`;
+      // Whoever is let into the chat can see for themselves that the hands are open.
+      return table.chat ? t("watch.out", { place: me.place }) : `${place}\n${t(table.watching ? "multi.watchOpen" : "multi.watchClosed")}`;
     }
     if (table.paused) return t("multi.paused");
     if (me.away) return t("multi.away");
@@ -585,10 +668,13 @@
     const legal = pendingTurn === table.turn?.id ? null : table.turn?.legal;
     const can = (action) => Boolean(socket.connected && legal?.actions.includes(action));
     ui.status.textContent = statusText();
-    ui.here.classList.toggle("hidden", !me.away || me.place > 1);
+    ui.here.classList.toggle("hidden", !me.away || me.place > 1 || table.watcher);
     ui.dock.classList.toggle("is-my-turn", Boolean(legal));
     // The dock shrinks for spectators from the next hand on: the one that beat them stays on show.
-    ui.dock.classList.toggle("is-watching", me.status === "out");
+    ui.dock.classList.toggle("is-watching", isWatching());
+    const talking = Boolean(table.chat && isWatching() && table.phase !== "game_over");
+    ui.dock.classList.toggle("has-chat", talking);
+    chat.show(talking);
     const { skip } = table;
     ui.skip.classList.toggle("hidden", !skip);
     if (skip) {
@@ -632,6 +718,10 @@
       return;
     }
     const now = t("multi.blinds", { hand: table.handNo, small: amount(blinds.small), big: amount(blinds.big) });
+    if (!blinds.next) { // 1v1: they never rise
+      ui.blinds.replaceChildren(make("strong", "", now));
+      return;
+    }
     const rise = { small: amount(blinds.next.small), big: amount(blinds.next.big), count: blinds.handsLeft + 1 };
     ui.blinds.textContent = "";
     ui.blinds.append(make("strong", "", now), make("span", "", blinds.handsLeft ? t("multi.blindsNext", rise) : t("multi.blindsLast", rise)));
@@ -686,8 +776,12 @@
     $("btn-mt-history").classList.toggle("hidden", !playing);
     magic.clockOffset = clockOffset;
     ui.felt.classList.toggle("is-overdrive", table.gameMode === GAME_MODE.OVERDRIVE);
+    ui.screen.classList.toggle("is-watcher", Boolean(table.watcher));
+    ui.screen.classList.toggle("is-duel", Boolean(table.duel));
+    window.OverlimitGallery.renderChip($("mt-watchers"), playing ? table.gallery : null);
     renderTopbar();
     if (!playing) {
+      chat.show(false);
       renderWaiting();
     } else {
       const best = bestCodes();
@@ -696,7 +790,8 @@
       renderSelf(best);
       renderDock();
     }
-    magic.render();
+    if (table.watcher && !table.seats.length) magic.reset();
+    else magic.render();
     moving = false;
     renderLight();
     runClock();
@@ -729,6 +824,12 @@
       magic.play(event);
     } else if (event.type === "draft" || event.type === "picked") {
       playTone(event.type === "draft" ? "upgrade" : "chips");
+    } else if (event.type === "result" && table.watcher) {
+      // Nobody at this table is you: the chips move, and only an exit has its own sound.
+      flowResult();
+      resultLines(table.result, table.seats.map(seatName)).forEach((text) => chat.add({ kind: "result", text }));
+      if (table.result.out.length && state.settings.music > 0) tableMusicPlayer.accent("eliminated");
+      else playTone("chips");
     } else if (event.type === "turn" && table.turn?.legal) {
       playTone("connect");
     } else if (event.type === "runout") {
@@ -736,12 +837,8 @@
     } else if (event.type === "street") {
       playTone(event.phase);
     } else if (event.type === "result") {
-      table.result.net.forEach((net, index) => { if (net > 0) animateChipFlow(ui.pot, placeOf(index), 7); });
-      // Then the chips that skills move from seat to seat.
-      const moves = (table.result.skills || []).flatMap((line) => (line.kind === "transfer" ? [line] : line.kind === "bounty_lost" ? [{ from: line.by, to: line.target }]
-        : line.kind === "bounty_won" ? line.paid.map((entry) => ({ from: line.target, to: entry.seat })) : []));
-      const { handId } = table;
-      moves.forEach((line, at) => setTimeout(() => { if (table?.handId === handId) animateChipFlow(placeOf(line.from), placeOf(line.to), 5); }, 700 + at * 450));
+      flowResult();
+      if (table.chat) resultLines(table.result, table.seats.map(seatName)).forEach((text) => chat.add({ kind: "result", text }));
       const mine = table.result.net[table.you];
       const rivals = table.seats.map((seat, index) => ({ chips: seat.chips, before: seat.chips - table.result.net[index] }))
         .filter((_, index) => index !== table.you);
@@ -759,14 +856,23 @@
       if (sting && state.settings.music > 0) tableMusicPlayer.accent(sting);
       else playTone(mine > 0 ? "win" : mine < 0 && mySeat().status !== "folded" ? "lose" : "chips");
     } else if (event.type === "game_over") {
-      if (!state.settings.music) playTone(mySeat()?.place === 1 ? "win" : "lose");
+      if (!state.settings.music) playTone(table.watcher || mySeat()?.place === 1 ? "win" : "lose");
     } else if (event.type === "joined") {
       playTone("connect");
     }
   }
 
+  /** From the pot to whoever won it, then the chips that skills move from seat to seat. */
+  function flowResult() {
+    table.result.net.forEach((net, index) => { if (net > 0) animateChipFlow(ui.pot, placeOf(index), 7); });
+    const moves = (table.result.skills || []).flatMap((line) => (line.kind === "transfer" ? [line] : line.kind === "bounty_lost" ? [{ from: line.by, to: line.target }]
+      : line.kind === "bounty_won" ? line.paid.map((entry) => ({ from: line.target, to: entry.seat })) : []));
+    const { handId } = table;
+    moves.forEach((line, at) => setTimeout(() => { if (table?.handId === handId) animateChipFlow(placeOf(line.from), placeOf(line.to), 5); }, 700 + at * 450));
+  }
+
   function renderGameOver() {
-    const me = mySeat();
+    const me = table.watcher ? null : mySeat();
     const winner = table.seats.find((seat) => seat.place === 1);
     $("mt-over-title").textContent = me?.place === 1 ? t("multi.champion") : t("multi.championOther", { name: seatName(winner) });
     const list = $("mt-ranking");
@@ -777,9 +883,13 @@
       if (seat.takenOver) row.append(make("small", "", t("multi.standIn")));
       list.append(row);
     });
-    const host = me?.playerId === table.hostId;
+    // In a 1v1 match with a person in it, the two players vote on another one themselves.
+    const host = iAmHost() && (!table.duel || table.canRestart);
     $("btn-mt-again").classList.toggle("hidden", !host);
-    $("mt-over-wait").classList.toggle("hidden", host);
+    const wait = $("mt-over-wait");
+    wait.classList.toggle("hidden", host);
+    wait.dataset.i18n = table.duel && !table.canRestart ? "watch.waitPlayers" : "multi.waitHostAgain";
+    wait.textContent = t(wait.dataset.i18n);
     renderFairness();
     showKeepName($("btn-mt-keep-name"), me?.name);
     setModalVisible(ui.overModal, true);
@@ -792,10 +902,10 @@
     [...results].reverse().forEach((result) => {
       const row = make("li");
       const names = table.seats.map(seatName);
-      const net = result.net[table.you];
+      const net = table.watcher ? null : result.net[table.you];
       const head = make("div", "mt-history-head");
       head.append(make("strong", "", t("multi.handNo", { hand: result.handNo })));
-      head.append(make("b", net > 0 ? "is-up" : net < 0 ? "is-down" : "", net ? `${net > 0 ? "+" : "−"}${amount(Math.abs(net))}` : "0"));
+      if (net != null) head.append(make("b", net > 0 ? "is-up" : net < 0 ? "is-down" : "", net ? `${net > 0 ? "+" : "−"}${amount(Math.abs(net))}` : "0"));
       row.append(head);
       const cards = make("div", "mt-history-board");
       if (result.board.length) {
@@ -872,6 +982,18 @@
     chooseOption("mode", draft.gameMode);
     chooseOption("seats", draft.maxSeats);
     chooseOption("skills", draft.skillsOn ? "on" : "off");
+    document.querySelectorAll("[data-mt-place], [data-duel-place]").forEach((button) => {
+      const active = (button.dataset.mtPlace || button.dataset.duelPlace) === (draft.watch ? "watch" : "play");
+      button.setAttribute("aria-checked", String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+    ["mt", "duel"].forEach((id) => {
+      const hint = $(`${id}-place-hint`);
+      hint.dataset.i18n = draft.watch ? "watch.besideHint" : "watch.atTableHint";
+      hint.textContent = t(hint.dataset.i18n);
+    });
+    $("btn-mt-practice").classList.toggle("hidden", draft.watch); // practising is playing
+    $("duel-create-mode").textContent = listJoin([t(state.skillMode === "abyss" ? "lobby.overlimitSkills" : "lobby.classic"), t(state.gameMode === GAME_MODE.OVERDRIVE ? "lobby.overdriveDeal" : "multi.standardHint")]);
     $("mt-skill-hint").textContent = t(draft.skillsOn ? "multi.skillsOnHint" : "multi.skillsOffHint");
     const [every, keep] = SKILL_PACE[draft.gameMode];
     $("mt-rule-note").textContent = draft.skillsOn ? t("multi.rulesSkills", { every, keep }) : t("multi.rules");
@@ -884,9 +1006,34 @@
   }
 
   $("btn-open-multi").addEventListener("click", () => {
-    draft.gameMode = state.gameMode;
+    Object.assign(draft, { gameMode: state.gameMode, watch: false });
     syncDraft();
     setModalVisible(ui.createModal, true);
+  });
+  const duelModal = $("duel-create-modal");
+  const closeDuel = () => {
+    setModalVisible(duelModal, false);
+    document.querySelector('[data-room-action="create"]').focus({ preventScroll: true });
+  };
+  $("btn-duel-create-close").addEventListener("click", closeDuel);
+  $("btn-duel-create").addEventListener("click", () => {
+    if (state.matching) cancelMatchmaking({ silent: true });
+    if (draft.watch) {
+      createDuel();
+      return;
+    }
+    setModalVisible(duelModal, false);
+    startRoomAction("create", state.gameMode, state.skillMode);
+  });
+  document.querySelectorAll("[data-mt-place], [data-duel-place]").forEach((button) => button.addEventListener("click", () => {
+    draft.watch = (button.dataset.mtPlace || button.dataset.duelPlace) === "watch";
+    syncDraft();
+  }));
+  $("btn-watch-offer-cancel").addEventListener("click", closeOffer);
+  $("btn-watch-offer-go").addEventListener("click", () => {
+    const { roomId, password } = offered;
+    closeOffer();
+    joinTable(roomId, password, { watch: true });
   });
   $("btn-mt-create-close").addEventListener("click", closeCreate);
   $("btn-mt-create").addEventListener("click", () => createTable(false));
@@ -954,7 +1101,10 @@
     const top = visibleModalLayers().at(-1);
     if (event.key === "Escape") {
       if (top === ui.createModal) closeCreate();
+      else if (top === duelModal) closeDuel();
+      else if (top === $("watch-offer-modal")) closeOffer();
       else if (top === ui.leaveModal || top === ui.historyModal) setModalVisible(top, false);
+      else if (!top) chat.shrink();
       else magic.closeLayer(top);
       return;
     }
@@ -980,7 +1130,29 @@
 
   // —— Server messages ——
 
+  /**
+   * A spectator has no seat. The page puts one of the players at the near side, with their cards,
+   * skills and hand, and stays with them until they are out.
+   */
+  function borrowPlace(next) {
+    next.watcher = next.you < 0;
+    if (!next.watcher || !next.seats.length) return;
+    let at = next.seats.findIndex((seat) => seat.playerId === near);
+    if (at < 0 || next.seats[at].status === "out") {
+      const from = Math.max(0, at);
+      at = next.seats.map((_seat, step) => (from + step) % next.seats.length).find((index) => next.seats[index].status !== "out") ?? from;
+      near = next.seats[at].playerId;
+    }
+    const seat = next.seats[at];
+    next.you = at;
+    next.hint = seat.hint || null;
+    if (next.magic && seat.magic) {
+      next.magic = { ...next.magic, energy: seat.magic.energy, cap: seat.magic.cap || next.magic.cap, skills: seat.magic.held, gains: seat.magic.gains, sideBet: seat.magic.sideBet };
+    }
+  }
+
   socket.on("table:state", (next) => {
+    borrowPlace(next);
     clockOffset = next.serverNow - Date.now();
     if (next.roomId !== session?.roomId) {
       // The first state arrives just before the answer to create or join; openTable draws it.
@@ -1002,6 +1174,12 @@
     render(next.event);
   });
   socket.on("table:say", (payload) => { if (payload.roomId === table?.roomId) say(payload.playerId, payload.text); });
+  socket.on("table:chat", (payload) => {
+    if (payload.roomId !== table?.roomId) return;
+    chat.add(payload.line);
+    // At a 1v1 match nothing else tells the page of a skill, so the line also plays its effect.
+    if (table.duel && payload.line.kind === "skill" && ui.play.offsetParent) magic.playLine(payload.line);
+  });
   socket.on("table:decks", (payload) => {
     if (payload.roomId !== table?.roomId) return;
     decks = payload.decks;
@@ -1011,13 +1189,29 @@
   socket.on("table:closed", (payload) => {
     if (!session || (payload.roomId && payload.roomId !== session.roomId)) return;
     backToLobby();
-    showToast(t(payload.reason === "replaced" ? "multi.replaced" : "multi.broken"), "error");
+    const why = `watch.closed.${payload.reason}`;
+    if (window.OverlimitI18n.has(why)) showToast(t(why), "info");
+    else showToast(t(payload.reason === "replaced" ? "multi.replaced" : "multi.broken"), "error");
   });
   socket.on("connect", resumeTable);
   socket.on("disconnect", () => { if (isPlaying()) renderDock(); });
 
   window.OverlimitMultiTable = {
     join: joinTable,
+    offerToWatch,
+    openDuelCreate() {
+      draft.watch = false;
+      syncDraft();
+      setModalVisible(duelModal, true);
+      $("btn-duel-create").focus({ preventScroll: true });
+    },
+    /** What the 1v1 waiting room shows about the spectator seats. */
+    renderDuelGallery(root, gallery, host) {
+      window.OverlimitGallery.renderBox(root, gallery, {
+        host, me: state.playerId, watching: false, ask, onMove: leaveDuelSeat,
+        canMove: gallery?.watchers.length < gallery?.seats && (gallery.open || host),
+      });
+    },
     /** Picks up the saved seat without asking the server, for the layout check. */
     adoptSession() { session = readSession(); },
     get playing() { return isPlaying(); },
@@ -1025,6 +1219,7 @@
     relocalize() {
       syncDraft();
       if (!table) return;
+      chat.relocalize();
       pods.clear();
       ui.seats.textContent = "";
       render(null);

@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { GAME_MODE, normalizeGameMode } = require("./gameModes");
+const { Gallery } = require("./gallery");
 const { SKILL_MODE, normalizeSkillMode, isSkillEnabled } = require("./skillModes");
 const {
   getPublicSkillSummary,
@@ -121,6 +122,7 @@ class RoomManager {
       presentationBarrierTimer: null,
       presentationBarrierRelease: null,
       presentationBarrierSeq: 0,
+      gallery: new Gallery(),
     };
     const fixedGameMode = normalizeGameMode(gameMode);
     const fixedSkillMode = normalizeSkillMode(skillMode);
@@ -153,8 +155,7 @@ class RoomManager {
     if (room.handNo > 0 || !["waiting", "drafting"].includes(room.phase)) {
       return { ok: false, error: "对局开始后不能修改密码" };
     }
-    const host = room.players[0];
-    if (!host || host.playerId !== player.playerId) {
+    if (room.ownerPlayerId !== player.playerId) {
       return { ok: false, error: "仅房主可设置房间密码" };
     }
     const next = typeof password === "string" ? password.trim() : "";
@@ -310,15 +311,17 @@ class RoomManager {
 
   updateOwner(room, excludedPlayerId = null) {
     if (!room) return null;
+    const { watchers } = room.gallery;
     if (
-      room.players.some(
+      [...room.players, ...watchers].some(
         (p) => p.playerId === room.ownerPlayerId && p.playerId !== excludedPlayerId
       )
     ) {
       return room.ownerPlayerId;
     }
     const eligible = room.players.filter((p) => p.playerId !== excludedPlayerId);
-    const nextOwner = eligible.find((p) => !p.isBot) || eligible[0] || null;
+    // A person at the table, then one beside it.
+    const nextOwner = eligible.find((p) => !p.isBot) || watchers[0] || eligible[0] || null;
     room.ownerPlayerId = nextOwner?.playerId || null;
     return room.ownerPlayerId;
   }
@@ -326,6 +329,7 @@ class RoomManager {
   destroyRoom(roomId) {
     const room = this.getRoom(roomId);
     if (!room) return null;
+    this.onDestroy?.(room);
     if (room.rematch?.timer) {
       clearTimeout(room.rematch.timer);
       room.rematch.timer = null;
@@ -381,7 +385,8 @@ class RoomManager {
 
     room.players.splice(playerIndex, 1);
     this.updateOwner(room);
-    const destroyed = room.players.length === 0 || room.players.every((p) => p.isBot);
+    // Whoever hosts from a spectator seat keeps the room open.
+    const destroyed = room.players.every((p) => p.isBot) && !room.gallery.watchers.length;
     if (destroyed) this.destroyRoom(room.roomId);
 
     this.logger.info("ROOM", "玩家离开房间", { roomId: room.roomId, playerId: player.playerId });

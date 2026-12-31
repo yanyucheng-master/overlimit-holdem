@@ -12,6 +12,7 @@ const INPUT_LIMITS = Object.freeze({
   reconnectToken: 128,
   skillId: 64,
   requestId: 64,
+  chat: 120,
 });
 
 function readText(value, { label, max, required = false, uppercase = false } = {}) {

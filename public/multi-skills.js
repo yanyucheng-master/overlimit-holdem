@@ -14,7 +14,9 @@
   const MARKS_KEY = "overlimit_table_marks_v1";
   const TARGETED = new Set(["INTEL_ONE", "CLAIRVOYANCE", "NULLIFICATION", "SIDE_BET", "BOUNTY", "DESTINY", "CHEAT"]);
 
-  const copy = (id, field) => t(`multi.sk.${id}.${field}`);
+  // The 1v1 skills have their own texts, also where the name is the same.
+  let duel = false;
+  const copy = (id, field) => (duel ? skillCopy(id, field === "text" ? "shortDescription" : field) : t(`multi.sk.${id}.${field}`));
   const skillName = (id) => copy(id, "name");
   const names = (ids) => (ids.length ? listJoin(ids.map(skillName)) : t("multi.none"));
   const cardOf = (code) => ({ code, suit: code[0], rank: code[1], value: "23456789TJQKA".indexOf(code[1]) + 2 });
@@ -111,11 +113,11 @@
       const gained = magic.gains.reduce((sum, gain) => sum + gain.amount, 0);
       ui.gain.textContent = gained ? t("multi.gain", { amount: gained }) : "";
 
-      const signature = [currentLocale(), magic.guard, socket.connected, ...skills.map((skill) => [skill.id, skill.left, skill.usable, skill.why])].join("|");
+      const signature = [currentLocale(), table().you, duel, magic.guard, socket.connected, ...skills.map((skill) => [skill.id, skill.left, skill.usable, skill.why])].join("|");
       if (ui.bar.dataset.signature !== signature) {
         ui.bar.dataset.signature = signature;
         ui.bar.replaceChildren(...skills.map(skillTile));
-        if (!skills.length) ui.bar.append(make("p", "mt-skill-none", t("multi.noSkills")));
+        if (!skills.length) ui.bar.append(make("p", "mt-skill-none", t(table().watcher && table().gallery.secret ? "watch.noneKnown" : "multi.noSkills")));
       }
       const bigs = magic.big.join();
       if (ui.big.dataset.signature !== bigs + currentLocale()) {
@@ -135,12 +137,13 @@
       const node = make("span", "skill-use-name");
       const short = `multi.sk.${id}.tile`;
       node.append(make("span", "", skillName(id)));
-      node.dataset.tile = window.OverlimitI18n.has(short) ? t(short) : skillName(id);
+      node.dataset.tile = !duel && window.OverlimitI18n.has(short) ? t(short) : skillName(id).replace(/ Protocol$|^协议[^\u4e00-\u9fff]*/, "");
       return node;
     }
 
-    const whyNot = (skill) => t(`multi.why.${skill.why}`);
-    const leftText = (skill) => (skill.left > 1 ? t("multi.skillLeft", { count: skill.left }) : t("multi.leftLast"));
+    // To a spectator the tiles say what a player holds, not what can be pressed.
+    const whyNot = (skill) => (table().watcher ? skill.passive && t("multi.passive") : t(`multi.why.${skill.why}`));
+    const leftText = (skill) => (skill.left == null ? "" : skill.left > 1 ? t("multi.skillLeft", { count: skill.left }) : t("multi.leftLast"));
 
     function skillTile(skill) {
       const slot = paintSkill(make("div", "skill-slot"), skill.id);
@@ -155,10 +158,10 @@
       art.innerHTML = icon(skill.id);
       button.append(art, nameTag(skill.id));
       if (!skill.passive) button.append(make("span", "skill-use-cost", String(skill.cost)));
-      button.append(make("span", "mt-skill-left", String(skill.left)));
+      if (skill.left != null) button.append(make("span", "mt-skill-left", String(skill.left)));
       const state = guarding ? t(`multi.guard.${guarding}`) : skill.usable ? t("multi.use") : whyNot(skill);
-      button.title = listJoin([state, leftText(skill)]);
-      button.setAttribute("aria-label", `${skillName(skill.id)}, ${button.title}`);
+      button.title = listJoin([state, leftText(skill)].filter(Boolean));
+      button.setAttribute("aria-label", [skillName(skill.id), button.title].filter(Boolean).join(", "));
       button.addEventListener("click", () => press(skill.id));
       const about = make("button", "skill-zoom-button");
       about.type = "button";
@@ -173,7 +176,8 @@
     function press(id) {
       const skill = mine(id);
       if (!skill) return;
-      if (id === "TOP_SECRET" && table().magic.guard === "armed" && table().seats[table().you].cards.length && table().phase !== "hand_end") openDialog(id);
+      if (table().watcher) openDialog(id, true);
+      else if (id === "TOP_SECRET" && table().magic.guard === "armed" && table().seats[table().you].cards.length && table().phase !== "hand_end") openDialog(id);
       else if (skill.usable && !TARGETED.has(id)) use(id);
       else openDialog(id);
     }
@@ -213,14 +217,14 @@
       open.wasUsable = skill.usable && !open.onlyRead;
       const { magic } = table();
       // Only what the choice depends on: a clock or a bet elsewhere must not rebuild the buttons.
-      const signature = JSON.stringify([currentLocale(), open.own, open.onlyRead, skill, magic.energy, magic.guard, me().cards, table().board, table().seats.map((seat) => [isLive(seat), seat.name])]);
+      const signature = JSON.stringify([currentLocale(), table().you, open.own, open.onlyRead, skill, magic.energy, magic.guard, me().cards, table().board, table().seats.map((seat) => [isLive(seat), seat.name])]);
       if (ui.targetBody.dataset.signature === signature) return;
       ui.targetBody.dataset.signature = signature;
       paintSkill(ui.targetBadge, id).innerHTML = icon(id);
       ui.targetTitle.textContent = skillName(id);
       ui.targetText.textContent = copy(id, "text");
       const cost = skill.passive ? t("multi.passive") : skill.holeCost ? t("multi.costOr", { a: skill.cost, b: skill.holeCost }) : t("multi.cost", { cost: skill.cost });
-      ui.targetFacts.textContent = listJoin([cost, leftText(skill), !skill.passive && !skill.usable && whyNot(skill)].filter(Boolean));
+      ui.targetFacts.textContent = listJoin([cost, leftText(skill), !skill.passive && !skill.usable && !table().watcher && whyNot(skill)].filter(Boolean));
       const parts = open.wasUsable ? choices(id) : id === "TOP_SECRET" && !open.onlyRead && magic.guard === "armed" ? [guardSwitch()] : [];
       ui.targetBody.replaceChildren(...parts);
     }
@@ -247,7 +251,8 @@
       });
     }
 
-    const rivals = () => table().seats.map((seat, index) => ({ seat, index })).filter(({ seat, index }) => index !== table().you && isLive(seat));
+    const rivalsOf = (own) => table().seats.map((seat, index) => ({ seat, index })).filter(({ seat, index }) => index !== own && isLive(seat));
+    const rivals = () => rivalsOf(table().you);
 
     function seatChoices(list, onPick) {
       return list.map(({ seat, index }) => choice("mt-choice-seat", [
@@ -332,7 +337,7 @@
     }
 
     /** Not for players who are out, nor once you may see everything. */
-    const canMark = (seat) => Boolean(seat?.magic && !seat.magic.skills && seat !== me() && seat.status !== "out" && !seat.place && table().phase !== "game_over");
+    const canMark = (seat) => Boolean(!table().duel && seat?.magic && !seat.magic.skills && seat !== me() && seat.status !== "out" && !seat.place && table().phase !== "game_over");
 
     function toggleGuess(seat, id) {
       const kept = guessesOf(seat);
@@ -416,18 +421,20 @@
 
     // —— What lies on the table ——
 
+    const markText = (id, name = "") => (window.OverlimitI18n.has(`multi.mark.${id}`) && !duel ? t(`multi.mark.${id}`, { name }) : skillName(id));
+
     function renderEffects() {
       const { marks } = me().magic;
       const { sideBet } = table().magic;
       const shown = table().phase === "hand_end" || table().phase === "draft" ? [] : marks;
-      const signature = [currentLocale(), sideBet?.seat, ...shown].join("|");
+      const signature = [currentLocale(), duel, sideBet?.seat, ...shown].join("|");
       if (ui.effects.dataset.signature === signature) return;
       ui.effects.dataset.signature = signature;
       ui.effects.replaceChildren(...shown.map((id) => {
         const chip = paintSkill(make("span", "effect-chip"), id);
         chip.dataset.mark = id;
         chip.innerHTML = icon(id);
-        chip.append(make("span", "", t(`multi.mark.${id}`, { name: id === "SIDE_BET" && sideBet ? nameOf(sideBet.seat) : "" })));
+        chip.append(make("span", "", markText(id, id === "SIDE_BET" && sideBet ? nameOf(sideBet.seat) : "")));
         chip.setAttribute("role", "listitem");
         return chip;
       }));
@@ -450,7 +457,7 @@
       }
       const read = show ? table().magic?.reads.filter((entry) => entry.target === index).at(-1) || (magic.skills && { energy: magic.energy, skills: magic.skills, used: [] }) : null;
       const guessed = show && !read ? guessesOf(seat).map((guess) => guess.id) : [];
-      const signature = show ? JSON.stringify([currentLocale(), magic.count, magic.marks, magic.energy, magic.known, guessed, read]) : "";
+      const signature = show ? JSON.stringify([currentLocale(), duel, magic.count, magic.marks, magic.energy, magic.known, guessed, read]) : "";
       if (node.dataset.signature === signature) return;
       node.dataset.signature = signature;
       node.replaceChildren();
@@ -467,7 +474,7 @@
       };
       const facts = make("span", "mt-read");
       facts.innerHTML = window.OverlimitIcons.ui("bolt");
-      facts.append(make("b", "", String((read || magic).energy)), ...(read ? read.skills.map((id) => sign(id, "")) : []));
+      facts.append(make("b", "", String((read || magic).energy)), ...(read ? read.skills.map((id) => sign(id, duel && magic.marks.includes(id) ? "is-on" : "")) : []));
       facts.title = read ? t("multi.read", { energy: read.energy, skills: names(read.skills), used: names(read.used) }) : t("multi.energyShown", { energy: magic.energy });
       facts.setAttribute("role", "img");
       facts.setAttribute("aria-label", facts.title);
@@ -488,7 +495,8 @@
           node.append(pips);
         }
       }
-      magic.marks.forEach((id) => node.append(sign(id, "mt-magic-mark", t(`multi.mark.${id}`, { name: "" }).trim())));
+      // In a 1v1 match what is in effect is always one of the skills already shown.
+      if (!duel) magic.marks.forEach((id) => node.append(sign(id, "mt-magic-mark", markText(id).trim())));
     }
 
     /** Cards of the board to come that you have seen, and cards that no longer count. */
@@ -610,7 +618,7 @@
     /** What the scene of a skill draws with; only facts from the event itself. */
     function sceneData(event) {
       const board = table().board.map((card) => card.code);
-      const own = me().cards.map((card) => card.code);
+      const own = (table().watcher ? table().seats[event.seat] : me()).cards.map((card) => card.code);
       const swapped = (list, index, code) => list.map((card, at) => (at === index ? code : card));
       switch (event.skill) {
         case "INTEL_ONE": return { zone: event.zone === "board" ? "future" : "opponent", boardIndex: event.index || 0, card: event.card || null };
@@ -636,26 +644,95 @@
     /** A skill that changes one of your cards on the open board is told twice; the private word is the fuller one. */
     function play(event) {
       const you = table().you;
-      const own = event.seat === you;
       const secret = event.type === "own_skill";
+      if (table().watcher) {
+        // They get both versions of a skill told twice, and the fuller one is enough. A secret
+        // skill looks to them as it does to its owner.
+        if (event.skill === "CHEAT" && !secret) return;
+        const other = event.target != null && event.target !== event.seat ? event.target : rivalsOf(event.seat)[0]?.index ?? you;
+        const near = secret || event.seat === you ? { self: event.seat, opponent: other } : { self: other, opponent: event.seat };
+        show(event, near, secret ? event.seat : you, secret);
+        return;
+      }
+      const own = event.seat === you;
       if (own && event.skill === "CHEAT" && !secret) return;
       const other = event.target != null ? event.target : own ? rivals()[0]?.index : you;
       const sides = own ? { self: you, opponent: other ?? you } : { self: other === event.seat ? you : other, opponent: event.seat };
-      const data = sceneData(event);
+      show(event, sides, you, secret);
+    }
+
+    function show(event, sides, viewer, secret) {
+      showScene(event, sides, viewer, secret, sceneData(event), sentence(event));
+    }
+
+    function showScene(event, sides, viewer, secret, data, words) {
       const variant = event.refund && event.skill === "RETREAT" ? "return" : data.mode || data.zone || "default";
       const played = manager()?.play({
-        eventId: `${table().handId}:${table().seq}:${event.skill}:${event.seat}:${secret ? "own" : "all"}`,
-        skillId: event.skill, casterId: `seat${event.seat}`, viewerId: `seat${you}`, handId: table().handId,
+        eventId: event.eventId || `${table().handId}:${table().seq}:${event.skill}:${event.seat}:${secret ? "own" : "all"}`,
+        skillId: event.skill, casterId: `seat${event.seat}`, viewerId: `seat${viewer}`, handId: table().handId,
         status: event.status || "SUCCESS", audience: secret ? "self" : "public", disclosure: secret ? "self" : "public", revealIdentity: true,
-        seats: sides, data, variant, plateTitle: skillName(event.skill), effectLabel: sentence(event),
+        seats: sides, data, variant, plateTitle: skillName(event.skill), effectLabel: words,
         targetElement: null,
       });
       // The plate goes by; with the effects crowded out, say it in words.
-      if (!played) showToast(`${skillName(event.skill)}: ${sentence(event)}`, "info");
+      if (!played) showToast(words ? `${skillName(event.skill)}: ${words}` : skillName(event.skill), "info");
+    }
+
+    // —— For the chat of the spectators ——
+
+    /** Who did what, in one line: { skill, text }. Seats may have changed hands since, so the line brings its names. */
+    function describe(line) {
+      const who = (seat) => (line.bots?.[seat] ? t("multi.botName", { n: line.bots[seat] }) : line.names[seat]);
+      const { skill } = line;
+      const called = (id) => (line.duel ? skillCopy(id, "name") : t(`multi.sk.${id}.name`));
+      const all = line.names.map((_name, seat) => who(seat));
+      if (line.kind === "pick") return { skill, text: t("watch.pick", { name: who(line.seat), skill: called(skill) }) };
+      if (line.kind === "settle") return { text: resultLines(line.lines, all).join(currentLocale() === "en-US" ? "; " : "；") };
+      if (line.kind === "effects") {
+        const facts = line.effects.map((effect) => `${who(effect.seat)} ${called(effect.skill)} ${effect.factor ? `×${effect.factor}` : `+${amount(effect.amount)}`}`);
+        return { text: t("watch.settle", { facts: listJoin(facts) }) };
+      }
+      const key = { SUCCESS: line.passive ? "triggered" : "used", FAILED: "failed", COUNTERED: "countered" }[line.status] || "triggered";
+      const text = t(`watch.${key}`, { name: who(line.seat), skill: called(skill) });
+      const facts = line.status === "FAILED" || line.status === "COUNTERED" ? [] : factsOf(line, who);
+      return { skill, text: facts.length ? t("watch.with", { line: text, facts: listJoin(facts) }) : text };
+    }
+
+    function factsOf(line, who) {
+      const { skill, target } = line;
+      const list = (value) => [value].flat().filter(Boolean).map(cardText).join(" ");
+      const cards = list(line.cards && typeof line.cards[0] === "object" ? line.cards.map((entry) => entry.card) : line.cards || line.card);
+      const facts = [];
+      if (line.zone === "hole" && (line.duel || target != null)) facts.push(t("watch.holeOf", { name: who(line.duel ? 1 - line.seat : target) }));
+      else if (line.zone === "board" && line.index != null && !line.from) facts.push(t("watch.board", { n: line.index + 1 }));
+      else if (target != null) facts.push(t(skill === "SIDE_BET" ? "watch.bet" : "watch.target", { name: who(target) }));
+      if (line.from && line.to) facts.push(t("watch.swap", { from: list(line.from), to: list(line.to) }));
+      else if (skill === "DESTINY" && cards) facts.push(t("watch.river", { card: cards }));
+      else if (skill === "INTEL_ONE" && cards) facts.push(t("watch.saw", { card: cards }));
+      else if (cards) facts.push(cards);
+      if (line.refund && skill === "RETREAT") facts.push(t("watch.back", { amount: amount(line.refund) }));
+      if (line.amount) facts.push(t("watch.chips", { amount: amount(line.amount) }));
+      if (line.energy && line.duel) facts.push(t("watch.energy", { amount: line.energy }));
+      return facts;
+    }
+
+    /** The effect of a skill at a 1v1 match, drawn from its line. The words are those of the chat. */
+    function playLine(line) {
+      if (line.status !== "SUCCESS" || line.passive) return;
+      const { skill, seat } = line;
+      const [card] = line.cards || [];
+      const data = skill === "INTEL_ONE" ? { zone: line.zone === "board" ? "future" : "opponent", boardIndex: line.index || 0, card }
+        : skill === "NULLIFICATION" ? (line.zone === "hole" ? { mode: "hole" } : { mode: "board", boardIndex: line.index, card: table().board[line.index]?.code || null })
+          : skill === "DESTINY" ? { card } : skill === "RESTART" ? { from: line.from, to: line.to } : skill === "CLAIRVOYANCE" ? { energy: table().seats[1 - seat].magic?.energy, events: 0 } : null;
+      // Swapping a card is drawn from both rows as they were before, which this page no longer has.
+      if (skill === "CHEAT") return;
+      showScene({ skill, seat, eventId: `${table().handId}:line:${line.n}`, status: "SUCCESS" }, { self: seat, opponent: 1 - seat }, seat, true, data || {}, [nameOf(seat), ...factsOf(line, (at) => nameOf(at))].join(" · "));
     }
 
     const api = {
       clockOffset: 0,
+      describe,
+      playLine,
       resultLines,
       renderSeat,
       renderBoard,
@@ -663,9 +740,13 @@
       play,
       /** The parts that belong to you. Called with every state. */
       render() {
+        if (duel !== Boolean(table().duel)) {
+          duel = Boolean(table().duel);
+          if (duel) ensureSkillCatalog().then(() => { if (table()?.duel) api.render(); });
+        }
         const on = Boolean(table().magic) && table().phase !== "game_over";
-        document.documentElement.classList.toggle("mt-has-skills", on && !me().place);
-        ui.box.classList.toggle("hidden", !on || Boolean(me().place));
+        document.documentElement.classList.toggle("mt-has-skills", on && (table().watcher || !me().place));
+        ui.box.classList.toggle("hidden", !on || (Boolean(me().place) && !table().watcher));
         // A new match starts with a clean sheet, also at the same table.
         if (guesses.roomId && (table().phase === "waiting" || guesses.roomId !== table().roomId)) forgetGuesses();
         renderDraft();

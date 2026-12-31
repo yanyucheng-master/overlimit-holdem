@@ -218,6 +218,7 @@ async function exercise(page, sample) {
   await lobby.selectLobbyMode(page, "standard", "off");
   const create = '#screen-auth [data-room-action="create"]';
   evidence.independentAction = await press(page, create);
+  await page.locator("#btn-duel-create").click();
   await page.waitForSelector("#screen-wait.active");
   assert.ok((await page.locator("#wait-room-id").textContent()).trim().length >= 6);
   evidence.directEntry = true;

@@ -96,8 +96,9 @@
 
   function multiCue(table, keeper = null) {
     if (!table || table.phase === "waiting") { keeper?.clear(); return LOBBY_CUE; }
-    const me = table.seats?.[table.you];
-    if (table.phase === "game_over") return resultCue(me?.place === 1, table.roomId, table.handId);
+    // A spectator borrows a seat to look from, but wins and loses with nobody.
+    const me = table.watcher ? null : table.seats?.[table.you];
+    if (table.phase === "game_over") return resultCue(table.watcher || me?.place === 1, table.roomId, table.handId);
     if (table.skip?.on) return score("daily");
     if (table.phase === "draft") return score("draft", "draft:" + scope(table.roomId, table.handNo));
     const live = Boolean(table.handId && !table.result && table.phase !== "hand_end");

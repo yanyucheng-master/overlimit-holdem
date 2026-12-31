@@ -103,6 +103,8 @@ class GameEngine {
     this.commitmentFactory = commitmentFactory;
     this.ai = ai;
     this.skillEngine = new SkillEngine({ gameEngine: this });
+    /** The spectator seats, see duelGallery.js. Set by the server; the rules work without. */
+    this.gallery = null;
   }
 
   emitToRoom(room, event, payload) {
@@ -440,6 +442,7 @@ class GameEngine {
 
   storeAndEmitHandResult(room, handResult, { revealAll = false } = {}) {
     this.storeHandResult(room, handResult);
+    this.gallery?.resultReady(room);
     this.emitHandResult(room, handResult, { revealAll });
   }
 
@@ -704,6 +707,8 @@ class GameEngine {
           : null,
       players: this.getViewPlayers(room, viewer),
       hasPassword: Boolean(room.password),
+      hostId: room.ownerPlayerId,
+      gallery: this.gallery?.viewOf(room) || null,
     };
     if (isSkillEnabled(room.skillMode)) {
       snapshot.skillState = getPublicRoomSkillSnapshot(room, viewer);
@@ -782,6 +787,13 @@ class GameEngine {
       }
       this.emitToPlayer(viewer, "action_made", payload);
     });
+    if (action === "win_by_fold") return;
+    const last = room.history.at(-1);
+    const { raised = false, to = 0 } = last?.type === "action" && last.playerId === playerId ? last : {};
+    this.gallery?.send(room, {
+      type: "action", seat: room.players.findIndex((player) => player.playerId === playerId),
+      action: action === "retreat" ? "fold" : action, raised, paid: amount || 0, to, ...(allInFx ? { allInFx } : {}),
+    });
   }
 
   broadcastRoomState(room) {
@@ -793,6 +805,7 @@ class GameEngine {
         });
       }
     });
+    this.gallery?.send(room);
   }
 
   resetRoomForRematch(room) {
@@ -869,6 +882,7 @@ class GameEngine {
       room.rematch.timer = null;
     }
     this.emitToRoom(room, "room_closed", { reason });
+    this.gallery?.roomClosed(room, reason);
     this.roomManager.destroyRoom(room.roomId);
   }
 
@@ -903,16 +917,19 @@ class GameEngine {
       active: true,
       accepted: new Set(),
       deadlineAt,
-      timer: setTimeout(() => this.closeRoom(room, "rematch_timeout"), REMATCH_TIMEOUT_MS),
+      // Nobody votes when only bots played; whoever watched them decides, without a clock.
+      timer: this.getRematchPlayers(room).length
+        ? setTimeout(() => this.closeRoom(room, "rematch_timeout"), REMATCH_TIMEOUT_MS) : null,
     };
     room.lastGameOverPayload = gameOverPayload;
-    if (typeof room.rematch.timer.unref === "function") room.rematch.timer.unref();
+    room.rematch.timer?.unref?.();
 
     this.emitToRoom(room, "game_over", {
       ...gameOverPayload,
       loadouts: gameOverPayload.loadouts || this.buildLoadoutReveal(room),
       rematch: this.buildRematchPayload(room),
     });
+    this.gallery?.send(room, { type: "game_over" });
     this.broadcastRoomState(room);
   }
 
@@ -941,6 +958,33 @@ class GameEngine {
       this.startHand(room);
     }
     return { ok: true };
+  }
+
+  /** Two bots have finished and their host, in a spectator seat, wants the room back. */
+  reopenForGallery(room) {
+    if (room.phase !== "game_over") return { ok: false, error: "not_over" };
+    if (!room.players.every((player) => player.isBot)) return { ok: false, error: "not_host" };
+    this.resetRoomForRematch(room);
+    room.botsMayStart = false;
+    this.broadcastRoomState(room);
+    return { ok: true };
+  }
+
+  /** Two bots only start when the host says so: every move of an AI player costs money. */
+  startBots(room) {
+    if (room.phase !== "waiting" || room.handNo > 0) return { ok: false, error: "started" };
+    if (room.players.length !== 2) return { ok: false, error: "need_two" };
+    if (!room.players.every((player) => player.isBot)) return { ok: false, error: "wait_players" };
+    room.botsMayStart = true;
+    this.tryStartGame(room);
+    return { ok: true };
+  }
+
+  /** Two bots stopped because nobody was left to watch; somebody is back. */
+  resumeIdle(room) {
+    if (!room.idle) return;
+    room.idle = false;
+    this.emitTurn(room);
   }
 
   noteFinalLoanDisconnect(room, player) {
@@ -982,7 +1026,7 @@ class GameEngine {
       if (humans.some((p) => !p.socketId)) return;
     } else if (humans.length === 1 && bots.length === 1) {
       if (!humans[0].socketId) return;
-    } else {
+    } else if (!room.botsMayStart) {
       return;
     }
 
@@ -1281,6 +1325,7 @@ class GameEngine {
     this.emitPrivateHandHints(room);
     if (isSkillEnabled(room.skillMode)) this.skillEngine.broadcastSkillState(room);
 
+    this.gallery?.send(room, { type: "hand" });
     this.emitToRoom(room, "community_cards", { cards: room.communityCards, phase: room.phase });
     this.broadcastRoomState(room);
     if (!this.runoutToShowdownIfAllIn(room)) this.emitTurn(room);
@@ -1693,6 +1738,7 @@ class GameEngine {
       phase: room.phase,
       nullifiedCommunityCardIds: [...(getPublicRoomSkillSnapshot(room).nullifiedCommunityCardIds || [])],
     });
+    this.gallery?.send(room, { type: "street", phase: room.phase });
     if (isSkillEnabled(room.skillMode)) this.skillEngine.onCardsDealt(room, nextPhase);
     if (isSkillEnabled(room.skillMode)) this.skillEngine.broadcastSkillState(room);
     this.broadcastRoomState(room);
@@ -1943,6 +1989,7 @@ class GameEngine {
       player.hasActed = false;
       if (!player.isBot && !player.socketId) this.noteFinalLoanDisconnect(room, player);
     });
+    this.gallery?.sendResult(room);
     this.broadcastRoomState(room);
 
     const handId = room.handId;
@@ -2063,7 +2110,7 @@ class GameEngine {
         model: bot.aiModel?.id,
         character: bot.aiCharacter,
         locale: room.locale,
-        live: live && room.players.some((player) => !player.isBot && player.socketId),
+        live: live && (room.players.some((player) => !player.isBot && player.socketId) || Boolean(this.gallery?.isWatched(room))),
       });
       if (stale()) return;
       if (decision.say) this.emitToRoom(room, "bot_say", { playerId: bot.playerId, text: decision.say });
@@ -2122,6 +2169,11 @@ class GameEngine {
       if (room.currentPlayerIndex !== botIndex) return;
       const bot = room.players[botIndex];
       if (!bot || bot.playerId !== botId || !bot.isBot || bot.status !== "active" || bot.isAllIn) return;
+      if (this.gallery && !this.gallery.isWatched(room) && room.players.every((player) => player.isBot)) {
+        room.idle = true;
+        this.clearActionTimer(room);
+        return;
+      }
       if (bot.aiModel && this.ai) {
         this.askAiPlayer(room, botIndex);
         return;

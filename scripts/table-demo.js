@@ -12,6 +12,8 @@ function install() {
   const feed = (name, payload) => socket.listeners(name).forEach((handler) => handler({ roomId: ROOM, ...payload }));
   // The longest name there can be, unless a picture asks for a nicer one.
   let names = ["Yanyu", "WWWWWWWWWWWWWWWW"], bot = false;
+  // Three people watch, unless a picture is taken for the tutorial.
+  const gallery = { open: true, secret: true, seats: 3, watchers: ["WWWWWWWWWWWWWWWW", "夜鸦", "Midnight Raven"].map((name, index) => ({ playerId: `W${index}`, name, online: true })) };
   let count = 0;
 
   function table(changes = {}) {
@@ -33,7 +35,7 @@ function install() {
     if (now.skill === "abyss") {
       feed("skill:state", { skillMode: "abyss", room: skillState, players: [], self: { equippedSkillIds: now.equipped, loadoutConfirmed: true, buildStatus: "CONFIRMED", abyssEnergy: now.energy, visibleAbyssEnergy: now.energy, energyCap: 8, skillUsesThisHand: {}, skillUsesThisGame: {}, skillEventsThisHand: 0, lockedThisHand: false, topSecretState: now.equipped.includes("TOP_SECRET") ? "ARMED" : null, topSecretCanDisarm: true, loan: { state: "AVAILABLE", borrowingLocked: false, chipDebt: 0, energyDebt: 0, tranches: [] }, ...now.self } });
     }
-    feed("room_state", { gameMode: now.mode, skillMode: now.skill, phase, handNo: 3, handId, pot: now.pot, currentBet, dealer: now.dealer === "me" ? ME : FOE, activePlayerId: who, turnId, actionDeadline: who ? deadline : null, presentationBarrier: null, communityCards: now.board.map(card), chipViewHidden: now.hidden, skillState, nullifiedCommunityCardIds: [], players: [player(0, { skills: skills(now.energy, [], []) }), player(1, { skills: skills(now.foeEnergy, now.foeEffects, now.known) })] });
+    feed("room_state", { gameMode: now.mode, skillMode: now.skill, phase, handNo: 3, handId, pot: now.pot, currentBet, dealer: now.dealer === "me" ? ME : FOE, activePlayerId: who, turnId, actionDeadline: who ? deadline : null, presentationBarrier: null, gallery: now.names ? null : gallery, communityCards: now.board.map(card), chipViewHidden: now.hidden, skillState, nullifiedCommunityCardIds: [], players: [player(0, { skills: skills(now.energy, [], []) }), player(1, { skills: skills(now.foeEnergy, now.foeEffects, now.known) })] });
     feed("hand_hint", { handName: now.handName, category: now.category, bestFive: now.best.map(card) });
     if (who) feed("player_turn", { playerId: who, handId, turnId, validActions: who === ME ? now.valid || ["fold", toCall ? "call" : "check", "raise", "allin"] : [], minRaise: currentBet + Math.max(50, toCall), maxBet: now.chips[0] + now.bets[0], toCall, actionDeadline: deadline, endgameWindow: now.endgame });
     showScreen("game");

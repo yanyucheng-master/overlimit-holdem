@@ -226,7 +226,7 @@ try {
       await lobby.selectLobbyMode(page, "overdrive", "abyss");
       check(await page.locator("#lobby-loadout").getAttribute("class").then((value) => value.includes("is-ready")), false, "invalid row does not imply ready");
       if (reason === "empty" && action === "match") await capture(page, "desktop-skill-invalid");
-      await page.locator(`[data-room-action="${action}"]`).click();
+      await lobby.pressLobbyAction(page, action);
       await page.locator("#screen-skill-lab.active").waitFor();
       check(await page.evaluate(() => window.__lobbyOutgoing), [], "invalid loadout sends no room/match request");
       check(await page.evaluate(() => state.pendingRoomAction), { type: action, gameMode: "overdrive", skillMode: "abyss" }, "original continuation is retained");
@@ -246,7 +246,7 @@ try {
 
   for (const action of Object.keys(actionEvents)) await scenario(`catalog-pending-${action}`, { catalogGate: true }, async (page, context, release) => {
     await lobby.selectLobbyMode(page, "standard", "abyss");
-    await page.locator(`[data-room-action="${action}"]`).click();
+    await lobby.pressLobbyAction(page, action);
     check(await page.evaluate(() => window.__lobbyOutgoing), [], "unready catalog blocks sending");
     check(await page.evaluate(() => state.pendingRoomAction?.type), action, "catalog continuation uses existing flow");
     release();

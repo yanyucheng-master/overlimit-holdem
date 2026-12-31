@@ -36,7 +36,7 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
       number: "02",
       title: "游戏模式",
       shortTitle: "游戏模式",
-      keywords: "标准局 高爆局 标准牌堆 强牌 河牌反超 技能关闭 技能开启 多人牌桌 多人技能 抽取 大技能 压轴 押宝 悬赏 亮牌 边池 盲注升级 淘汰赛 standard overdrive skill multiplayer side pot",
+      keywords: "标准局 高爆局 标准牌堆 强牌 河牌反超 技能关闭 技能开启 多人牌桌 多人技能 抽取 大技能 压轴 押宝 悬赏 亮牌 边池 盲注升级 淘汰 旁观席 聊天赛 standard overdrive skill multiplayer side pot",
       content: `
         <p>发牌模式与技能模式相互独立。玩家可分别选择牌堆类型与是否启用技能。</p>
         <section id="rule-mode-standard" data-rule-entry data-rule-entry-title="标准局">
@@ -56,7 +56,7 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
           <h4>多人牌桌（3～6 人）</h4>
           <p>可选标准或高爆，不发放牌型基础奖励。技能默认关闭，建房时可以打开。手册其余章节介绍的是双人对局。</p>
           <ul>
-            <li><strong>赛制：</strong>每人 1000 筹码，输光即出局，打到只剩一人；开赛后不能加入，出局后可以旁观。</li>
+            <li><strong>赛制：</strong>每人 1000 筹码，输光即出局，打到只剩一人；开赛后不能再上桌，出局后可以旁观。</li>
             <li><strong>旁观：</strong>从出局后的下一手起，可以看到所有人的手牌，包括弃掉的牌。房主可以在开赛前关掉这一项，关掉后要等真人全部出局才能看到。真人全部出局后，牌局照常进行，也可以快进到结束。</li>
             <li><strong>盲注：</strong>从 25 / 50 开始，每 8 手涨一级。</li>
             <li><strong>边池：</strong>筹码较少的玩家全下后，只能赢取自己跟得起的部分，其余进入边池，由剩下的玩家争夺。</li>
@@ -64,6 +64,18 @@ const OVERLIMIT_RULEBOOK_V1 = Object.freeze({
             <li><strong>平分：</strong>分不尽的筹码给庄家左手起第一位赢家。</li>
             <li><strong>亮牌：</strong>打到摊牌的玩家亮牌，弃牌的玩家不亮（旁观者除外）；完整牌堆在整场结束后公开，供核对。</li>
             <li><strong>离线：</strong>轮到离线玩家时自动过牌或弃牌，5 分钟未返回由机器人接手；主动离开则立即由机器人接手。</li>
+          </ul>
+        </section>
+        <section id="rule-mode-watch" data-rule-entry data-rule-entry-title="旁观席">
+          <h4>旁观席</h4>
+          <p>好友对局和多人牌桌各有最多 3 个旁观席，不占玩家的座位。快速匹配的对局不能旁观。</p>
+          <ul>
+            <li><strong>进入：</strong>建房时可以选「旁观席」，输入房间号时可以点「旁观」，开赛后也能进来。开赛前可以在牌桌和旁观席之间换。</li>
+            <li><strong>能看到：</strong>所有人的手牌（包括弃掉的）、携带的技能和实时能量。</li>
+            <li><strong>聊天：</strong>旁观席有自己的聊天，技能发动会实时显示在里面。还在打的人收不到任何内容；多人牌桌上，已经出局并且能看所有人手牌的玩家也能参加。</li>
+            <li><strong>公开：</strong>牌桌上一直显示有几个人在旁观、分别是谁。房主可以在开赛前关闭旁观席，或者请人离开。</li>
+            <li><strong>保密模式：</strong>房主可以在开赛前打开，默认关闭。打开后，旁观的人和已经出局的玩家都看不到没有亮出和已经弃掉的手牌，也看不到秘密技能、未公开的构筑和实时能量，只剩机器人时也一样。摊牌亮出的手牌照常能看到。</li>
+            <li><strong>房主旁观：</strong>房主也可以坐旁观席，照样邀请和开局，包括全是机器人或 AI 的对局。没有人在看时，这样的对局会暂停。</li>
           </ul>
         </section>
         <section id="rule-multi-skills" data-rule-entry data-rule-entry-title="多人牌桌的技能">

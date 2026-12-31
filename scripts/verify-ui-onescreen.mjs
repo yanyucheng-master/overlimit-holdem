@@ -141,6 +141,7 @@ function wordsOf(selector) {
 
 const TABLE = [
   ["bar", ".screen.active .table-bar button, #btn-settings", { press: true, apart: true }],
+  ["spectators", "#game-watchers"],
   ["mode", ".table-mode", { words: true }],
   ["opponent", "#opponent-area .player-console"],
   ["opponent's cards", "#opponent-cards .card"],
@@ -186,6 +187,7 @@ const WAIT = [
   ["buttons", "#btn-copy-room, #btn-set-room-password, #input-wait-password", { apart: true }],
   ["seats", ".wait-seat", { apart: true }],
   ["password", "#wait-password-status", { words: true }],
+  ["spectators", "#wait-gallery .switch, #wait-gallery li, #wait-gallery .watch-count, #wait-gallery .watch-move", { apart: true }],
 ];
 const SETTLE = [
   ["title", "#settle-verdict, #settle-detail", { words: true, apart: true }], ["clock", ".settle-countdown"],
@@ -239,7 +241,13 @@ async function screens(size, locale) {
   await lobby.startLobbyAction(page, "standard", "off", "create");
   await page.waitForSelector("#screen-wait.active");
   await page.waitForFunction(() => document.getElementById("wait-room-id").textContent.length === 6);
-  await look(page, `${at} waiting room`, WAIT);
+  await look(page, `${at} waiting room`, WAIT, { scroll: ["#screen-wait .room-scroll"] });
+  // With every spectator seat taken, by the longest names there can be.
+  await page.evaluate(() => {
+    state.gallery = { open: true, secret: true, seats: 3, watchers: ["WWWWWWWWWWWWWWWW", "夜鸦", "MMMMMMMMMMMMMMMM"].map((name, index) => ({ playerId: `W${index}`, name, online: index !== 1 })) };
+    renderState();
+  });
+  await look(page, `${at} waiting room with spectators`, WAIT, { scroll: ["#screen-wait .room-scroll"] });
   await page.click("#btn-back-wait");
   await page.waitForSelector("#screen-auth.active");
   await page.context().close();
@@ -258,7 +266,7 @@ async function dialogs(size, locale) {
     await read(`quick start ${n}`, "#quickstart-modal");
   }
   await page.keyboard.press("Escape");
-  for (const [opener, dialog] of [["#btn-open-rules", "#rules-handbook-modal"], ["#btn-open-join", "#lobby-join-modal"], ["#btn-edit-name", "#nickname-modal"], ["#btn-open-multi", "#mt-create-modal"], ["#btn-settings", "#settings-modal"]]) {
+  for (const [opener, dialog] of [["#btn-open-rules", "#rules-handbook-modal"], ["#btn-open-join", "#lobby-join-modal"], ["#btn-edit-name", "#nickname-modal"], ["#btn-open-multi", "#mt-create-modal"], ['[data-room-action="create"]', "#duel-create-modal"], ["#btn-settings", "#settings-modal"]]) {
     await page.click(opener);
     await page.locator(`${dialog}:not(.hidden)`).waitFor();
     await read(`dialog ${dialog.slice(1)}`, dialog);

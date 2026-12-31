@@ -7,6 +7,7 @@ const { allInShow } = require("../allInFx");
 const { createDeckCommitment } = require("../deckCommitment");
 const { pickBestFive } = require("../handEvaluator");
 const { STYLES, decideLocally } = require("../bots/cardAwareBot");
+const { GalleryDesk } = require("../gallery");
 const betting = require("./betting");
 const { scoreCards } = require("./fastEval");
 const { generateTableOverdrive } = require("./overdriveTable");
@@ -31,10 +32,12 @@ const PAGE_FACTS = Object.fromEntries(Object.values(GAME_MODE).map((mode) => [mo
 
 const isHuman = (seat) => seat.kind === "human" && !seat.left;
 const isOnline = (seat) => isHuman(seat) && Boolean(seat.socketId);
+const isWatcher = (viewer) => viewer.kind === "watcher";
 
 /**
  * Runs a multiplayer table: deals, turns, timers, settlement and elimination. The server is
- * the only judge; a player still in the match is never sent another live hand.
+ * the only judge; a player still in the match is never sent another live hand. The spectator
+ * seats (gallery.js) see everything, and what is said there stays there.
  */
 class TableEngine {
   constructor({
@@ -49,20 +52,35 @@ class TableEngine {
     this.deckFactory = deckFactory;
     this.overdriveDeal = overdriveDeal;
     this.random = random;
+    this.desk = new GalleryDesk({
+      io,
+      logger,
+      ttl: (table) => this.reconnectTtl(table),
+      changed: (table) => { this.tables.updateHost(table); this.sendState(table); },
+      returned: (table) => (table.paused ? this.beginHand(table) : this.sendState(table)),
+      left: (table) => this.afterLeaving(table),
+    });
   }
 
   // —— Sending ——
 
+  /** Everybody whose page is open here, in a seat or beside the table. */
+  audience(table) {
+    return [...table.seats.filter(isOnline), ...table.gallery.online];
+  }
+
   sendState(table, event = null) {
     table.stateSeq += 1;
-    table.seats.forEach((seat) => {
-      if (isOnline(seat)) this.io.to(seat.socketId).emit("table:state", this.snapshot(table, seat, event));
+    this.audience(table).forEach((viewer) => {
+      this.io.to(viewer.socketId).emit("table:state", this.snapshot(table, viewer, event));
     });
   }
 
-  /** Something only this seat may know about. The others get no message at all, not even an empty one. */
+  /** Something only this seat may know about, and the spectator seats. The others get no message at all, not even an empty one. */
   sendPrivately(table, seat, event) {
     if (isOnline(seat)) this.io.to(seat.socketId).emit("table:state", this.snapshot(table, seat, event));
+    if (table.gallery.secret) return;
+    table.gallery.online.forEach((watcher) => this.io.to(watcher.socketId).emit("table:state", this.snapshot(table, watcher, event)));
   }
 
   sendTo(seat, name, payload) {
@@ -70,7 +88,34 @@ class TableEngine {
   }
 
   sendToAll(table, name, payload) {
-    table.seats.filter(isOnline).forEach((seat) => this.sendTo(seat, name, { roomId: table.roomId, ...payload }));
+    this.audience(table).forEach((viewer) => this.sendTo(viewer, name, { roomId: table.roomId, ...payload }));
+  }
+
+  // —— The chat of the spectators ——
+
+  /** The spectator seats, and players who are out and see every hand. Nobody who can still act on what is said. */
+  canChat(table, viewer) {
+    // In a secret match there is nothing to give away, so everybody who is out may join in.
+    return isWatcher(viewer) || this.seesAllHands(table, viewer) || (table.gallery.secret && viewer.status === "out");
+  }
+
+  readers(table) {
+    return this.audience(table).filter((viewer) => this.canChat(table, viewer));
+  }
+
+  say(table, viewer, text) {
+    if (!this.canChat(table, viewer)) return { ok: false, error: "illegal" };
+    this.desk.write(table, { kind: "say", playerId: viewer.playerId, name: viewer.name, text }, this.readers(table));
+    return { ok: true };
+  }
+
+  /**
+   * What a skill did, told as it happens. The names go along: seats can change hands later.
+   * `open`: the whole table knows it anyway. Nothing else is told in a secret match.
+   */
+  report(table, line, open = false) {
+    if (table.gallery.secret && !open) return;
+    this.desk.write(table, { handNo: table.handNo, names: table.seats.map((seat) => seat.name), bots: table.seats.map((seat) => (seat.kind === "bot" ? seat.botNo : 0)), ...line }, this.readers(table));
   }
 
   snapshot(table, viewer, event = null) {
@@ -89,10 +134,12 @@ class TableEngine {
       openHands: table.openHands,
       skillsOn: table.skillsOn,
       draft: this.draftState(table, viewer),
-      magic: table.skillsOn && inHand ? skills.viewOf(table, you) : null,
+      magic: table.skillsOn && inHand ? (you < 0 ? skills.watchView(table, !table.gallery.secret) : skills.viewOf(table, you)) : null,
       ...(table.skillsOn && inHand ? PAGE_FACTS[table.gameMode] : {}),
       watching: inHand && this.seesAllHands(table, viewer),
       skip: this.skipState(table, viewer),
+      gallery: table.gallery.view(),
+      chat: this.canChat(table, viewer),
       hostId: table.hostId,
       aiModels: this.ai?.models || [],
       you,
@@ -123,7 +170,7 @@ class TableEngine {
         legal: turn.index === you ? betting.legalActions(table, you) : null,
       },
       result: table.result,
-      hint: inHand && viewer.cards.length ? this.handHint(table, viewer) : null,
+      hint: inHand && viewer.cards?.length ? this.handHint(table, viewer) : null,
       seats: table.seats.map((seat, index) => ({
         playerId: seat.playerId,
         name: seat.name,
@@ -144,6 +191,9 @@ class TableEngine {
         lastAction: seat.lastAction,
         hasCards: seat.cards.length > 0,
         cards: this.cardsFor(table, seat, viewer),
+        // In a secret match a hand is named when it has been shown down, not a street earlier.
+        ...(you < 0 && inHand && seat.cards.length && (this.seesAllHands(table, viewer) || (table.phase === "hand_end" && table.revealed && betting.isLive(seat)))
+          ? { hint: this.handHint(table, seat) } : {}),
         ...(table.skillsOn && inHand ? { magic: skills.seatViewOf(table, index, you, this.seesAllHands(table, viewer)) } : {}),
       })),
     };
@@ -151,7 +201,7 @@ class TableEngine {
 
   /**
    * A hand is shown to its owner, and to everyone once it is tabled. Folded hands are only ever
-   * shown to players who are out.
+   * shown to players who are out and to the spectator seats.
    */
   cardsFor(table, seat, viewer) {
     if (seat === viewer || (table.revealed && betting.isLive(seat)) || this.seesAllHands(table, viewer)) return seat.cards;
@@ -161,8 +211,12 @@ class TableEngine {
   /**
    * "out" starts with the hand after the one that beat them. Zero chips would not do as a test:
    * a player who is all in has none either. While other people still play, the host decides.
+   * Somebody in a spectator seat has no hand to play and sees everything. A secret match comes
+   * before all of that: there nobody does, not even once only bots are left.
    */
   seesAllHands(table, viewer) {
+    if (table.gallery.secret) return false;
+    if (isWatcher(viewer)) return true;
     return viewer.status === "out" && (table.openHands || !this.peopleLeft(table));
   }
 
@@ -209,14 +263,14 @@ class TableEngine {
 
   /** Only bots and AI players are left, and everyone who is still here asked to skip to the end. */
   isSkipping(table) {
-    const watchers = table.seats.filter(isOnline);
+    const watchers = this.audience(table);
     return watchers.length > 0 && !this.peopleLeft(table) && watchers.every((seat) => seat.skip);
   }
 
   /** What the skip button needs to know, or null while there is nothing to skip. */
   skipState(table, viewer) {
-    if (["waiting", "game_over"].includes(table.phase) || viewer.status !== "out" || this.peopleLeft(table)) return null;
-    const watchers = table.seats.filter(isOnline);
+    if (["waiting", "game_over"].includes(table.phase) || !(isWatcher(viewer) || viewer.status === "out") || this.peopleLeft(table)) return null;
+    const watchers = this.audience(table);
     return { mine: viewer.skip, votes: watchers.filter((seat) => seat.skip).length, needed: watchers.length, on: this.isSkipping(table) };
   }
 
@@ -254,6 +308,7 @@ class TableEngine {
       seat.skip = false;
       seat.style = STYLES[seat.character?.style] || STYLES[BOT_STYLES[Math.floor(this.random() * BOT_STYLES.length)]];
     });
+    table.gallery.watchers.forEach((watcher) => { watcher.skip = false; });
     table.startSeats = table.seats.length;
     table.bigBlindIndex = Math.floor(this.random() * table.seats.length);
     table.draftedFor = 0;
@@ -290,17 +345,24 @@ class TableEngine {
   }
 
   pickForBot(table, seat) {
-    drafts.pick(table, seat, skillBot.chooseOffer(seat.offer, this.random));
+    this.takeOffer(table, seat, skillBot.chooseOffer(seat.offer, this.random));
+  }
+
+  /** The spectators hear what was taken; to the players it stays a number. */
+  takeOffer(table, seat, at) {
+    const id = drafts.pick(table, seat, at);
+    if (id) this.report(table, { kind: "pick", seat: table.seats.indexOf(seat), skill: id });
+    return id;
   }
 
   draftState(table, viewer) {
     if (table.phase !== "draft") return null;
-    return { ...table.draft, offer: viewer.offer, waiting: table.seats.filter((seat) => seat.offer).length };
+    return { ...table.draft, offer: viewer.offer || null, waiting: table.seats.filter((seat) => seat.offer).length };
   }
 
   pickSkill(table, seat, at) {
     if (table.phase !== "draft" || !seat.offer) return { ok: false, error: "not_turn" };
-    const id = Number.isInteger(at) ? drafts.pick(table, seat, at) : null;
+    const id = Number.isInteger(at) ? this.takeOffer(table, seat, at) : null;
     if (!id) return { ok: false, error: "illegal" };
     this.sendState(table, { type: "picked", seat: table.seats.indexOf(seat) });
     this.checkDraft(table);
@@ -320,7 +382,7 @@ class TableEngine {
 
   endDraft(table) {
     table.seats.filter((seat) => seat.offer).forEach((seat) => {
-      drafts.pick(table, seat, Math.floor(this.random() * seat.offer.length));
+      this.takeOffer(table, seat, Math.floor(this.random() * seat.offer.length));
     });
     table.draft = null;
     this.beginHand(table);
@@ -332,7 +394,7 @@ class TableEngine {
       this.gameOver(table);
       return;
     }
-    if (!table.seats.some(isOnline)) {
+    if (!this.audience(table).length) {
       table.paused = true;
       return;
     }
@@ -372,6 +434,9 @@ class TableEngine {
     table.lastRaise = big;
     this.logger.info("TABLE", "新一手", { roomId: table.roomId, handNo: table.handNo, players: alive.length });
     this.sendState(table, { type: "hand", levelUp: Boolean(before && before.level !== table.blinds.level) });
+    if (table.skillsOn) {
+      table.seats.forEach((seat, index) => { if (seat.hand.desperate) this.report(table, { kind: "skill", skill: "DESPERATION", seat: index, status: "TRIGGERED" }, true); });
+    }
     this.later(table, this.step(table, this.timing.DEAL_MS), () => this.advance(table, table.bigBlindIndex));
   }
 
@@ -511,6 +576,7 @@ class TableEngine {
     table.results.push({ ...table.result, names: table.seats.map((seat) => seat.name) });
     if (table.results.length > 60) table.results.shift();
     this.sendState(table, { type: "result" });
+    if (skillLines?.length) this.report(table, { kind: "settle", lines: skillLines }, true);
 
     let wait = showdown ? this.timing.SHOWDOWN_RESULT_MS : this.timing.FOLD_RESULT_MS;
     if (skillLines) wait += Math.min(3, skillLines.length) * this.timing.SKILL_LINE_MS;
@@ -547,7 +613,9 @@ class TableEngine {
     });
     this.logger.info("TABLE", "多人对局结束", { roomId: table.roomId, hands: table.handNo });
     this.sendState(table, { type: "game_over" });
-    this.sendToAll(table, "table:decks", { decks: table.commitments });
+    // The decks name every folded hand. They prove the deal to whoever played; in a secret match nobody else gets them.
+    const entitled = table.gallery.secret ? table.seats.filter(isOnline) : this.audience(table);
+    entitled.forEach((viewer) => this.sendTo(viewer, "table:decks", { roomId: table.roomId, decks: table.commitments }));
   }
 
   /** Back to the waiting room with the same people, bots included. */
@@ -632,7 +700,7 @@ class TableEngine {
       const view = this.viewFor(table, table.turn.index);
       // The API is only for tables where somebody is here to play or watch.
       const decision = await this.ai.decide(view, {
-        model: seat.model?.id, character: seat.character, locale: table.locale, live: table.seats.some(isOnline) && !this.isSkipping(table),
+        model: seat.model?.id, character: seat.character, locale: table.locale, live: this.audience(table).length > 0 && !this.isSkipping(table),
       });
       if (table.turn?.id !== turnId) return;
       seat.aiLive = decision.source === "ai";
@@ -704,6 +772,10 @@ class TableEngine {
     const done = skills.use(table, index, id, target, this.random);
     if (!done.ok) return done;
     this.logger.info("TABLE", "使用技能", { roomId: table.roomId, handNo: table.handNo, playerId: seat.playerId, skill: id, status: done.own.status });
+    if (table.gallery.secret) {
+      if (done.open) this.report(table, { kind: "skill", ...done.open }, true);
+    } else this.report(table, { kind: "skill", ...done.open, ...done.own });
+    done.events.forEach((event) => this.report(table, { kind: "skill", ...event }));
     if (done.open) {
       const { turn } = table;
       if (turn?.index === index && seat.kind === "human") turn.deadline = Math.max(turn.deadline, Date.now() + this.timing.AFTER_SKILL_MS);
@@ -810,6 +882,7 @@ class TableEngine {
     } else if (done.action === "allin" && !this.isSkipping(table) && !table.allInMusic) {
       table.allInMusic = "allin";
     }
+    if (refund) this.report(table, { kind: "skill", skill: "RETREAT", seat: index, status: "TRIGGERED", refund }, true);
     this.sendState(table, {
       type: "action", seat: index, action: done.action, raised: done.raised, paid: done.paid, to: done.to,
       ...(refund ? { refund } : {}), ...(allInFx ? { allInFx } : {}),
@@ -856,16 +929,19 @@ class TableEngine {
 
   // —— People coming and going ——
 
+  reconnectTtl(table) {
+    return table.phase === "waiting" ? this.timing.WAITING_RECONNECT_TTL_MS : this.timing.RECONNECT_TTL_MS;
+  }
+
   disconnect(table, seat) {
     this.note(table, seat, "玩家掉线");
     seat.socketId = null;
     seat.offlineTurns = 0;
-    const ttl = table.phase === "waiting" ? this.timing.WAITING_RECONNECT_TTL_MS : this.timing.RECONNECT_TTL_MS;
     this.tables.clearDisconnectTimer(seat);
     seat.disconnectTimer = setTimeout(() => {
       seat.disconnectTimer = null;
       if (!seat.socketId && this.tables.get(table.roomId) === table) this.leave(table, seat, "offline_timeout");
-    }, ttl);
+    }, this.reconnectTtl(table));
     seat.disconnectTimer.unref?.();
     this.refreshTurn(table, seat);
     if (table.phase === "draft") this.checkDraft(table);
@@ -916,7 +992,7 @@ class TableEngine {
       }
       this.tables.updateHost(table);
     }
-    if (!this.tables.humans(table).length) {
+    if (this.isDeserted(table)) {
       this.tables.destroy(table);
       return;
     }
@@ -925,6 +1001,41 @@ class TableEngine {
     this.sendState(table);
     // The one who left may have been the only one not skipping.
     this.hurryAlong(table);
+  }
+
+  /** No person has a place here any more, neither at the table nor beside it. */
+  isDeserted(table) {
+    return !this.tables.humans(table).length && !table.gallery.watchers.length;
+  }
+
+  /** A spectator seat was given up. */
+  afterLeaving(table) {
+    if (this.tables.get(table.roomId) !== table) return;
+    this.tables.updateHost(table);
+    if (this.isDeserted(table)) {
+      this.tables.destroy(table);
+      return;
+    }
+    this.sendState(table);
+    this.hurryAlong(table);
+  }
+
+  /** Before the match anybody can change between a seat at the table and one beside it. */
+  changePlace(table, person, to) {
+    if (table.phase !== "waiting") return { ok: false, error: "started" };
+    const { gallery } = table;
+    const { playerId, name, token, socketId } = person;
+    if (to === "watch" && !isWatcher(person)) {
+      if (!gallery.open && playerId !== table.hostId) return { ok: false, error: "watch_off" };
+      if (!this.desk.join(table, { playerId, name, token, socketId })) return { ok: false, error: "watch_full" };
+      this.tables.removeSeat(table, person);
+    } else if (to === "play" && isWatcher(person)) {
+      const added = this.tables.addHuman(table, { playerId, name, token, socketId });
+      if (!added.ok) return added;
+      gallery.remove(person);
+    } else return { ok: false, error: "bad_request" };
+    this.sendState(table, { type: "joined" });
+    return { ok: true };
   }
 }
 

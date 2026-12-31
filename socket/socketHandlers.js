@@ -9,9 +9,10 @@ const RATE_LIMITS = Object.freeze({
   action: { limit: 120, windowMs: 10_000 },
   response: { limit: 30, windowMs: 10_000 },
   skill: { limit: 60, windowMs: 10_000 },
+  chat: { limit: 8, windowMs: 10_000 },
 });
 
-function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaking, tables, tableEngine, ai }) {
+function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaking, tables, tableEngine, duelGallery, ai }) {
   io.on("connection", (socket) => {
     function allowRate(bucketName, errorEvent = "action_error") {
       const config = RATE_LIMITS[bucketName];
@@ -155,8 +156,12 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
       socket,
       tables,
       engine: tableEngine,
+      duels: duelGallery,
+      roomManager,
+      gameEngine,
       ai,
       allowRate,
+      enterDuel: enterJoinedRoom,
       leaveOtherRooms: () => {
         cancelMatchmaking();
         removeSocketFromRooms();
@@ -463,7 +468,10 @@ function registerSocketHandlers({ io, roomManager, gameEngine, logger, matchmaki
               (p) => p.isBot || p.socketId || (identity.playerId && p.playerId === identity.playerId)
             )
           : targetRoom.players;
-      if (!reconnectPlayer && effectivePlayers.length >= 2) return emitJoinError("房间已满");
+      if (!reconnectPlayer && effectivePlayers.length >= 2) {
+        const canWatch = duelGallery?.allows(targetRoom) && !duelGallery.desk.refusal(targetRoom);
+        return emitJoinError("房间已满", canWatch ? { code: "ROOM_FULL", roomId: roomId.value } : {});
+      }
 
       multiTable?.leaveTable("join_1v1");
       removeSocketFromRooms({

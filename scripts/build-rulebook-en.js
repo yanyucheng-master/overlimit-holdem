@@ -157,6 +157,18 @@ const SECTIONS = {
           <li><strong>Offline:</strong> an offline player checks or folds automatically. After 5 minutes a bot takes the seat. If a player leaves, a bot takes over at once.</li>
         </ul>
       </section>
+      <section id="rule-mode-watch" data-rule-entry data-rule-entry-title="Spectator seats">
+        <h4>Spectator seats</h4>
+        <p>Friend matches and multiplayer tables have up to 3 spectator seats each, which take no player's place. Quick-match games cannot be watched.</p>
+        <ul>
+          <li><strong>Getting in:</strong> choose the spectator seat when you create a room, or press Watch after entering a room code, also once the match has started. Before it starts you can change between the table and the spectator seats.</li>
+          <li><strong>What they see:</strong> every hand, folded ones included, the skills everybody holds, and live Energy.</li>
+          <li><strong>Chat:</strong> spectators have a chat of their own, which also reports every skill as it is used. Nobody who is still playing receives any of it. At multiplayer tables, players who are out and may see all hands can join in.</li>
+          <li><strong>In the open:</strong> the table always shows how many people watch, and who. Before the match the host can close the spectator seats or ask somebody to leave.</li>
+          <li><strong>Secret match:</strong> the host can switch this on before the start; it is off by default. Then neither spectators nor players who are out see hands that were folded or not shown, secret skills, hidden loadouts or live Energy, not even once only bots are left. Hands tabled at Showdown are still seen by everyone.</li>
+          <li><strong>A host who watches:</strong> the host may sit there too and still invites and starts, also with nothing but bots or AI players at the table. Such a match pauses while nobody is watching.</li>
+        </ul>
+      </section>
       <section id="rule-multi-skills" data-rule-entry data-rule-entry-title="Skills at multiplayer tables">
         <h4>Skills at multiplayer tables</h4>
         <p>Overlimit Skills can be switched on when a room is made; they start switched off. The rules differ from the two-player game, and these are the ones that count here.</p>

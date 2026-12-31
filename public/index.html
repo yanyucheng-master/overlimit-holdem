@@ -51,6 +51,7 @@
     <link rel="stylesheet" href="./table.css" />
     <link rel="stylesheet" href="./multi-table.css" />
     <link rel="stylesheet" href="./multi-skills.css" />
+    <link rel="stylesheet" href="./gallery.css" />
     <link rel="stylesheet" href="./dialogs.css" />
     <link rel="stylesheet" href="./allin-fx.css" />
     <link rel="stylesheet" href="./skill-effects.css" />
@@ -280,6 +281,7 @@
                 <small data-i18n="wait.inviteAiHint">不想等人？请一个 AI 模型来打一场，昵称由它自己起。</small>
                 <div id="wait-ai-models" class="room-choices"></div>
               </div>
+              <section id="wait-gallery" class="watch-box hidden"></section>
               <div id="wait-password-panel" class="room-section">
                 <div class="field-line">
                   <input id="input-wait-password" type="password" maxlength="16" autocomplete="new-password" enterkeyhint="done" placeholder="可选密码" aria-label="房间密码" data-i18n-placeholder="wait.passwordPh" data-i18n-attr="aria-label:modal.roomPassword" />
@@ -297,6 +299,7 @@
             <button type="button" id="btn-back-game" class="icon-button" aria-label="离开牌桌" data-i18n-attr="aria-label:a11y.leaveTable"><i data-icon="back"></i></button>
             <button id="btn-hand-history" class="bar-button" type="button"><i data-icon="history"></i><span class="history-label" data-i18n="game.history">历史</span></button>
             <button id="btn-toggle-skill-feed" class="bar-button feed-tab" type="button" aria-controls="skill-broadcast" aria-expanded="false"><i data-icon="feed"></i><span data-i18n="intel.feedTab">播报</span><small id="skill-feed-count"></small></button>
+            <span id="game-watchers" class="watch-chip hidden" role="img"></span>
             <span id="game-mode-badge" class="table-mode">标准局</span>
             <div class="table-runtime-data" aria-hidden="true">
               <span id="game-room-id">——</span>
@@ -450,12 +453,13 @@
             <button id="btn-mt-back" type="button" class="icon-button" aria-label="离开牌桌" data-i18n-attr="aria-label:a11y.leaveTable"><i data-icon="back"></i></button>
             <button id="btn-mt-history" type="button" class="bar-button"><i data-icon="history"></i><span data-i18n="game.history">历史</span></button>
             <p id="mt-blinds" class="mt-blinds" aria-live="polite"></p>
+            <span id="mt-watchers" class="watch-chip hidden" role="img"></span>
             <h1 id="mt-screen-title" class="sr-only" data-i18n="multi.title">多人牌桌</h1>
           </header>
 
           <div id="mt-waiting" class="room-scroll">
             <section class="room-panel mt-waiting-panel">
-              <h2 data-i18n="multi.title">多人牌桌</h2>
+              <h2 id="mt-waiting-title" data-i18n="multi.title">多人牌桌</h2>
               <p id="mt-waiting-note" class="room-lead"></p>
               <div class="room-code">
                 <span class="sr-only" data-i18n="wait.room">房间号</span>
@@ -475,6 +479,7 @@
                 <span><strong id="mt-skills-label" data-i18n="multi.skills">超限技能</strong><small id="mt-skills-note"></small></span>
                 <i class="switch" aria-hidden="true"></i>
               </button>
+              <section id="mt-gallery" class="watch-box hidden"></section>
               <div id="mt-host-tools" class="mt-host-tools">
                 <div class="field-line">
                   <input id="mt-password" type="password" maxlength="16" autocomplete="new-password" enterkeyhint="done" placeholder="可选密码" data-i18n-placeholder="wait.passwordPh" data-i18n-attr="aria-label:modal.roomPassword" aria-label="房间密码" />
@@ -525,6 +530,14 @@
               <div id="mt-dock-result" class="mt-dock-result" aria-hidden="true"></div>
               <div class="turn-status"><strong id="mt-status" role="status" aria-live="polite"></strong><button id="btn-mt-here" class="button button-primary hidden" type="button" data-i18n="multi.back">我回来了</button><button id="btn-mt-skip" class="button button-secondary hidden" type="button"></button></div>
               <div id="mt-clock" class="action-countdown" role="timer" aria-label="剩余行动时间" data-i18n-attr="aria-label:table.turnTime"></div>
+              <section id="mt-chat" class="watch-chat hidden" aria-label="旁观聊天" data-i18n-attr="aria-label:watch.chat">
+                <button id="btn-mt-chat-wide" class="icon-button chat-wide" type="button" aria-label="展开聊天" data-i18n-attr="aria-label:watch.expand" aria-expanded="false" aria-controls="mt-chat-log"><i data-icon="down"></i></button>
+                <div id="mt-chat-log" class="chat-log" role="log" aria-live="polite" tabindex="0"></div>
+                <form id="mt-chat-form" class="chat-form">
+                  <input id="mt-chat-input" type="text" maxlength="120" autocomplete="off" enterkeyhint="send" placeholder="说点什么" data-i18n-placeholder="watch.chatPh" data-i18n-attr="aria-label:watch.chat" aria-label="旁观聊天" />
+                  <button id="btn-mt-chat-send" class="chat-send" type="button" aria-label="发送" title="发送" data-i18n-attr="aria-label:watch.send title:watch.send"><i data-icon="send"></i></button>
+                </form>
+              </section>
               <div class="poker-actions-layer">
                 <div id="mt-raise-scale" class="bet-scale">
                   <input id="mt-raise" type="range" min="0" max="3" step="0.001" value="0" aria-label="加注到" data-i18n-attr="aria-label:action.raiseInput" />
@@ -1037,7 +1050,7 @@
         </header>
         <label class="modal-field" for="input-room"><span class="sr-only" data-i18n="lobby.room">房间号</span>
           <input id="input-room" class="room-input" type="text" maxlength="8" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="六位房间号" data-i18n-placeholder="lobby.roomPh" /></label>
-        <div class="modal-actions"><button id="btn-join" class="button button-primary" type="button" data-i18n="lobby.join">加入</button></div>
+        <div class="modal-actions"><button id="btn-join-watch" class="button button-secondary" type="button" data-i18n="watch.join">旁观</button><button id="btn-join" class="button button-primary" type="button" data-i18n="lobby.join">加入</button></div>
       </section>
     </div>
 
@@ -1168,10 +1181,48 @@
           </div>
           <small id="mt-skill-hint"></small>
         </div>
+        <div class="mt-field">
+          <span id="mt-place-label" data-i18n="watch.where">你坐在</span>
+          <div class="segmented mt-segment" role="radiogroup" aria-labelledby="mt-place-label">
+            <button type="button" role="radio" aria-checked="true" data-mt-place="play" data-i18n="watch.atTable">牌桌</button>
+            <button type="button" role="radio" aria-checked="false" data-mt-place="watch" tabindex="-1" data-i18n="watch.beside">旁观席</button>
+          </div>
+          <small id="mt-place-hint" data-i18n="watch.atTableHint">上桌打牌</small>
+        </div>
         <p id="mt-rule-note" class="mt-rule-note"></p>
         <div class="modal-actions">
           <button id="btn-mt-practice" class="button button-secondary" type="button" data-i18n="multi.practice">单人练习</button>
           <button id="btn-mt-create" class="button button-primary" type="button" data-i18n="multi.createRoom">创建房间</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="duel-create-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="duel-create-title">
+      <section class="modal-panel small-panel mt-create-panel" tabindex="-1">
+        <header class="modal-header">
+          <h2 id="duel-create-title" data-i18n="watch.duelTitle">好友对局</h2>
+          <button id="btn-duel-create-close" class="icon-button modal-close" type="button" aria-label="关闭" data-i18n-attr="aria-label:common.close"><i data-icon="close"></i></button>
+        </header>
+        <p id="duel-create-mode" class="mt-rule-note"></p>
+        <div class="mt-field">
+          <span id="duel-place-label" data-i18n="watch.where">你坐在</span>
+          <div class="segmented mt-segment" role="radiogroup" aria-labelledby="duel-place-label">
+            <button type="button" role="radio" aria-checked="true" data-duel-place="play" data-i18n="watch.atTable">牌桌</button>
+            <button type="button" role="radio" aria-checked="false" data-duel-place="watch" tabindex="-1" data-i18n="watch.beside">旁观席</button>
+          </div>
+          <small id="duel-place-hint" data-i18n="watch.atTableHint">上桌打牌</small>
+        </div>
+        <div class="modal-actions"><button id="btn-duel-create" class="button button-primary" type="button" data-i18n="watch.create">创建房间</button></div>
+      </section>
+    </div>
+
+    <div id="watch-offer-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="watch-offer-title">
+      <section class="modal-panel small-panel" tabindex="-1">
+        <header class="modal-header"><h2 id="watch-offer-title" data-i18n="watch.offerTitle">坐不下了</h2></header>
+        <p data-i18n="watch.offerBody">这个房间已经坐满或已经开始。旁观席还能进，可以看到所有人的手牌。</p>
+        <div class="modal-actions">
+          <button id="btn-watch-offer-cancel" class="button button-secondary" type="button" data-i18n="common.cancel">取消</button>
+          <button id="btn-watch-offer-go" class="button button-primary" type="button" data-i18n="watch.offerGo">去旁观</button>
         </div>
       </section>
     </div>
@@ -1354,6 +1405,7 @@
     <script src="./i18n/skills-zh-CN.js"></script>
     <script src="./i18n/skills-en-US.js"></script>
     <script src="./i18n/multi-skills.js"></script>
+    <script src="./i18n/watch.js"></script>
     <script src="./i18n/incoming-map.js"></script>
     <script src="./rulebook-data.js"></script>
     <script src="./i18n/rulebook-en-US.js"></script>
@@ -1372,6 +1424,7 @@
     <script src="./overdrive-battery.js"></script>
     <script src="./client.js"></script>
     <script src="./multi-skills.js"></script>
+    <script src="./gallery.js"></script>
     <script src="./multi-table.js"></script>
   </body>
 </html>

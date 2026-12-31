@@ -1,0 +1,122 @@
+/* The spectator seats: their part of both waiting rooms, the sign on both tables, and the chat.
+   The chat takes the place of the actions, which nobody who watches needs. None of it has a
+   box of its own: words stand on the dark, and one fine line says where to write. */
+
+/* ---- On the table: how many watch ---------------------------------------------------------- */
+.watch-chip { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; min-height: 24px; color: var(--text-3); font-size: var(--fs-1); white-space: nowrap; }
+.watch-chip.hidden { display: none; }
+.watch-chip .icon { width: 1.3em; height: 1.3em; }
+.watch-chip b { color: var(--text-2); font: 700 max(12px, var(--fs-1))/1 var(--font-num); }
+.watch-chip b + .icon { width: 1.1em; height: 1.1em; color: var(--violet-soft); }
+.multi-screen .watch-chip { margin-left: calc(14 * var(--u)); }
+
+/* ---- Waiting rooms --------------------------------------------------------------------------- */
+.watch-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; text-align: left; }
+.watch-box.hidden { display: none; }
+.watch-row { display: flex; align-items: baseline; gap: 4px 14px; min-height: 36px; }
+.watch-count { flex: 0 0 auto; color: var(--text-3); font-size: var(--fs-1); white-space: nowrap; }
+.watch-list { display: flex; flex: 1 1 0; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.watch-list li { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; min-height: 28px; font-weight: 600; font-size: var(--fs-2); }
+.watch-list li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-list li.is-offline > span { opacity: .45; }
+.watch-list li.is-empty { color: var(--text-3); font-weight: 400; font-size: var(--fs-1); }
+.watch-remove { display: grid; flex: 0 0 auto; place-items: center; width: 28px; height: 28px; margin-right: -10px; color: var(--text-3); font-size: 11px; transition: color 140ms ease; }
+.watch-move { flex: 0 0 auto; min-height: 36px; padding: 0 2px; color: var(--violet-soft); font: 600 var(--fs-2)/1.2 var(--font-ui); white-space: nowrap; transition: color 140ms ease; }
+.watch-move:disabled { color: var(--text-3); opacity: .6; }
+@media (hover: hover) { .watch-remove:hover { color: #ffc2c8; } .watch-move:hover:not(:disabled) { color: var(--text); } }
+
+/* ---- The chat ---------------------------------------------------------------------------------- */
+.watch-chat { position: relative; display: grid; grid-row: 2; grid-column: 1 / -1; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; }
+.watch-chat.hidden { display: none; }
+.mt-dock.has-chat { --chat: calc(140 * var(--u)); --head: max(32px, calc(32 * var(--u))); grid-template-columns: minmax(0, 1fr); row-gap: 0; width: calc(398 * var(--u) + clamp(0px, (100vw - 1200 * var(--u)) / 2, 150 * var(--u))); right: calc(50% - 580 * var(--u) - clamp(0px, (100vw - 1200 * var(--u)) / 2, 150 * var(--u))); }
+.mt-dock.has-chat .turn-status { grid-row: 1; grid-column: 1; justify-content: space-between; height: var(--head); padding-right: calc(var(--head) + 4px); }
+.mt-dock.has-chat .turn-status strong { min-width: 0; overflow: hidden; color: var(--text-3); font-size: var(--fs-1); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+/* Beside a line of chat a full button would shout. */
+.mt-dock.has-chat .turn-status .button { flex: 0 0 auto; min-height: 32px; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--violet-soft); font-size: var(--fs-1); }
+@media (hover: hover) { .mt-dock.has-chat .turn-status .button:hover { color: var(--text); } }
+.mt-dock.has-chat .mt-dock-result { display: none !important; }
+.has-chat .watch-chat { height: var(--chat); }
+
+/* Older lines fade out at the top instead of being cut by a frame. */
+.chat-log { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; min-height: 0; padding: calc(14 * var(--u)) 0 calc(8 * var(--u)); font-size: max(13px, calc(15 * var(--u))); line-height: 1.55; overflow-wrap: anywhere; -webkit-mask-image: linear-gradient(transparent, #000 calc(26 * var(--u))); mask-image: linear-gradient(transparent, #000 calc(26 * var(--u))); }
+.chat-log::-webkit-scrollbar { display: none; }
+.chat-log > :first-child { margin-top: auto; }
+.chat-log > * { flex: 0 0 auto; }
+.chat-log:focus-visible { outline: 0; box-shadow: inset 2px 0 0 var(--cyan); }
+.chat-log > .is-new { animation: chat-in 260ms var(--out) both; }
+@keyframes chat-in { from { opacity: 0; transform: translateY(6px); } }
+.chat-say { color: var(--text); }
+.chat-say b { margin-right: .6em; color: var(--violet-soft); font-weight: 600; }
+.chat-event { display: flex; gap: 7px; color: var(--text-3); font-size: .93em; }
+.chat-event .chat-sign { flex: 0 0 auto; display: grid; place-items: center; width: 1.25em; height: 1.65em; color: var(--skill); }
+.chat-event .skill-icon { width: 1.2em; height: 1.2em; }
+.chat-event.is-skill { color: var(--text-2); }
+/* The result closes a hand, so it is also what separates one from the next. */
+.chat-event.is-result { align-items: center; margin: .3em 0; color: #cdb47e; }
+.chat-event.is-result::after { flex: 1 1 0; min-width: 12px; height: 1px; background: linear-gradient(90deg, rgb(243 207 134 / .28), transparent); content: ""; }
+.chat-empty { color: var(--text-3); font-size: .93em; }
+
+.chat-form { position: relative; display: flex; align-items: center; }
+.chat-form::before { position: absolute; top: 0; right: 0; left: 0; height: 1px; background: linear-gradient(90deg, rgb(185 176 255 / .5), rgb(185 176 255 / .16) 60%, transparent); content: ""; transition: background 200ms ease, box-shadow 200ms ease; }
+.chat-form:focus-within::before { background: linear-gradient(90deg, var(--cyan), rgb(88 225 240 / .35) 70%, transparent); box-shadow: 0 0 calc(12 * var(--u)) rgb(88 225 240 / .5); }
+.chat-form input, .chat-form input:focus, .chat-form input:focus-visible { flex: 1 1 0; min-width: 0; min-height: max(36px, calc(40 * var(--u))); padding: 0; border: 0; border-radius: 0; outline: 0; background: none; box-shadow: none; color: var(--text); font-size: max(13px, calc(15 * var(--u))); }
+.chat-form input::placeholder { color: var(--text-3); }
+.chat-send, .chat-wide { display: grid; flex: 0 0 auto; place-items: center; width: 36px; height: 36px; color: var(--cyan); font-size: 18px; transition: color 160ms ease, opacity 160ms ease; }
+.chat-form input:placeholder-shown + .chat-send { color: var(--text-3); opacity: .55; }
+.chat-wide { position: absolute; z-index: 1; top: calc((var(--head) + 34px) / -2); right: -2px; width: 34px; height: 34px; min-height: 0; background: none; color: var(--text-3); }
+.chat-wide .icon { transform: rotate(180deg); }
+.is-wide .chat-wide .icon { transform: none; }
+
+/* Opened wide it lies over the table, on a veil that has no edge at the top. */
+.has-chat .watch-chat.is-wide { position: absolute; z-index: 8; right: 0; bottom: 0; width: 100%; height: min(calc(540 * var(--u)), 100dvh - 90px); }
+.watch-chat.is-wide::before { position: absolute; z-index: -1; inset: calc(-40 * var(--u)) calc(-28 * var(--u)) calc(-24 * var(--u)); background: linear-gradient(transparent, rgb(8 7 16 / .93) calc(110 * var(--u))); -webkit-mask-image: linear-gradient(90deg, transparent, #000 calc(28 * var(--u))); mask-image: linear-gradient(90deg, transparent, #000 calc(28 * var(--u))); content: ""; }
+.has-chat:has(.watch-chat.is-wide) .turn-status { visibility: hidden; }
+.is-wide .chat-wide { top: calc(26 * var(--u)); }
+.is-wide .chat-log { padding-top: calc(70 * var(--u)); padding-right: 38px; -webkit-mask-image: linear-gradient(transparent calc(30 * var(--u)), #000 calc(90 * var(--u))); mask-image: linear-gradient(transparent calc(30 * var(--u)), #000 calc(90 * var(--u))); }
+
+/* What the player at the near side holds. Nothing here is for pressing, but it must be readable. */
+.is-watcher .mt-skills .skill-use-btn { color: var(--text); }
+.is-watcher .mt-skills .skill-use-art { color: color-mix(in srgb, var(--skill) 80%, #b1afc4); }
+.is-watcher .mt-skills .skill-zoom-button { display: none; }
+.mt-read i.is-on { border-radius: 50%; background: color-mix(in srgb, var(--skill) 30%, transparent); box-shadow: 0 0 0 1px var(--skill); }
+
+/* 1v1 skills have longer names than those of the multiplayer table. */
+:lang(en) .is-duel .mt-skills .skill-use-name { font-family: var(--font-num); letter-spacing: -.02em; }
+
+/* ---- Upright ------------------------------------------------------------------------------------- */
+@media (max-aspect-ratio: 11/10) {
+  .mt-dock.has-chat { --chat: calc(var(--dock) - var(--head) - 6 * var(--u) - var(--safe-b)); --head: 32px; right: calc(50% - 183 * var(--u)); width: calc(366 * var(--u)); }
+  .mt-dock.has-chat .turn-status { flex-direction: row; align-items: center; }
+  .has-chat .watch-chat.is-wide { height: min(calc(460 * var(--u)), 72dvh); }
+  /* Phones zoom in on inputs with smaller type than this. */
+  .chat-form input, .chat-form input:focus, .chat-form input:focus-visible { font-size: 16px; }
+  .chat-log { padding-top: 10px; -webkit-mask-image: linear-gradient(transparent, #000 18px); mask-image: linear-gradient(transparent, #000 18px); }
+  /* At the 1v1 table it hangs under the feed; the other corner belongs to what is known of the opponent. */
+  .table-bar .watch-chip { position: absolute; top: calc(max(46px, 48 * var(--u)) + max(40px, 42 * var(--u)) + 1px); left: calc(2 * var(--u)); min-height: 22px; gap: 3px; margin: 0; padding: 0 5px 0 4px; }
+  /* Beside the history button, where the narrowest phones have just enough for it. */
+  .multi-screen .table-bar .watch-chip { top: calc(2 * var(--u) + 9px); left: calc(max(46px, 48 * var(--u)) + max(40px, 42 * var(--u)) + 1px); }
+  .watch-chip b + .icon { display: none; } /* the status line says it as well */
+  :lang(en) .is-duel .mt-skills .skill-use-name { letter-spacing: -.05em; }
+  .is-duel .mt-skills .skill-energy-row { min-width: 0; }
+  .is-duel .mt-skills .skill-energy-meter small { display: none; }
+  .is-duel .mt-skills .skill-use-btn { padding-inline: 0; }
+  .is-duel .mt-skills .skill-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(4 * var(--u)); }
+}
+
+/* ---- Phone on its side ------------------------------------------------------------------------------ */
+@media (min-aspect-ratio: 11/10) and (max-height: 520px) {
+  .mt-dock.has-chat { --chat: calc(140 * var(--u)); --head: 32px; right: calc(10 * var(--u) + var(--safe-r)); width: calc(202 * var(--u)); }
+  .mt-dock.has-chat .turn-status { flex-direction: row; align-items: center; }
+  .has-chat .watch-chat.is-wide { width: min(360px, 60vw); height: calc(100dvh - 20px); }
+  .chat-log { padding: 8px 0 4px; font-size: 12px; line-height: 1.45; }
+  .chat-event, .chat-empty { font-size: 12px; }
+  .chat-form input, .chat-form input:focus, .chat-form input:focus-visible { min-height: 34px; font-size: 16px; }
+  .chat-send { width: 34px; height: 34px; }
+  .table-bar .watch-chip { position: fixed; top: calc(16 * var(--u)); right: calc(8 * var(--u) + 50px + var(--safe-r)); min-height: 22px; margin: 0; }
+  .game-screen .table-bar .watch-chip { top: calc(12 * var(--u) + 44px); right: calc(8 * var(--u) + var(--safe-r)); }
+  .is-watcher .mt-pod-cards.is-open { --card-w: calc(28 * var(--u)); }
+  /* A 1v1 build can have four skills: two rows, as at the 1v1 table. */
+  .is-duel .mt-skills .skill-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Room for the button or for the words. */
+  .mt-dock.has-chat .turn-status:has(#btn-mt-skip:not(.hidden)) strong { display: none; }
+}

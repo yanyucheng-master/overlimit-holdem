@@ -490,6 +490,9 @@ const el = {
   btnOpenJoin: byId("btn-open-join"),
   btnCloseJoin: byId("btn-close-join"),
   btnJoin: byId("btn-join"),
+  btnJoinWatch: byId("btn-join-watch"),
+  waitGallery: byId("wait-gallery"),
+  gameWatchers: byId("game-watchers"),
   joinPasswordModal: byId("join-password-modal"),
   matchQueueModal: byId("match-queue-modal"),
   matchQueueLane: byId("match-queue-lane"),
@@ -861,6 +864,7 @@ function refreshPendingUi(key) {
       button.setAttribute("aria-busy", pending ? "true" : "false");
     });
     if (el.btnJoin) el.btnJoin.disabled = pending || offline;
+    if (el.btnJoinWatch) el.btnJoinWatch.disabled = pending || offline;
     if (el.btnJoinPasswordConfirm) el.btnJoinPasswordConfirm.disabled = state.uiPending.room || offline;
   }
   if (key === "password" && el.btnSetRoomPassword) {
@@ -1957,7 +1961,10 @@ function renderWaitingRoom() {
   if (el.waitPasswordStatus) {
     el.waitPasswordStatus.textContent = state.hasPassword ? t("wait.pwdOn") : t("wait.pwdOff");
   }
-  const isHost = Boolean(host && host.playerId === state.playerId);
+  // The host may be watching; then neither player is.
+  const isHost = Boolean(state.playerId && (state.hostId || host?.playerId) === state.playerId);
+  window.OverlimitMultiTable?.renderDuelGallery(el.waitGallery, ["waiting", "drafting"].includes(state.phase || "waiting") && !state.handNo ? state.gallery : null, isHost);
+  window.OverlimitGallery?.renderChip(el.gameWatchers, state.gallery);
   state.isHost = isHost;
   if (el.waitPasswordPanel) {
     const canSetPassword =
@@ -3295,6 +3302,8 @@ function resetLocalRoom() {
   state.fairnessChecks = new Map();
   state.fairnessStatus = "pending";
   state.matchSource = null;
+  state.hostId = null;
+  state.gallery = null;
 }
 
 function resetTransientUi() {
@@ -5159,9 +5168,10 @@ function startRoomAction(type, gameMode, skillMode) {
   });
 }
 
-function openJoinPasswordModal(roomId) {
+function openJoinPasswordModal(roomId, watch = false) {
   closeLobbyModal(el.lobbyJoinModal, { restoreFocus: false });
   state.pendingJoinRoomId = roomId;
+  state.pendingJoinWatch = watch;
   if (el.modalJoinPassword) el.modalJoinPassword.value = "";
   setModalVisible(el.joinPasswordModal, true);
   el.modalJoinPassword?.focus();
@@ -5180,6 +5190,10 @@ function confirmJoinWithPassword() {
     if (!password) return showToast(t("toast.needPassword"), "error");
   if (!beginRealtimeRequest("room", 7000)) return;
   setModalVisible(el.joinPasswordModal, false);
+  if (state.pendingJoinWatch) {
+    window.OverlimitMultiTable.join(roomId, password, { watch: true });
+    return;
+  }
   prepareManualRoomRequest();
   state.autoLoadoutSubmitted = false;
   setPlayerName(getEffectivePlayerName());
@@ -5235,6 +5249,7 @@ el.lobbyActions.forEach((button) => {
     const { gameMode, skillMode } = state;
     const action = button.dataset.roomAction;
     if (action === "match") startMatchAction(gameMode, skillMode);
+    else if (action === "create") window.OverlimitMultiTable.openDuelCreate();
     else startRoomAction(action, gameMode, skillMode);
   });
 });
@@ -5291,6 +5306,13 @@ el.btnJoin.addEventListener("click", () => {
   setPlayerName(getEffectivePlayerName());
   state.atLobby = false;
   emitJoin(roomId, null);
+});
+el.btnJoinWatch.addEventListener("click", () => {
+  if (state.matching) cancelMatchmaking({ silent: true });
+  const roomId = (el.inputRoom.value || "").trim().toUpperCase();
+  if (!roomId) return showToast(t("toast.needRoom"), "error");
+  if (!beginRealtimeRequest("room", 7000)) return;
+  window.OverlimitMultiTable.join(roomId, null, { watch: true });
 });
 el.inputRoom?.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;
@@ -6929,6 +6951,8 @@ socket.on("room_state", (payload) => {
     }
   }
   state.players = payload.players || state.players;
+  state.hostId = payload.hostId || null;
+  state.gallery = payload.gallery || null;
   if (payload.phase !== "showdown" && payload.phase !== "end") {
     restoreConfirmedInferredEnergy();
   }
@@ -7244,6 +7268,13 @@ socket.on("join_error", (payload) => {
     return;
   }
   endUiRequest("room");
+  // Both seats are taken, but there is one beside the table.
+  if (payload?.code === "ROOM_FULL") {
+    state.atLobby = true;
+    showScreen("auth");
+    window.OverlimitMultiTable.offerToWatch(payload.roomId, (el.modalJoinPassword?.value || "").trim());
+    return;
+  }
   const wasReconnect = state.reconnecting;
   state.reconnecting = false;
   const needsPassword =

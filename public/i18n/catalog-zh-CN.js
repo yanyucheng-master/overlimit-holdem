@@ -329,6 +329,7 @@
       place: "第 {place} 名",
       act: { fold: "弃牌", check: "过牌", call: "跟注 {amount}", bet: "下注 {amount}", raise: "加注到 {amount}", allin: "全押 {amount}" },
       wins: "{name} 赢得 {amount}",
+      winsNothing: "{name} 赢下这手，底池为 0",
       winsWith: "{name} 以{hand}赢得 {amount}",
       splitWith: "{names} 以{hand}平分 {amount}",
       potMain: "主池",

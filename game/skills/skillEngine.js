@@ -542,6 +542,7 @@ class SkillEngine {
   recordSkill(room, player, skill, extra = {}) {
     const entry = createSkillEvent(room, player, skill, extra);
     room.skillState.skillActionLog.push(entry);
+    this.gameEngine?.gallery?.skillUsed(room, entry);
     return entry;
   }
 

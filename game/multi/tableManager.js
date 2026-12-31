@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const { normalizeGameMode } = require("../gameModes");
+const { Gallery } = require("../gallery");
 const { TABLE_CONFIG } = require("./tableConfig");
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -110,6 +111,7 @@ class TableManager {
       timer: null,
       stateSeq: 0,
       showUntil: 0, // end of the all-in show that is playing
+      gallery: new Gallery(),
     };
     this.tables.set(roomId, table);
     this.logger.info("TABLE", "多人牌桌创建", { roomId, gameMode: table.gameMode, maxSeats });
@@ -124,18 +126,27 @@ class TableManager {
     return null;
   }
 
+  /** The spectator seat of a connection. */
+  findWatcher(socketId) {
+    for (const table of this.tables.values()) {
+      const watcher = table.gallery.bySocket(socketId);
+      if (watcher) return { table, watcher };
+    }
+    return null;
+  }
+
   humans(table) {
     return table.seats.filter((seat) => seat.kind === "human" && !seat.left);
   }
 
-  addHuman(table, { name, playerId, socketId }) {
+  addHuman(table, { name, playerId, socketId, token }) {
     if (table.phase !== "waiting") return { ok: false, error: "started" };
     if (table.seats.length >= table.maxSeats) return { ok: false, error: "full" };
     const seat = makeSeat({
       playerId: playerId || `P${randomCode(8)}`,
       name: name || `player${table.seats.length + 1}`,
       socketId,
-      token: crypto.randomBytes(12).toString("hex"),
+      token: token || crypto.randomBytes(12).toString("hex"),
     });
     table.seats.push(seat);
     table.hostId = table.hostId || seat.playerId;
@@ -166,10 +177,13 @@ class TableManager {
     this.updateHost(table);
   }
 
+  /** Players come first; a spectator only hosts who already did, or when nobody else is left. */
   updateHost(table) {
     const humans = this.humans(table);
-    if (humans.some((seat) => seat.playerId === table.hostId)) return;
-    table.hostId = (humans.find((seat) => seat.socketId) || humans[0])?.playerId || null;
+    const { watchers } = table.gallery;
+    if ([...humans, ...watchers].some((person) => person.playerId === table.hostId)) return;
+    const next = [humans, watchers].find((people) => people.length) || [];
+    table.hostId = (next.find((person) => person.socketId) || next[0])?.playerId || null;
   }
 
   clearDisconnectTimer(seat) {
@@ -183,6 +197,7 @@ class TableManager {
     table.turn = null;
     table.phase = "closed";
     table.seats.forEach((seat) => this.clearDisconnectTimer(seat));
+    table.gallery.clearTimers();
     this.tables.delete(table.roomId);
     this.logger.info("TABLE", "多人牌桌关闭", { roomId: table.roomId });
   }

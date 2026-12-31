@@ -64,10 +64,22 @@ const MARKS = [["BLOOD_BATTLE"], ["BLOOD_BATTLE", "LAST_ACT"], ["DESPERATION"], 
 const KNOWN = [[], ["BLOOD_BATTLE"], ["DESPERATION", "RETREAT"], ["PROTOCOL_FULL_HOUSE"], ["DEFENSE"], ["BLOOD_BATTLE"]];
 const GUESSED = [[], [], ["INTEL_ONE"], ["CLAIRVOYANCE", "TOP_SECRET"], ["CHEAT", "DEEP_BREATH"], ["RESTART"]];
 const GUESSES = JSON.stringify({ roomId: "LAYOUT", seats: Object.fromEntries(GUESSED.map((ids, i) => [`S${i}`, ids.map((id) => ({ id, hand: 25 }))])) });
+/** Three spectators with the longest names there can be, and a chat with every kind of line. */
+const GALLERY = { open: true, secret: false, seats: 3, watchers: ["WWWWWWWWWWWWWWWW", "夜鸦", "Midnight Raven"].map((name, i) => ({ playerId: `W${i}`, name, online: i !== 1 })) };
+const LINES = [
+  { n: 1, kind: "pick", seat: 1, skill: "PROTOCOL_FULL_HOUSE" }, { n: 2, kind: "say", playerId: "W0", name: "WWWWWWWWWWWWWWWW", text: "这把要打起来了，三个人都有牌，看谁先忍不住" },
+  { n: 3, kind: "skill", seat: 0, skill: "CHEAT", status: "SUCCESS", from: "SA", to: "H7" }, { n: 4, kind: "skill", seat: 1, skill: "INTEL_ONE", status: "SUCCESS", zone: "hole", target: 0, card: "HA" },
+  { n: 5, kind: "say", playerId: "W1", name: "夜鸦", text: "W".repeat(120) }, { n: 6, kind: "skill", seat: 1, skill: "NULLIFICATION", status: "FAILED" },
+];
 const SKILL = (id, left, usable, why = null, more = {}) => ({ id, cost: 3, passive: false, big: false, left, usable, why, ...more });
 /** The same moment at a table with skills: full hands, marks, cards seen, a nullified card. */
 function withSkills(state, moment) {
-  const out = moment.startsWith("watch");
+  const beside = moment.startsWith("gallery") || moment === "secret";
+  const out = moment.startsWith("watch") || beside;
+  const held = [SKILL("CLAIRVOYANCE", 12, false, "turn"), SKILL("PROTOCOL_TWO_PAIR", 11, false, "passive", { passive: true, cost: 0 }), SKILL("NULLIFICATION", 3, false, "used")];
+  if (state.duel) {
+    held.splice(0, 3, ...["INTIMIDATION", "PROTOCOL_STRAIGHT_FLUSH", "NULLIFICATION", "DESPERATION"].map((id, at) => ({ ...SKILL(id, null, false), passive: at % 2 === 1, cost: at % 2 ? 0 : 6 })));
+  }
   return {
     ...state,
     skillsOn: true,
@@ -81,7 +93,8 @@ function withSkills(state, moment) {
     },
     seats: state.seats.map((seat, i) => ({ ...seat, magic: {
       count: 3, energy: 8, known: KNOWN[i], marks: i === 0 ? ["BLOOD_BATTLE", "BOUNTY", "DEFENSE", "SIDE_BET"] : MARKS[i], peek: i === 2 && !out ? ["CQ"] : [],
-      ...(out ? { energy: 6, skills: ["CLAIRVOYANCE", "PROTOCOL_TWO_PAIR", "NULLIFICATION"] } : {}),
+      ...(moment === "secret" ? { held: held.slice(0, 1).map((skill) => ({ ...skill, left: null })), known: KNOWN[i], gains: [], sideBet: null } : out ? { energy: 6, skills: held.map((skill) => skill.id) } : {}),
+      ...(beside && moment !== "secret" ? { held, gains: state.phase === "hand_end" ? [{ why: "hand", amount: 2 }] : [], sideBet: null } : {}),
     } })),
     result: state.result && { ...state.result, skills: [{ kind: "transfer", from: 0, to: 2, amount: 2500, back: false, skills: [{ seat: 2, id: "BLOOD_BATTLE" }] }, { kind: "null_board", index: 4, card: "D5" }] },
   };
@@ -93,7 +106,9 @@ function makeState(count, moment) {
   const models = [null, null, ai.find("minimax-flash"), null, ai.find("deepseek"), null]; // the longest name on a plate, then one with a stand-in
   const holes = [["SA", "HA"], ["SK", "DT"], ["CQ", "D8"], ["C3", "C4"], ["H9", "S9"], ["D2", "H7"]];
   const out = moment.startsWith("watch");
-  const show = moment === "showdown" || moment === "watched";
+  const secret = moment === "secret";
+  const beside = moment.startsWith("gallery") || secret; // in a spectator seat: everybody plays, and every card is open, or none
+  const show = ["showdown", "watched", "galleryEnd"].includes(moment);
   const seats = Array.from({ length: count }, (_v, i) => ({
     playerId: `S${i}`, name: names[i], kind: kinds[i], model: models[i], naming: false, botNo: kinds[i] === "bot" ? 3 : 0,
     aiLive: kinds[i] === "ai" ? i !== 4 : null, takenOver: false, online: i !== 5, away: false, left: false,
@@ -101,18 +116,19 @@ function makeState(count, moment) {
     status: out && i === 0 ? "out" : (show || out) && i === 1 ? "folded" : i === 2 ? "allin" : "active",
     streetBet: show || (out && i === 0) ? 0 : 1250, totalBet: show ? 0 : 2500,
     lastAction: { action: ["raise", "fold", "allin", "raise", "bet", "call"][i], to: 1250, paid: 1250 },
-    hasCards: !out || i !== 0, cards: (out ? i !== 0 : i === 0 || (show && i !== 1)) ? hand(...holes[i]) : [],
+    hasCards: !out || i !== 0, cards: !secret && (beside || (out ? i !== 0 : i === 0 || (show && i !== 1))) ? hand(...holes[i]) : [],
   }));
   const id = "layout:1";
   return {
     roomId: "LAYOUT", seq: 1, serverNow: Date.now(), event: null, gameMode: "overdrive", phase: show ? "hand_end" : "river",
-    openHands: true, watching: out, skip: out ? { mine: true, votes: 1, needed: 2, on: false } : null,
-    maxSeats: count, hasPassword: false, hostId: "S0", aiModels: ai.models, you: 0, handNo: 27, handId: "layout",
+    gallery: { ...GALLERY, secret }, chat: out || beside, duel: beside && count === 2,
+    openHands: true, watching: (out || beside) && !secret, skip: out || (beside && count > 2) ? { mine: true, votes: 1, needed: 2, on: false } : null,
+    maxSeats: count, hasPassword: false, hostId: "S0", aiModels: ai.models, you: beside ? -1 : 0, handNo: 27, handId: "layout",
     blinds: { level: 4, small: 100, big: 200, handsLeft: 5, next: { level: 5, small: 150, big: 300 } },
     button: 1, smallBlind: 2 % count, bigBlind: count - 1, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
     pot: 15000, pots: [{ amount: 9000, eligible: [0, 2] }, { amount: 4000, eligible: [0] }, { amount: 2000, eligible: [0] }], currentBet: 1250,
     revealed: show, paused: false, commitment: null,
-    turn: show ? null : { seat: out ? count - 1 : 0, id, startedAt: Date.now(), deadline: Date.now() + 30000, legal: out ? null : { actions: ["fold", "call", "raise", "allin"], toCall: 1250, minRaiseTo: 2500, maxRaiseTo: 12345, allInTo: 13595 } },
+    turn: show ? null : { seat: out ? count - 1 : 0, id, startedAt: Date.now(), deadline: Date.now() + 30000, legal: out || beside ? null : { actions: ["fold", "call", "raise", "allin"], toCall: 1250, minRaiseTo: 2500, maxRaiseTo: 12345, allInTo: 13595 } },
     result: show ? {
       handNo: 27, handId: "layout", reason: "showdown", pot: 15000, refund: null, board: hand("SQ", "HQ", "DQ", "CT", "D5"),
       pots: [{ amount: 11000, eligible: [0, 2], winners: [{ seat: 2, amount: 11000 }] }, { amount: 4000, eligible: [0], winners: [{ seat: 0, amount: 4000 }] }],
@@ -120,7 +136,7 @@ function makeState(count, moment) {
       net: seats.map((_seat, i) => (i === 2 ? 8500 : -2500)), out: [],
     } : null,
     // Not the true hand but the longest name in English, to see that it fits.
-    hint: out ? null : { handName: "三条", category: 4 }, seats,
+    hint: out ? null : { handName: "三条", category: 4 }, seats: beside && !secret ? seats.map((seat) => ({ ...seat, hint: { handName: "三条", category: 4 } })) : seats,
   };
 }
 
@@ -146,8 +162,8 @@ function auditLayout() {
     ["center", all("#mt-board .card, #mt-pot, #mt-side-pots:not(:empty), #mt-result p")],
     ["yourself", all("#mt-self .player-console, #mt-self-cards .card, #mt-self-bet:not(.is-empty), #mt-self-net:not(:empty), #mt-skill-effects .effect-chip")],
     ["skills", all("#mt-energy-meter, #mt-energy-gain:not(:empty), .mt-big-one, #mt-skill-bar .skill-use-btn")],
-    ["actions", all("#mt-status:not(:empty), #mt-clock:not(:empty), .mt-dock button, .mt-dock input")],
-    ["bar", all("#screen-multi .table-bar button, #mt-blinds > *, #btn-settings")],
+    ["actions", all("#mt-status:not(:empty), #mt-clock:not(:empty), .mt-dock button:not(#btn-mt-chat-wide), .mt-dock input, #mt-chat-log")],
+    ["bar", all("#screen-multi .table-bar button, #mt-blinds > *, #btn-settings, #mt-watchers")],
   ].map(([owner, nodes]) => ({ owner, nodes: nodes.filter(seen) }));
   parts.forEach(({ owner, nodes }, at) => {
     nodes.forEach((node, index) => {
@@ -183,7 +199,7 @@ function auditLayout() {
     if (called.clientWidth < Math.min(24, called.scrollWidth)) problems.push(`only ${called.clientWidth}px are left for the name ${called.textContent}`);
   });
   // The parts of the dock must not lie on top of each other either.
-  const dock = all("#mt-status, #mt-clock, .mt-dock button:not([data-stop]), .mt-dock input, #mt-raise-scale .bet-stops").filter(seen);
+  const dock = all("#mt-status, #mt-clock, #mt-chat-log, .mt-dock button:not([data-stop], #btn-mt-chat-wide), .mt-dock input, #mt-raise-scale .bet-stops").filter(seen);
   dock.forEach((node, at) => dock.slice(at + 1).forEach((other) => {
     if (overlap(ink(node), ink(other))) problems.push(`${name(node)} covers ${name(other)} in the dock`);
   }));
@@ -225,17 +241,19 @@ async function layouts() {
       await page.reload();
       await page.waitForFunction(() => socket.connected);
       for (const [count, skilled] of [2, 3, 4, 5, 6].flatMap((seats) => [[seats, false], [seats, true]])) {
-        for (const moment of ["turn", "showdown", "watching", "watched"]) {
+        for (const moment of ["turn", "showdown", "watching", "watched", "gallery", "galleryEnd", "secret"]) {
           if (count === 2 && moment.startsWith("watch")) continue; // tables start with three seats
-          await page.evaluate((next) => {
+          await page.evaluate(([next, lines]) => {
             sessionStorage.setItem("overlimit_table_session_v1", JSON.stringify({ roomId: "LAYOUT", playerId: "S0", token: "x" }));
             state.playerId = "S0";
             window.OverlimitMultiTable.adoptSession();
             showScreen("multi");
             next.serverNow = Date.now();
             socket.listeners("table:state").forEach((listener) => listener(next));
+            const names = next.seats.map((seat) => seat.name);
+            lines.forEach((line) => socket.listeners("table:chat").forEach((listener) => listener({ roomId: "LAYOUT", line: { names, bots: names.map(() => 0), ...line } })));
             window.OverlimitMultiTable.relocalize();
-          }, skilled ? withSkills(makeState(count, moment), moment) : makeState(count, moment));
+          }, [skilled ? withSkills(makeState(count, moment), moment) : makeState(count, moment), skilled ? LINES : LINES.filter((line) => line.kind === "say")]);
           // Judge the resting layout, not a card that is still sliding in.
           await page.evaluate(() => document.getAnimations().forEach((animation) => {
             if (animation.effect.getComputedTiming().iterations !== Infinity) animation.finish();
@@ -373,7 +391,8 @@ async function watching() {
   bust(1);
   await guest.locator("#mt-dock.is-watching").waitFor();
   await guest.waitForFunction(() => document.querySelectorAll(".mt-pod-cards.is-open").length === 4);
-  check(/能看到所有人的手牌/.test(await guest.locator("#mt-status").textContent()), "the spectator is told what is visible");
+  check(/第 \d 名，旁观中/.test(await guest.locator("#mt-status").textContent()) && await guest.locator("#mt-chat").isVisible(), "whoever is out is told so and let into the chat");
+  check(await host.locator("#mt-chat").isHidden(), "which the player still in does not have");
   check(await guest.locator("#btn-mt-skip").isHidden(), "no skipping while a person still plays");
   check(await host.locator(".mt-pod-cards.is-open").count() === 0, "the player still in sees nobody's cards");
   await shoot(guest, "watch-with-people");
@@ -661,6 +680,7 @@ async function duel() {
   await duelWithSkills();
   const page = await open("Duel");
   await page.click('[data-room-action="create"]');
+    await page.click("#btn-duel-create");
   const invites = page.locator("#wait-ai-models button");
   await invites.first().waitFor();
   check(await invites.count() === 8, "1v1 offers every model");
@@ -715,6 +735,7 @@ async function duelWithSkills() {
     await page.waitForFunction(() => socket.connected);
     await page.evaluate(() => setSkillMode("abyss"));
     await page.click('[data-room-action="create"]');
+    await page.click("#btn-duel-create");
     const invites = page.locator("#wait-ai-models button");
     await invites.first().waitFor();
     check(await invites.count() === 8, `${width}x${height}: a room with skills offers every model`);
@@ -735,7 +756,155 @@ async function duelWithSkills() {
   }
 }
 
-const parts = { layouts, inviteList, flow, watching, magic, comeback, duel };
+/** The spectator seats: a host who watches, both kinds of room, the chat, and changing places. */
+async function gallery() {
+  const host = await open("Host");
+  const phone = await open("Phone", { width: 390, height: 844 });
+  const player = await open("Player");
+  const enter = async (page, code, button) => {
+    await page.click("#btn-open-join");
+    await page.fill("#input-room", code);
+    await page.click(button);
+  };
+  const talk = async (page, text) => {
+    await page.fill("#mt-chat-input", text);
+    await page.press("#mt-chat-input", "Enter");
+  };
+
+  // A table with skills whose host sits beside it.
+  await host.click("#btn-open-multi");
+  await host.click('[data-mt-seats="3"]');
+  await host.click('[data-mt-skills="on"]');
+  await host.click('[data-mt-place="watch"]');
+  check(await host.locator("#btn-mt-practice").isHidden(), "practising is for players");
+  await shoot(host, "gallery-create");
+  await host.click("#btn-mt-create");
+  await host.locator("#mt-waiting").waitFor();
+  const code = await host.locator("#mt-room-id").textContent();
+  check(await host.locator("#mt-host-tools").isVisible() && await host.locator(".mt-row:not(.is-empty)").count() === 0, "the host runs the room without a seat in it");
+  await enter(player, code, "#btn-join");
+  await player.locator("#mt-waiting").waitFor();
+  for (let bot = 0; bot < 2; bot += 1) await host.locator("#mt-invite-list button", { hasText: "机器人" }).click();
+  await host.locator("#btn-mt-start:not(:disabled)").waitFor();
+  await enter(phone, code, "#btn-join-watch");
+  await phone.locator("#mt-gallery li").nth(1).waitFor();
+  await shoot(host, "gallery-waiting");
+  await shoot(phone, "gallery-waiting-phone");
+  await host.click("#btn-mt-start");
+  await player.locator("#mt-draft-modal:not(.hidden) .mt-offer").first().click();
+  await phone.waitForFunction(() => document.querySelectorAll("#mt-seats .mt-pod-cards.is-open").length === 2 && document.querySelectorAll("#mt-self-cards .card[data-card-code]").length === 2);
+  check(await phone.locator("#mt-skill-bar .skill-use-btn").count() === 1 && await phone.locator("#mt-seats .mt-read i:not(.icon)").count() >= 2, "the skills everybody holds are shown");
+  await phone.fill("#mt-chat-input", "这把有戏");
+  await phone.click("#btn-mt-chat-send");
+  await phone.waitForFunction(() => document.getElementById("mt-chat-input").value === "");
+  await talk(host, "看好左边");
+  await phone.locator(".chat-say", { hasText: "看好左边" }).waitFor();
+  await host.locator(".chat-say", { hasText: "这把有戏" }).waitFor();
+  check(await host.locator(".chat-event.is-pick").count() === 3, "the chat tells who took which skill");
+  check(/2 人旁观：Host、Phone/.test(await player.locator("#mt-watchers").getAttribute("title")), "the player sees who watches");
+  check(await player.locator("#mt-chat").isHidden() && !(await player.locator("body").textContent()).includes("这把有戏"), "the player gets nothing of the chat");
+  check(await player.locator("#mt-seats .mt-pod-cards.is-open").count() === 0, "nor any cards");
+  await host.click("#btn-mt-chat-wide");
+  await shoot(host, "gallery-chat-wide");
+  await host.keyboard.press("Escape");
+  await phone.reload();
+  await phone.locator(".chat-say", { hasText: "这把有戏" }).waitFor({ timeout: 8000 });
+  await shoot(phone, "gallery-phone");
+  await player.click("#btn-mt-back");
+  await player.click("#btn-mt-leave");
+  await player.waitForFunction(() => document.body.dataset.screen === "auth");
+  await host.locator("#btn-mt-skip:not(.hidden)").waitFor();
+  check(server.tables.get(code), "the match goes on for the spectators");
+  for (const page of [host, phone]) await page.click("#btn-mt-skip");
+  await phone.locator("#mt-over-modal:not(.hidden)").waitFor({ timeout: 60000 });
+  check(await phone.locator("#btn-mt-again").isHidden() && await host.locator("#btn-mt-again").isVisible(), "only the host opens the room again");
+  for (const page of [host, phone]) await page.click("#btn-mt-over-leave");
+
+  // The same with the secret match switched on: backs only, for the spectator as for everybody.
+  await host.click("#btn-open-multi");
+  await host.click('[data-mt-seats="3"]');
+  await host.click('[data-mt-place="watch"]');
+  await host.click("#btn-mt-create");
+  await host.locator("#mt-waiting").waitFor();
+  for (let bot = 0; bot < 3; bot += 1) await host.locator("#mt-invite-list button", { hasText: "机器人" }).click();
+  await host.locator("#btn-mt-start:not(:disabled)").waitFor();
+  check(await host.locator('#mt-gallery [data-part="secret"]').getAttribute("aria-checked") === "false", "a match is not secret unless the host says so");
+  await host.click('#mt-gallery [data-part="secret"]');
+  await host.locator('#mt-gallery [data-part="secret"][aria-checked="true"]').waitFor();
+  check(await host.locator("#btn-mt-open-hands").isDisabled(), "it overrules open hands");
+  await shoot(host, "gallery-secret-waiting");
+  await host.click("#btn-mt-start");
+  await host.waitForFunction(() => document.querySelectorAll("#mt-self-cards .card").length === 2);
+  check(await host.locator("#mt-self-cards .card[data-card-code], #mt-seats .card[data-card-code]").count() === 0, "no hand is shown in a secret match");
+  await shoot(host, "gallery-secret");
+  await host.click("#btn-mt-back");
+  await host.waitForFunction(() => document.body.dataset.screen === "auth");
+
+  // 1v1: from the seat to the one beside it and back, then a match between friends.
+  await host.click('[data-room-action="create"]');
+  await shoot(host, "gallery-duel-create");
+  await host.click("#btn-duel-create");
+  await host.waitForFunction(() => document.getElementById("wait-room-id").textContent.length === 6);
+  const duelCode = await host.locator("#wait-room-id").textContent();
+  await enter(phone, duelCode, "#btn-join-watch");
+  await host.locator("#wait-gallery li", { hasText: "Phone" }).waitFor();
+  await host.locator("#wait-gallery .watch-move").click();
+  await host.locator("#mt-host-tools:not(.hidden)").waitFor();
+  await host.locator("#mt-gallery .watch-move").click();
+  await host.locator("#screen-wait.active").waitFor();
+  await host.locator("#wait-password-panel:not(.hidden)").waitFor();
+  check(true, "a host who changes places twice is still the host");
+  await enter(player, duelCode, "#btn-join");
+  await phone.waitForFunction(() => document.querySelectorAll("#mt-seats .is-open .card, #mt-self-cards .card").length === 4);
+  check(await host.locator("#opponent-cards .card[data-card-code]").count() === 0, "the players still see backs");
+  await player.locator("#game-watchers:not(.hidden)").waitFor();
+  check(/1 人旁观：Phone/.test(await player.locator("#game-watchers").getAttribute("title")), "and who watches");
+  await shoot(phone, "gallery-duel-phone");
+  const late = await open("Late");
+  await enter(late, duelCode, "#btn-join");
+  await late.locator("#watch-offer-modal:not(.hidden)").waitFor();
+  await late.click("#btn-watch-offer-go");
+  await late.locator("#mt-play:not(.hidden)").waitFor();
+  check(true, "a full room offers a spectator seat");
+  await late.context().close();
+  await player.context().close();
+  await phone.click("#btn-mt-back");
+  await phone.waitForFunction(() => document.body.dataset.screen === "auth");
+  await host.click("#btn-back-game");
+  await host.click("#btn-leave-confirm");
+
+  // Two AI players with skills. Then every skill there is, as the chat would report it.
+  await host.waitForFunction(() => document.body.dataset.screen === "auth");
+  await host.evaluate(() => setSkillMode("abyss"));
+  await host.click('[data-room-action="create"]');
+  await host.click('[data-duel-place="watch"]');
+  await host.click("#btn-duel-create");
+  await host.locator("#mt-invite-list button", { hasText: "Grok 4.7" }).click();
+  await host.locator(".mt-row.is-ai").waitFor();
+  await host.locator("#mt-invite-list button", { hasText: "DeepSeek" }).click();
+  await host.locator("#btn-mt-start:not(:disabled)").waitFor();
+  await host.click("#btn-mt-start");
+  await host.locator("#mt-seats .mt-pod-cards.is-open").waitFor();
+check(await host.locator("#mt-skill-bar .skill-use-btn").count() > 0, "the build of an AI player is open to spectators");
+  await shoot(host, "gallery-duel-ai");
+  const told = await host.evaluate(async () => {
+    const skills = (await ensureSkillCatalog()).map((skill) => skill.id);
+    const facts = {
+      INTEL_ONE: { zone: "hole", cards: ["SA"] }, CHEAT: { from: ["S2"], to: ["HA"] }, RESTART: { from: ["S2", "S3"], to: ["HA", "HK"] }, DESTINY: { cards: ["D9"] },
+      NULLIFICATION: { zone: "board", index: 1, cards: ["D9"] }, STEAL: { amount: 75 }, LOAN: { amount: 100 }, ENDGAME: { amount: 200 },
+    };
+    skills.forEach((skill, at) => socket.listeners("table:chat").forEach((listener) => listener({ roomId: document.getElementById("mt-room-id").textContent, line: { n: 9000 + at, kind: "skill", duel: true, names: ["甲", "乙"], bots: [0, 0], seat: at % 2, skill, status: "SUCCESS", ...facts[skill] } })));
+    return [...document.querySelectorAll(".chat-event")].slice(-skills.length).map((node) => node.textContent);
+  });
+  check(told.length >= 25 && told.every((line) => /^[甲乙] 发动「.+」/.test(line) && !/undefined|watch\./.test(line)), `every skill is worded: ${told.find((line) => !/^[甲乙] 发动「.+」/.test(line))}`);
+  check(told.some((line) => line.endsWith("：♠2 换成 ♥A")), "with the cards it moved");
+  await host.waitForTimeout(3000);
+  check(await host.evaluate(() => window.OverlimitI18n.missingKeys.length) === 0, `no text is missing: ${await host.evaluate(() => window.OverlimitI18n.missingKeys.join())}`);
+  await host.context().close();
+  await phone.context().close();
+}
+
+const parts = { layouts, inviteList, flow, watching, gallery, magic, comeback, duel };
 try {
   // MULTI_ONLY=magic runs one part.
   for (const part of process.env.MULTI_ONLY ? [process.env.MULTI_ONLY] : Object.keys(parts)) await parts[part]();
@@ -744,6 +913,7 @@ try {
 } finally {
   await browser.close();
   [...server.tables.tables.values()].forEach((table) => server.tables.destroy(table));
+  [...server.roomManager.rooms.keys()].forEach((id) => server.roomManager.destroyRoom(id));
   server.matchmaking.queue.stop();
   server.io.close();
 }

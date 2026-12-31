@@ -576,11 +576,31 @@ function viewOf(table, index) {
   };
 }
 
-/** What `viewer` may know about the skills of seat `index`. `all`: a player who is out and watching. */
+/** The same for somebody in a spectator seat: nothing of their own. `all`: also what is still secret about the board. */
+function watchView(table, all) {
+  const { magic } = table;
+  return {
+    energy: 0,
+    cap: SKILL_RULES.ENERGY_CAP,
+    skills: [],
+    guard: null,
+    big: magic.big,
+    gains: [],
+    sideBet: null,
+    bounty: magic.bounty,
+    board: [],
+    nullBoard: all || magic.nullShown ? magic.nullBoard : [],
+    reads: [],
+  };
+}
+
+const openTile = (id) => ({ id, cost: TABLE_SKILLS[id].cost, holeCost: TABLE_SKILLS[id].holeCost, passive: TABLE_SKILLS[id].passive, big: false, left: null, usable: false, why: null });
+
+/** What `viewer` may know about the skills of seat `index`. `all`: a player who is out and watching, or a spectator (-1). */
 function seatViewOf(table, index, viewer, all) {
   const seat = table.seats[index];
   const mine = index === viewer;
-  const known = [...new Set([...seat.hand.shown, ...(table.seats[viewer].hand.notes.holes[index] || [])])];
+  const known = [...new Set([...seat.hand.shown, ...(table.seats[viewer]?.hand.notes.holes[index] || [])])];
   return {
     count: table.phase === "draft" || table.phase === "hand_end" ? seat.skills.length : table.magic.counts[index],
     marks: marksOf(table, index, mine || all),
@@ -588,10 +608,14 @@ function seatViewOf(table, index, viewer, all) {
     energy: mine || all ? seat.energy : seat.shownEnergy,
     known: seat.openSkills,
     ...(all ? { skills: seat.skills.map((held) => held.id) } : {}),
+    // The spectators also see the tiles, the energy just gained and a side bet, as its owner does.
+    ...(viewer < 0 && all ? { held: options(table, index), gains: table.phase === "hand_end" ? seat.hand.gains : [], sideBet: seat.hand.sideBet } : {}),
+    // In a secret match those are only the skills everybody knows of.
+    ...(viewer < 0 && !all ? { held: seat.openSkills.map((id) => openTile(id)), gains: [], sideBet: null } : {}),
   };
 }
 
 module.exports = {
-  startMatch, startHand, clearHand, options, obstacle, use, lowerGuard, retreat, settle, viewOf, seatViewOf,
+  startMatch, startHand, clearHand, options, obstacle, use, lowerGuard, retreat, settle, viewOf, watchView, seatViewOf,
   playingCards, scoreOf, bestHand, comingCards, spareCards, boardCard, holding, gainEnergy,
 };
