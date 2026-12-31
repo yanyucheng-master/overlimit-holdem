@@ -228,6 +228,13 @@ html[data-animation="low"] .battery-cells::after { display: none; }
 .wait-seat strong { max-width: 100%; overflow: hidden; font: 600 var(--fs-3)/1.35 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
 .wait-seat small { color: #8fe3bd; font-size: var(--fs-1); }
 .wait-seat small.muted { color: var(--text-3); }
+/* A confirmed loadout lights its seat once; nothing pops up over the panel. */
+.wait-seat.is-built { animation: seat-built 1100ms var(--out); }
+@keyframes seat-built {
+  0% { box-shadow: inset 0 0 0 1px transparent; }
+  22% { background-color: rgb(143 227 189 / .13); box-shadow: inset 0 0 0 1px rgb(143 227 189 / .75), 0 0 calc(26 * var(--u)) rgb(143 227 189 / .2); }
+  100% { box-shadow: inset 0 0 0 1px transparent, 0 0 calc(26 * var(--u)) transparent; }
+}
 .wait-seat.is-open { background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
 .wait-seat.is-open .seat-avatar { font-weight: 400; font-size: var(--fs-5); background: none; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-3); }
 .wait-seat.is-open strong { color: var(--text-2); font-weight: 500; }

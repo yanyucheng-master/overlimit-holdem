@@ -530,6 +530,7 @@ const el = {
   waitRoomId: byId("wait-room-id"),
   btnCopyRoom: byId("btn-copy-room"),
   waitHostName: byId("wait-host-name"),
+  waitHostSlot: byId("wait-host-slot"),
   waitHostState: byId("wait-host-state"),
   waitAiInvite: byId("wait-ai-invite"),
   waitAiModels: byId("wait-ai-models"),
@@ -1928,16 +1929,28 @@ function renderMode() {
   el.board.classList.toggle("overdrive", overdrive);
 }
 
+/** With skills on, a seat is ready once its loadout is confirmed; the seat itself says so and lights up. */
+function renderWaitSeatState(slot, label, player, emptyKey) {
+  const skills = state.skillMode === "abyss";
+  const built = Boolean(player?.isReady && skills && player.skills?.loadoutConfirmed);
+  const key = !player ? emptyKey
+    : !player.isReady ? "wait.notReady"
+    : !skills ? "wait.ready"
+    : built ? "wait.built" : "wait.building";
+  const text = t(key);
+  if (label.textContent !== text) label.textContent = text;
+  label.classList.toggle("muted", !player?.isReady || (skills && !built));
+  slot.classList.toggle("is-built", built);
+}
+
 function renderWaitingRoom() {
   const host = state.players[0];
   const guest = state.players[1];
   el.waitRoomId.textContent = state.roomId || "——";
   el.waitHostName.textContent = displayPlayerName(host, t("wait.waitingSync"));
-  el.waitHostState.textContent = host?.isReady ? t("wait.ready") : host ? t("wait.notReady") : t("wait.checking");
-  el.waitHostState.classList.toggle("muted", !host?.isReady);
+  renderWaitSeatState(el.waitHostSlot, el.waitHostState, host, "wait.checking");
   el.waitGuestName.textContent = displayPlayerName(guest, t("wait.waitingJoin"));
-  el.waitGuestState.textContent = guest?.isReady ? t("wait.ready") : guest ? t("wait.notReady") : t("wait.vacant");
-  el.waitGuestState.classList.toggle("muted", !guest?.isReady);
+  renderWaitSeatState(el.waitGuestSlot, el.waitGuestState, guest, "wait.vacant");
   el.waitGuestSlot.classList.toggle("is-open", !guest);
   fillAvatar(el.waitHostInitial, host, "·");
   fillAvatar(el.waitGuestInitial, guest, "+");
@@ -8845,11 +8858,6 @@ socket.on("skill:state", (payload) => {
 socket.on("skill:loadout:confirmed", (payload) => {
   if (shouldIgnoreSyncEvent(payload)) return;
   endUiRequest("loadout");
-  if (!el.game.classList.contains("active")) {
-    showToast(t("choice.loadoutConfirmed", {
-      name: payload.playerId === state.playerId ? t("fx.you") : t("fx.opponent"),
-    }), "success");
-  }
   renderSkillDraft();
 });
 

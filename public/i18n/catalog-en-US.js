@@ -391,6 +391,8 @@
       waitingSync: "Syncing",
       waitingJoin: "Waiting to join",
       ready: "Ready",
+      built: "Loadout confirmed",
+      building: "Loadout not confirmed",
       notReady: "Not ready",
       checking: "Checking",
       vacant: "Open",
@@ -1137,8 +1139,7 @@
       vsFuture: "{card} ↔ future Community Card #{n}",
       vsNext: "{card} ↔ next live deal card",
       vsHidden: "{card} ↔ hidden deck draw (not the top)",
-      loanHint: "At most 2 Loan uses per hand: up to 2 Chip and 1 Energy. Repay voluntarily; outstanding debt blocks borrowing after this hand.",
-      loadoutConfirmed: "{name} confirmed a Skill Loadout"
+      loanHint: "At most 2 Loan uses per hand: up to 2 Chip and 1 Energy. Repay voluntarily; outstanding debt blocks borrowing after this hand."
     },
     fairness: {
       pending: "A deck commitment will lock before the match starts",

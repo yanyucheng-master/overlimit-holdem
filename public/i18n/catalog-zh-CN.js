@@ -391,6 +391,8 @@
       waitingSync: "等待同步",
       waitingJoin: "等待接入",
       ready: "已准备",
+      built: "构筑已确认",
+      building: "待确认构筑",
       notReady: "未准备",
       checking: "校验中",
       vacant: "空位",
@@ -1137,8 +1139,7 @@
       vsFuture: "{card} ↔ 未来公共牌 #{n}",
       vsNext: "{card} ↔ 下一张有效发牌",
       vsHidden: "{card} ↔ 牌堆暗抽（非顶部）",
-      loanHint: "每手合计最多 2 次，筹码最多 2 次、能量最多 1 次。可主动偿还；借款手后欠款封锁新贷款。",
-      loadoutConfirmed: "{name} 已确认技能构筑"
+      loanHint: "每手合计最多 2 次，筹码最多 2 次、能量最多 1 次。可主动偿还；借款手后欠款封锁新贷款。"
     },
     fairness: {
       pending: "牌局开始前将锁定牌堆承诺",

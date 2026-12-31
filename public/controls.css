@@ -420,26 +420,28 @@ input[type="range"]:disabled { cursor: default; opacity: .32; }
 body:is([data-screen="game"], [data-screen="multi"]) .toast-region { top: 27%; }
 .has-modal-layer body .toast-region { top: calc(10 * var(--d) + var(--safe-t)); }
 
+/* The same strip as the captions of the skill animations: dark, open at both ends, a fine line
+   above and below. The line turns red when something went wrong. */
 .toast {
-  display: flex;
-  align-items: center;
-  gap: calc(9 * var(--d));
-  min-height: calc(42 * var(--d));
-  padding: calc(9 * var(--d)) calc(18 * var(--d));
-  border: 1px solid var(--line-2);
-  border-radius: 99px;
-  background: rgb(20 19 38 / .98);
-  box-shadow: 0 12px 34px rgb(0 0 0 / .5);
-  font: 600 var(--fs-2)/1.35 var(--font-ui);
+  --tone: var(--violet);
+  --fade: calc(44 * var(--d));
+  --strip: linear-gradient(90deg, transparent, var(--tone) 32% 68%, transparent);
+  max-width: 100%;
+  padding: calc(9 * var(--d)) calc(52 * var(--d)) calc(10 * var(--d));
+  background:
+    var(--strip) top / 100% 1px no-repeat,
+    var(--strip) bottom / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgb(8 7 18 / .95) var(--fade) calc(100% - var(--fade)), transparent);
+  font: 600 var(--fs-3)/1.4 var(--font-ui);
+  text-align: center;
+  text-wrap: balance;
   opacity: 0;
-  transform: translateY(-10px) scale(.98);
-  transition: opacity 180ms ease, transform 240ms var(--out);
+  clip-path: inset(0 38%);
+  transition: opacity 180ms ease, clip-path 300ms var(--out);
 }
 
-.toast::before { flex: 0 0 auto; width: calc(8 * var(--d)); height: calc(8 * var(--d)); border-radius: 50%; background: var(--violet); content: ""; }
-.toast.success::before { background: #5fd9a0; }
-.toast.error::before { background: var(--red); }
-.toast.visible { opacity: 1; transform: none; }
+.toast.error { --tone: var(--red); }
+.toast.visible { opacity: 1; clip-path: inset(0); }
 
 .connection-banner {
   position: fixed;
