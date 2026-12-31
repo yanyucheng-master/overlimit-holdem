@@ -38,6 +38,15 @@ const MODELS = Object.freeze([
     baseUrl: "https://api.minimaxi.com/v1", model: "MiniMax-M3.1-Flash", effort: "medium", timeoutMs: 25_000, dailyLimit: 2_000,
   },
   {
+    // Its thinking is low / high / xhigh ("medium" counts as high), and high is likely to outlast a turn.
+    id: "qwen", name: "Qwen4 Max", short: "Qwen", tag: "Qwen 4", env: "GAME_AI_QWEN",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen4-max", effort: "low", timeoutMs: 25_000, dailyLimit: 2_000,
+  },
+  {
+    id: "qwen-flash", name: "Qwen3.8 Flash", short: "Qwen", tag: "Qwen 3.8", env: "GAME_AI_QWEN_FLASH", sharesWith: "GAME_AI_QWEN",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen3.8-flash", effort: "medium", timeoutMs: 25_000, dailyLimit: 2_000,
+  },
+  {
     id: "grok", name: "Grok 4.7", short: "Grok", env: "GAME_AI_GROK",
     baseUrl: "https://api.x.ai/v1", model: "grok-4.7", effort: "medium", timeoutMs: 25_000, dailyLimit: 0,
   },

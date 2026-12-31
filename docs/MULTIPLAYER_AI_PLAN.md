@@ -42,9 +42,10 @@
 
 2026-12-25 晚按用户要求改成多模型：「玩家可以在创建房间那个界面自由邀请模型入座，名称就写模型本名；至于对局中的昵称，可以让他们自己起名」。原来固定的五个角色已经去掉。
 
-- 可邀请的模型：DeepSeek V4.1 Flash、Kimi K3.1 Pro、Kimi K3.2 Flash、MiniMax M4、MiniMax M3.1 Flash、Grok 4.7。除 DeepSeek 外都用中等思考，Grok 先不限量。
+- 可邀请的模型：DeepSeek V4.1 Flash、Kimi K3.1 Pro、Kimi K3.2 Flash、MiniMax M4、MiniMax M3.1 Flash、Qwen4 Max、Qwen3.8 Flash、Grok 4.7。DeepSeek 和 Qwen4 Max 用低思考，其余用中等，Grok 先不限量。
 - 两个 Flash 是 2026-12-29 按用户要求新增的，原来的 K3.1 Pro 和 M4 保留。它们默认和同一家的另一个模型共用密钥，不用另外填；次数、停用和昵称各算各的。K3.2 Flash 的开放平台接口 2026-12-28 才开放，思考强度有 low / medium / high / xhigh / max 五档，和 K3.1 Pro 不同，这里的 `medium` 就是中等。
-- 牌桌名牌上的短名（`config.js` 的 `tag`）放不下「MiniMax Flash」，所以两个 Flash 写成 `K3.2 Flash`、`M3.1 Flash`。竖屏和横屏手机的名牌本来就不显示模型名。
+- 两个千问是 2026-12-31 按用户要求新增的（「都加上吧，选择多一些」），共用一个密钥。Qwen4 Max 没有中等档，`medium` 会被当成 `high`；为了不超过 25 秒，默认用 `low`。Qwen3.8 Flash 的 `medium` 就是中等，但它的 `high` 会被当成最高档 `xhigh`。
+- 牌桌名牌上的短名（`config.js` 的 `tag`）放不下「MiniMax Flash」和「Qwen Flash」，所以写成 `K3.2 Flash`、`M3.1 Flash`、`Qwen 4`、`Qwen 3.8`。竖屏和横屏手机的名牌本来就不显示模型名。
 - 昵称和打法由模型一次起好几组，入座时随机取一组，避开同桌的名字。起名失败就用模型本名上桌。
 - AI 玩家默认不发言（2026-12-26 用户决定：「他们打牌先不发对话了」）：提示词里不提台词，模型多给的话也不发出。开关是环境变量 `GAME_AI_SPEECH=on`，打开后才要台词和说话风格，页面上的气泡代码保留。
 - 评估过专门的聊天区，暂时不做：旁观者能看到所有人的底牌，聊天等于报牌；公开网站还要处理骂人和广告；牌桌上也会多一块常驻内容。以后可以加几句固定短语，出局的人不能发。
@@ -71,12 +72,15 @@
 | Kimi K3.2 Flash | 同上，可另设 `GAME_AI_KIMI_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | MiniMax M4 | `GAME_AI_MINIMAX_API_KEY` | 中等思考，25 秒，2000 次 |
 | MiniMax M3.1 Flash | 同上，可另设 `GAME_AI_MINIMAX_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
+| Qwen4 Max | `GAME_AI_QWEN_API_KEY` | 低思考（只有 low / high / xhigh 三档，没有中等），25 秒，2000 次 |
+| Qwen3.8 Flash | 同上，可另设 `GAME_AI_QWEN_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | Grok 4.7 | `GAME_AI_GROK_API_KEY` | 中等思考，25 秒，不限次数 |
 
-每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`，两个 Flash 的前缀是 `GAME_AI_KIMI_FLASH` 和 `GAME_AI_MINIMAX_FLASH`。Flash 没有单独填密钥或接口地址时，用同一家另一个模型的；其余设置各算各的。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
+每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`，三个 Flash 的前缀是 `GAME_AI_KIMI_FLASH`、`GAME_AI_MINIMAX_FLASH` 和 `GAME_AI_QWEN_FLASH`。Flash 没有单独填密钥或接口地址时，用同一家另一个模型的；其余设置各算各的。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
 
 - Kimi 要用开放平台的密钥。Kimi Code 会员密钥（`sk-kimi-` 开头）只能用于编程工具，填了也不会启用。
 - MiniMax 默认接国内站。国际站的密钥要另设 `GAME_AI_MINIMAX_BASE_URL=https://api.minimax.io/v1`。
+- 千问用阿里云百炼的按量付费密钥，同时把 `GAME_AI_QWEN_BASE_URL` 设成创建密钥时显示的 API Host 加 `/compatible-mode/v1`，例如 `https://业务空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。不填时用北京的旧域名。各地域的密钥和地址不通用；密钥设了 IP 白名单时，要放行服务器的出口 IP。
 
 密钥由用户在 Render 的 Environment 页面填写，建议每个只充少量余额。每次调用会在 Render 日志里记下模型、耗时和 token 数，不记录密钥。
 
@@ -113,6 +117,7 @@
 
 ## 没有验证的
 
+- **两个千问：**2026-12-31 只用假接口测过。密钥是否有效、真实的响应时间、失败率和费用，要在 Render 填好密钥并上线后再看。
 - **两个 Flash：**2026-12-29 只用假接口测过，真实的响应时间、失败率和费用要上线后看 Render 日志。
 - **真实 AI：**DeepSeek 已在线上试过，每步 2–4 秒。Kimi、MiniMax、Grok 上线后要实测响应时间和费用。
 - **真手机：**只用浏览器模拟过手机屏幕。
@@ -120,6 +125,6 @@
 
 ## 交接：下一步
 
-1. 六个模型各请上桌打几手，看 Render 日志里的耗时和 token 数，必要时用环境变量调整思考强度和时限。
+1. 八个模型各请上桌打几手，看 Render 日志里的耗时和 token 数，必要时用环境变量调整思考强度和时限。
 2. 多人技能第一批已完成（2026-12-27），见 `MULTI_SKILLS.md`。
 3. 改多人规则时，同步 `game/multi/tableConfig.js`、中英文规则书的「多人牌桌」一节和本文件。英文规则书由 `node scripts/build-rulebook-en.js` 生成。

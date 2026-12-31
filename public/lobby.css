@@ -242,7 +242,7 @@ html[data-animation="low"] .battery-cells::after { display: none; }
 .room-section { display: grid; gap: 10px; text-align: left; }
 .room-section > small { color: var(--text-2); font-size: var(--fs-1); }
 /* Who can be asked to the table: equal columns, name over version, so none looks preferred. */
-.room-choices { --columns: 3; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: calc(8 * var(--u)); }
+.room-choices { --columns: 4; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: calc(8 * var(--u)); }
 .guest-button { display: grid; gap: 3px; align-content: center; min-width: 0; min-height: max(46px, calc(54 * var(--u))); padding: 4px 1px; border: 1px solid var(--line-2); border-radius: var(--r-2); text-align: center; white-space: nowrap; transition: background-color 140ms ease, transform 120ms var(--out); }
 .guest-button strong { font: 600 var(--fs-2)/1.2 var(--font-ui); }
 .guest-button small { color: var(--text-3); font-size: var(--fs-1); line-height: 1.2; }
@@ -281,6 +281,9 @@ html[data-animation="low"] .battery-cells::after { display: none; }
   .screen-bar h1 { font-size: max(17px, calc(22 * var(--u))); }
   .room-scroll { top: calc(60 * var(--u) + var(--safe-t)); padding: 0 12px calc(14px + var(--safe-b)); }
   .room-panel { width: calc(366 * var(--u)); padding: calc(20 * var(--u)); gap: calc(16 * var(--u)); }
+}
+@media (max-width: 370px) {
+  .room-choices { --columns: 3; }
 }
 @media (max-width: 350px) {
   .brand-title { font-size: 18px; }

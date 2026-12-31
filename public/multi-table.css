@@ -150,7 +150,7 @@
 .mt-row.is-empty .mt-row-copy { font-size: var(--fs-2); }
 .mt-remove { display: grid; flex: 0 0 auto; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--text-3); font-size: 14px; transition: background-color 140ms ease, color 140ms ease; }
 @media (hover: hover) { .mt-remove:hover { background: rgb(255 106 120 / .16); color: #ffc2c8; } }
-#mt-invite-list { --columns: 4; }
+#mt-invite-list { --columns: 5; }
 /* However long the list of seats is, the button that starts the match stays in reach. */
 .mt-host-tools { display: contents; }
 #btn-mt-start { position: sticky; z-index: 2; bottom: 12px; min-height: max(48px, calc(56 * var(--u))); box-shadow: 0 0 0 7px #0e0d1b, 0 -14px 18px 4px #0e0d1b; font-size: var(--fs-4); }
@@ -256,12 +256,10 @@
   .mt-dock.is-watching { width: calc(374 * var(--u)); }
 
   .mt-waiting-seats { grid-template-columns: 1fr; gap: 6px; }
+  #mt-invite-list { --columns: 3; }
   .mt-waiting-panel { width: calc(366 * var(--u)); }
   .mt-row { min-height: 48px; padding: 5px 8px; }
   .mt-row .seat-avatar { width: 36px; height: 36px; }
-}
-@media (max-width: 370px) {
-  #mt-invite-list { --columns: 3; }
 }
 
 /* ---- Phone on its side --------------------------------------------------------------------------------------- */
@@ -311,11 +309,12 @@
   .mt-dock.is-watching { width: calc(202 * var(--u)); }
 
   .mt-waiting-panel { width: 560px; padding: 14px 18px 16px; gap: 10px; }
-  #mt-invite-list { --columns: 7; gap: 6px; } /* one row, clear of the button that starts the match */
+  #mt-invite-list { gap: 6px; }
   .mt-waiting-panel h2 { font-size: 22px; }
   .mt-row { min-height: 46px; padding: 4px 8px; }
   .mt-row .seat-avatar { width: 34px; height: 34px; }
   #btn-mt-start { min-height: 44px; }
+  #btn-mt-start:disabled { position: static; } /* until the match can start, it would only cover the invitations */
 }
 
 /* The smallest phones on their side: type stops shrinking at 12px, so margins and signs give way. */

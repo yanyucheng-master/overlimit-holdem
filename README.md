@@ -148,12 +148,15 @@ npm run simulate:chip-economy
 | Kimi K3.2 Flash | 同上，可另设 `GAME_AI_KIMI_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | MiniMax M4 | `GAME_AI_MINIMAX_API_KEY` | 中等思考，25 秒，2000 次 |
 | MiniMax M3.1 Flash | 同上，可另设 `GAME_AI_MINIMAX_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
+| Qwen4 Max | `GAME_AI_QWEN_API_KEY` | 低思考（只有 low / high / xhigh 三档，没有中等），25 秒，2000 次 |
+| Qwen3.8 Flash | 同上，可另设 `GAME_AI_QWEN_FLASH_API_KEY` | 中等思考，25 秒，2000 次 |
 | Grok 4.7 | `GAME_AI_GROK_API_KEY` | 中等思考，25 秒，不限次数 |
 
-每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`，两个 Flash 的前缀是 `GAME_AI_KIMI_FLASH` 和 `GAME_AI_MINIMAX_FLASH`。Flash 没有单独填密钥或接口地址时，用同一家另一个模型的；其余设置各算各的。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
+每个模型还可以用同样的前缀调整 `_BASE_URL`、`_MODEL`、`_EFFORT`、`_TIMEOUT_MS`（最多 25000）和 `_DAILY_LIMIT`（0 为不限），例如 `GAME_AI_KIMI_MODEL`；DeepSeek 的前缀是 `GAME_AI`，三个 Flash 的前缀是 `GAME_AI_KIMI_FLASH`、`GAME_AI_MINIMAX_FLASH` 和 `GAME_AI_QWEN_FLASH`。Flash 没有单独填密钥或接口地址时，用同一家另一个模型的；其余设置各算各的。所有模型同时进行的请求数由 `GAME_AI_MAX_CONCURRENT` 控制，默认 8。每日次数在服务重启后重新计数。
 
 - Kimi 要用开放平台的密钥。Kimi Code 会员密钥（`sk-kimi-` 开头）只能用于编程工具，填了也不会启用。
 - MiniMax 默认接国内站。国际站的密钥要另设 `GAME_AI_MINIMAX_BASE_URL=https://api.minimax.io/v1`。
+- 千问用阿里云百炼的按量付费密钥，同时把 `GAME_AI_QWEN_BASE_URL` 设成创建密钥时显示的 API Host 加 `/compatible-mode/v1`，例如 `https://业务空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。不填时用北京的旧域名。各地域的密钥和地址不通用；密钥设了 IP 白名单时，要放行服务器的出口 IP。
 
 ## 高爆评分
 

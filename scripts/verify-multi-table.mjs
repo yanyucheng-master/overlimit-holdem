@@ -26,11 +26,12 @@ const quiet = { info() {}, warn() {}, error: (...args) => { throw new Error(`ser
 const NAMES = {
   "deepseek-flash": [["深水老白", "Old Fathom"], ["一线天", "Thin Line"]], "kimi-k3.1-pro": [["月下客", "Moonlit"]], "kimi-k3.2-flash": [["快刀", "Quick Blade"]],
   "MiniMax-M4": [["铁算盘", "Iron Abacus"]], "MiniMax-M3.1-Flash": [["小算盘", "Pocket Abacus"]], "grok-4.7": [["火星浪人", "Mars Drifter"]],
+  "qwen4-max": [["千面客", "Many Faces"]], "qwen3.8-flash": [["小千", "Little Qian"]],
 };
 const ai = new AiService({
   logger: quiet,
   // Players are silent by default; here they talk, so that the bubbles are looked at too.
-  config: readAiConfig({ GAME_AI_SPEECH: "on", GAME_AI_API_KEY: "fake", GAME_AI_KIMI_API_KEY: "fake", GAME_AI_MINIMAX_API_KEY: "fake", GAME_AI_GROK_API_KEY: "fake" }),
+  config: readAiConfig({ GAME_AI_SPEECH: "on", GAME_AI_API_KEY: "fake", GAME_AI_KIMI_API_KEY: "fake", GAME_AI_MINIMAX_API_KEY: "fake", GAME_AI_QWEN_API_KEY: "fake", GAME_AI_GROK_API_KEY: "fake" }),
   fetchImpl: async (_url, { body }) => {
     const { model, messages } = JSON.parse(body);
     const reply = (content) => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) });
@@ -268,7 +269,7 @@ async function flow() {
   await guest.click("#btn-join");
   await guest.locator("#mt-waiting").waitFor();
   check(await guest.locator("#mt-guest-note").isVisible() && !await guest.locator("#btn-mt-start").isVisible(), "guests wait for the host");
-  check((await host.locator("#mt-invite-list button").allTextContents()).join() === "机器人 练习用,DeepSeek V4.1 Flash,Kimi K3.1 Pro,Kimi K3.2 Flash,MiniMax M4,MiniMax M3.1 Flash,Grok 4.7", "every model is offered by its real name");
+  check((await host.locator("#mt-invite-list button").allTextContents()).join() === "机器人 练习用,DeepSeek V4.1 Flash,Kimi K3.1 Pro,Kimi K3.2 Flash,MiniMax M4,MiniMax M3.1 Flash,Qwen 4 Max,Qwen 3.8 Flash,Grok 4.7", "every model is offered by its real name");
   check(!await guest.locator("#mt-invite").isVisible(), "only the host can invite");
   await host.locator("#mt-invite-list button", { hasText: "Grok 4.7" }).click();
   await host.locator(".mt-row.is-ai", { hasText: "火星浪人" }).waitFor();
@@ -662,7 +663,7 @@ async function duel() {
   await page.click('[data-room-action="create"]');
   const invites = page.locator("#wait-ai-models button");
   await invites.first().waitFor();
-  check(await invites.count() === 6, "1v1 offers every model");
+  check(await invites.count() === 8, "1v1 offers every model");
   await shoot(page, "duel-waiting");
   await invites.filter({ hasText: "Kimi K3.1 Pro" }).click();
   await page.waitForFunction(() => document.body.dataset.screen === "game" && state.handNo === 1);
@@ -693,7 +694,7 @@ async function inviteList() {
       const page = await open("Host", { width, height, locale, animation: "low" });
       await page.click("#btn-open-multi");
       await page.click("#btn-mt-create");
-      await page.locator("#mt-invite-list button").nth(6).waitFor();
+      await page.locator("#mt-invite-list button").nth(8).waitFor();
       const tight = await tightInvites(page, "#mt-invite-list");
       check(!tight.length, `${width}x${height} ${locale}: these invitations are too narrow: ${tight}`);
       await page.locator("#mt-invite").scrollIntoViewIfNeeded();
@@ -716,7 +717,7 @@ async function duelWithSkills() {
     await page.click('[data-room-action="create"]');
     const invites = page.locator("#wait-ai-models button");
     await invites.first().waitFor();
-    check(await invites.count() === 6, `${width}x${height}: a room with skills offers every model`);
+    check(await invites.count() === 8, `${width}x${height}: a room with skills offers every model`);
     const tight = await tightInvites(page, "#wait-ai-models");
     check(!tight.length && !await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), `${width}x${height}: the invitations fit ${tight}`);
     await shoot(page, `duel-skills-waiting-${width}`);
