@@ -518,10 +518,8 @@
             <aside id="mt-skills" class="own-skill-arsenal mt-skills hidden" aria-label="你的技能" data-i18n-attr="aria-label:multi.yourSkills">
               <div id="mt-skill-effects" class="active-effects" role="list" aria-label="你生效中的技能" data-i18n-attr="aria-label:table.effectsSelf"></div>
               <div class="skill-hud">
-                <div class="skill-energy-row">
+                <div id="mt-energy-row" class="skill-energy-row hidden">
                   <span id="mt-energy-meter" class="skill-energy-meter"><i data-icon="bolt"></i><span class="sr-only" data-i18n="game.energy">能量</span><strong id="mt-energy">0</strong><small id="mt-energy-cap">/8</small><span id="mt-energy-pips" class="energy-pips" aria-hidden="true"></span></span>
-                  <em id="mt-energy-gain" class="mt-energy-gain" role="status"></em>
-                  <span id="mt-big" class="mt-big" role="list" aria-label="在场的大技能" data-i18n-attr="aria-label:multi.bigHeld"></span>
                 </div>
                 <div id="mt-skill-bar" class="skill-bar" aria-label="你的技能" data-i18n-attr="aria-label:multi.yourSkills"></div>
               </div>
@@ -550,7 +548,7 @@
                 </div>
                 <div class="primary-actions">
                   <div class="dock-row">
-                    <button type="button" class="action-button fold" data-mt-action="fold" data-hotkey="F" aria-keyshortcuts="F"><b data-i18n="action.fold">弃牌</b></button>
+                    <button type="button" class="action-button fold" data-mt-action="fold" data-hotkey="F" aria-keyshortcuts="F"><b id="mt-fold-label" data-i18n="action.fold">弃牌</b></button>
                     <button type="button" class="action-button call" data-mt-action="call" data-hotkey="C" aria-keyshortcuts="C"><b id="mt-call-label" data-i18n="action.check">过牌</b><small id="mt-call-amount"></small></button>
                     <button type="button" class="action-button raise" data-mt-action="raise" data-hotkey="R" aria-keyshortcuts="R"><b id="mt-raise-label" data-i18n="action.raiseTo">加注至</b><small id="mt-raise-value">—</small></button>
                   </div>
@@ -1230,7 +1228,7 @@
     <div id="mt-draft-modal" class="modal-layer mt-draft-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-draft-title">
       <section class="modal-panel mt-draft-panel" tabindex="-1">
         <header class="modal-header">
-          <h2 id="mt-draft-title" data-i18n="multi.draftTitle">选一个技能</h2>
+          <h2 id="mt-draft-title"></h2>
           <strong id="mt-draft-clock" class="mt-draft-clock" role="timer"></strong>
         </header>
         <div id="mt-draft-offers" class="mt-draft-offers"></div>
@@ -1251,15 +1249,13 @@
       </section>
     </div>
 
-    <div id="mt-mark-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-mark-title">
-      <section class="modal-panel mt-mark-panel" tabindex="-1">
+    <div id="mt-held-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="mt-held-title">
+      <section class="modal-panel mt-target-panel" tabindex="-1">
         <header class="modal-header">
-          <h2 id="mt-mark-title"></h2>
-          <button id="btn-mt-mark-close" class="icon-button modal-close" type="button" aria-label="关闭" data-i18n-attr="aria-label:common.close"><i data-icon="close"></i></button>
+          <h2 id="mt-held-title"></h2>
+          <button id="btn-mt-held-close" class="icon-button modal-close" type="button" aria-label="关闭" data-i18n-attr="aria-label:common.close"><i data-icon="close"></i></button>
         </header>
-        <strong id="mt-mark-facts" class="mt-mark-facts"></strong>
-        <p id="mt-mark-note" class="mt-target-facts"></p>
-        <div id="mt-mark-grid" class="dossier-skill-grid"></div>
+        <ul id="mt-held-list" class="mt-held-list"></ul>
       </section>
     </div>
 

@@ -1,9 +1,9 @@
 "use strict";
 
-const { SKILL_RULES, TABLE_SKILLS, PROTOCOLS, BIG_SKILLS, draftRules } = require("./catalog");
+const { SKILL_RULES, TABLE_SKILLS, PROTOCOLS, draftSlot } = require("./catalog");
 
 const PROTOCOL = "PROTOCOL";
-const holds = (seat, test) => seat.skills.some((held) => test(TABLE_SKILLS[held.id]));
+const slotOf = (id) => (TABLE_SKILLS[id].passive ? "passive" : "active");
 
 function shuffled(list, random) {
   const out = [...list];
@@ -14,41 +14,38 @@ function shuffled(list, random) {
   return out;
 }
 
-/** Everything this seat could be offered now, protocols counted as one kind. */
-function kindsFor(table, seat, takenBig) {
+/** Everything this seat could be offered for the place, protocols counted as one kind. */
+function kindsFor(table, seat, slot, takenBig) {
   const alive = table.seats.filter((other) => other.chips > 0);
   const average = alive.reduce((sum, other) => sum + other.chips, 0) / Math.max(1, alive.length);
-  const heldIds = new Set(seat.skills.map((held) => held.id));
   const fits = (skill) => {
-    if (skill.protocol || heldIds.has(skill.id) || skill.id === seat.lastExpired) return false;
-    if (skill.big) return !takenBig.has(skill.id) && !holds(seat, (held) => held.big);
-    if (skill.id === "DESPERATION") return seat.chips < average / 2;
-    // Between the last two there is nobody left to bet on.
-    if (skill.id === "SIDE_BET") return alive.length > 2;
-    return true;
+    if (skill.protocol || slotOf(skill.id) !== slot || seat.skills.some((held) => held.id === skill.id)) return false;
+    if (skill.big) return !takenBig.has(skill.id);
+    if (skill.once && seat.spent.includes(skill.id)) return false;
+    if (skill.crowd && alive.length < 3) return false;
+    return skill.id !== "DESPERATION" || seat.chips < average / 2;
   };
   const kinds = Object.values(TABLE_SKILLS).filter(fits).map((skill) => skill.id);
-  if (!holds(seat, (held) => held.protocol)) kinds.push(PROTOCOL);
-  return kinds;
+  return slot === "passive" ? [...kinds, PROTOCOL] : kinds;
 }
 
 /**
- * Three offers for everybody with chips. A big skill exists once: it is not offered while
- * somebody holds it, and never to two players in the same draft. One big skill per offer at
- * most, so an offer always holds something the opening energy can pay for.
+ * Three offers for everybody with chips, all for the same place. A big skill exists once: it is not
+ * offered while somebody holds it, and never to two players in the same draft. One big skill per
+ * offer at most, so there is always something else to choose.
  */
 function dealOffers(table, random = Math.random) {
-  const takenBig = new Set(table.seats.flatMap((seat) => (seat.skills || []).map((held) => held.id)).filter((id) => BIG_SKILLS.includes(id)));
+  const slot = draftSlot(table.gameMode, table.handNo + 1);
+  const takenBig = new Set(table.seats.flatMap((seat) => seat.skills.map((held) => held.id)).filter((id) => TABLE_SKILLS[id].big));
   const protocols = PROTOCOLS[table.gameMode] || PROTOCOLS.standard;
   table.seats.forEach((seat) => { seat.offer = null; });
-  const waiting = table.seats.filter((seat) => seat.chips > 0 && seat.skills.length < SKILL_RULES.MAX_HELD);
-  shuffled(waiting, random).forEach((seat) => {
+  shuffled(table.seats.filter((seat) => seat.chips > 0), random).forEach((seat) => {
     const offer = [];
     let big = false;
-    for (const kind of shuffled(kindsFor(table, seat, takenBig), random)) {
+    for (const kind of shuffled(kindsFor(table, seat, slot, takenBig), random)) {
       if (offer.length === SKILL_RULES.OFFERS) break;
       if (kind === PROTOCOL) {
-        const free = protocols.filter((id) => id !== seat.lastExpired);
+        const free = protocols.filter((id) => !seat.skills.some((held) => held.id === id));
         offer.push(free[Math.min(free.length - 1, Math.floor(random() * free.length))]);
       } else if (!TABLE_SKILLS[kind].big) {
         offer.push(kind);
@@ -62,24 +59,21 @@ function dealOffers(table, random = Math.random) {
   });
 }
 
-/** Takes offer number `at`. The skill lasts from the coming hand on. */
+/** Takes offer number `at`. It pushes out what was in its place. `ready`: the first hand it can be used. */
 function pick(table, seat, at) {
   const id = seat.offer?.[at];
   if (!id) return null;
   const firstHand = table.handNo + 1;
-  seat.skills.push({ id, until: firstHand + draftRules(table.gameMode).keep - 1 });
+  const slot = slotOf(id);
+  seat.skills = [...seat.skills.filter((held) => slotOf(held.id) !== slot), { id, ready: firstHand + (TABLE_SKILLS[id].big ? SKILL_RULES.BIG_WARM_UP : 0) }]
+    .sort((a, b) => Number(TABLE_SKILLS[a.id].passive) - Number(TABLE_SKILLS[b.id].passive));
   seat.offer = null;
   return id;
 }
 
-/** Called when a hand is over: skills that have lasted their hands leave. */
-function expire(table) {
-  table.seats.forEach((seat) => {
-    const gone = seat.chips > 0 ? seat.skills.filter((held) => held.until <= table.handNo) : seat.skills;
-    if (gone.length) seat.lastExpired = gone[gone.length - 1].id;
-    seat.skills = seat.skills.filter((held) => !gone.includes(held));
-    seat.openSkills = seat.openSkills.filter((id) => holds(seat, (held) => held.id === id));
-  });
+/** Called when a hand is over: who is out holds nothing any more. */
+function clearOut(table) {
+  table.seats.forEach((seat) => { if (!seat.chips) seat.skills = []; });
 }
 
-module.exports = { dealOffers, pick, expire };
+module.exports = { dealOffers, pick, clearOut };

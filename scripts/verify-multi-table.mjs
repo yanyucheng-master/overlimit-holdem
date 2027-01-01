@@ -14,7 +14,7 @@ const { createAppServer } = require("../server/server.js");
 const { AiService } = require("../game/ai/aiService.js");
 const { readAiConfig } = require("../game/ai/config.js");
 const { createDeck } = require("../utils/deck.js");
-const { TABLE_SKILLS, skillPool } = require("../game/multi/skills/catalog.js");
+const { TABLE_SKILLS } = require("../game/multi/skills/catalog.js");
 const { clearHand } = require("../game/multi/skills/rules.js");
 
 const OUT = process.env.MULTI_DIR || "";
@@ -60,10 +60,9 @@ const hand = (...codes) => codes.map((code) => cards[code]);
  * "watched" are the same two moments for somebody who is out and sees every hand.
  */
 const MARKS = [["BLOOD_BATTLE"], ["BLOOD_BATTLE", "LAST_ACT"], ["DESPERATION"], [], ["BOUNTY"], ["BLOOD_BATTLE"]];
-/** Confirmed skills, and what the player has marked: together never more than three. */
-const KNOWN = [[], ["BLOOD_BATTLE"], ["DESPERATION", "RETREAT"], ["PROTOCOL_FULL_HOUSE"], ["DEFENSE"], ["BLOOD_BATTLE"]];
-const GUESSED = [[], [], ["INTEL_ONE"], ["CLAIRVOYANCE", "TOP_SECRET"], ["CHEAT", "DEEP_BREATH"], ["RESTART"]];
-const GUESSES = JSON.stringify({ roomId: "LAYOUT", seats: Object.fromEntries(GUESSED.map((ids, i) => [`S${i}`, ids.map((id) => ({ id, hand: 25 }))])) });
+/** What everybody holds: the longest names, at work, resting, and gone. */
+const HELD = [["PROTOCOL_FULL_HOUSE", 0, "SPECTATE", 2], ["COUNTER", 3, "INTIMIDATION", 0], ["DESPERATION", 0, "SPECTATE", 2], ["INSURANCE", 0], ["DEFENSE", 2, "TAX", 5], ["ALIEN_CALL", 0, "BLOOD_BATTLE", 0]]
+  .map(([a, x, b, y]) => [{ id: a, left: x }, ...(b ? [{ id: b, left: y }] : [])]);
 /** Three spectators with the longest names there can be, and a chat with every kind of line. */
 const GALLERY = { open: true, secret: false, seats: 3, watchers: ["WWWWWWWWWWWWWWWW", "夜鸦", "Midnight Raven"].map((name, i) => ({ playerId: `W${i}`, name, online: i !== 1 })) };
 const LINES = [
@@ -71,32 +70,33 @@ const LINES = [
   { n: 3, kind: "skill", seat: 0, skill: "CHEAT", status: "SUCCESS", from: "SA", to: "H7" }, { n: 4, kind: "skill", seat: 1, skill: "INTEL_ONE", status: "SUCCESS", zone: "hole", target: 0, card: "HA" },
   { n: 5, kind: "say", playerId: "W1", name: "夜鸦", text: "W".repeat(120) }, { n: 6, kind: "skill", seat: 1, skill: "NULLIFICATION", status: "FAILED" },
 ];
-const SKILL = (id, left, usable, why = null, more = {}) => ({ id, cost: 3, passive: false, big: false, left, usable, why, ...more });
+const INFO = Object.fromEntries(Object.values(TABLE_SKILLS).map(({ id, passive, big, once, rest }) => [id, { passive, big, once, rest }]));
+const TILE = ({ id, left }, usable = false, why = left ? "rest" : INFO[id].passive ? "passive" : "turn") => ({ id, ...INFO[id], left, usable, why: usable ? null : why });
 /** The same moment at a table with skills: full hands, marks, cards seen, a nullified card. */
 function withSkills(state, moment) {
   const beside = moment.startsWith("gallery") || moment === "secret";
   const out = moment.startsWith("watch") || beside;
-  const held = [SKILL("CLAIRVOYANCE", 12, false, "turn"), SKILL("PROTOCOL_TWO_PAIR", 11, false, "passive", { passive: true, cost: 0 }), SKILL("NULLIFICATION", 3, false, "used")];
+  const lines = [{ kind: "transfer", from: 0, to: 2, amount: 2500, back: false, skills: [{ seat: 2, id: "BLOOD_BATTLE" }] }, { kind: "execute", seat: 1, by: 2, skill: "SWEEP" }];
+  const result = state.result && { ...state.result, skills: lines };
   if (state.duel) {
-    held.splice(0, 3, ...["INTIMIDATION", "PROTOCOL_STRAIGHT_FLUSH", "NULLIFICATION", "DESPERATION"].map((id, at) => ({ ...SKILL(id, null, false), passive: at % 2 === 1, cost: at % 2 ? 0 : 6 })));
+    // The only place that still has energy: a 1v1 match with its builds of four.
+    const held = ["INTIMIDATION", "PROTOCOL_STRAIGHT_FLUSH", "NULLIFICATION", "DESPERATION"].map((id, at) => ({ id, cost: at % 2 ? 0 : 6, passive: at % 2 === 1, big: false, left: null, usable: false, why: null }));
+    const shown = moment === "secret" ? held.slice(0, 1) : held;
+    return {
+      ...state, skillsOn: true, skillInfo: {}, result,
+      magic: { energy: 0, cap: 8, skills: [], board: [], nullBoard: [4] },
+      seats: state.seats.map((seat, i) => ({ ...seat, magic: { energy: 8, cap: 8, marks: i ? [] : ["BLOOD_BATTLE"], peek: [], known: shown.map((skill) => skill.id), held: shown, ...(moment === "secret" ? {} : { skills: held.map((skill) => skill.id) }) } })),
+    };
   }
   return {
     ...state,
     skillsOn: true,
-    skillPool: skillPool("standard"),
-    skillRules: { every: 5, keep: 12, held: 3, sideBet: [3, 4] },
-    skillInfo: Object.fromEntries(Object.values(TABLE_SKILLS).map(({ id, cost, holeCost, passive, big }) => [id, { cost, holeCost, passive, big }])),
-    magic: {
-      energy: 7, cap: 8, guard: null, big: ["DESTINY", "CHEAT", "NULLIFICATION"], gains: state.phase === "hand_end" ? [{ why: "hand", amount: 2 }] : [], sideBet: { seat: 0, reward: 4 }, bounty: { by: 2, target: 4 },
-      skills: [SKILL("BLOOD_BATTLE", 12, true), SKILL("PROTOCOL_FULL_HOUSE", 11, false, "passive", { passive: true, cost: 0 }), SKILL("CLAIRVOYANCE", 3, false, "used")],
-      board: [], nullBoard: [4], reads: out ? [] : [{ target: 1, energy: 5, skills: ["DEEP_BREATH", "RESTART", "PROTOCOL_PAIR"], used: ["BLOOD_BATTLE"] }],
-    },
+    skillInfo: INFO,
+    magic: { skills: HELD[0].map((face) => TILE(face)), sealed: false, cap: 400, board: [], nullBoard: [4] },
     seats: state.seats.map((seat, i) => ({ ...seat, magic: {
-      count: 3, energy: 8, known: KNOWN[i], marks: i === 0 ? ["BLOOD_BATTLE", "BOUNTY", "DEFENSE", "SIDE_BET"] : MARKS[i], peek: i === 2 && !out ? ["CQ"] : [],
-      ...(moment === "secret" ? { held: held.slice(0, 1).map((skill) => ({ ...skill, left: null })), known: KNOWN[i], gains: [], sideBet: null } : out ? { energy: 6, skills: held.map((skill) => skill.id) } : {}),
-      ...(beside && moment !== "secret" ? { held, gains: state.phase === "hand_end" ? [{ why: "hand", amount: 2 }] : [], sideBet: null } : {}),
+      skills: HELD[i], marks: i === 0 ? ["SPECTATE", "BOUNTY", "DAGGER", "INSURANCE"] : MARKS[i], peek: i === 2 && !out ? ["CQ"] : [], ...(beside ? { held: HELD[i].map((face) => TILE(face)) } : {}),
     } })),
-    result: state.result && { ...state.result, skills: [{ kind: "transfer", from: 0, to: 2, amount: 2500, back: false, skills: [{ seat: 2, id: "BLOOD_BATTLE" }] }, { kind: "null_board", index: 4, card: "D5" }] },
+    result,
   };
 }
 
@@ -161,7 +161,7 @@ function auditLayout() {
     ...all(".mt-seat").map((seat) => [`seat ${seat.dataset.slot}`, [...seat.querySelectorAll(".mt-plate, .mt-marks i, .mt-act:not(:empty), .mt-bet:not(.is-empty), .mt-pod-cards .card, .mt-magic > *")]]),
     ["center", all("#mt-board .card, #mt-pot, #mt-side-pots:not(:empty), #mt-result p")],
     ["yourself", all("#mt-self .player-console, #mt-self-cards .card, #mt-self-bet:not(.is-empty), #mt-self-net:not(:empty), #mt-skill-effects .effect-chip")],
-    ["skills", all("#mt-energy-meter, #mt-energy-gain:not(:empty), .mt-big-one, #mt-skill-bar .skill-use-btn")],
+    ["skills", all("#mt-energy-meter, #mt-skill-bar .skill-use-btn")],
     ["actions", all("#mt-status:not(:empty), #mt-clock:not(:empty), .mt-dock button:not(#btn-mt-chat-wide), .mt-dock input, #mt-chat-log")],
     ["bar", all("#screen-multi .table-bar button, #mt-blinds > *, #btn-settings, #mt-watchers")],
   ].map(([owner, nodes]) => ({ owner, nodes: nodes.filter(seen) }));
@@ -237,9 +237,6 @@ async function layouts() {
   for (const [width, height] of SIZES) {
     for (const locale of ["zh-CN", "en-US"]) {
       const page = await open("layout", { width, height, locale, animation: "low" });
-      await page.evaluate((guesses) => sessionStorage.setItem("overlimit_table_marks_v1", guesses), GUESSES);
-      await page.reload();
-      await page.waitForFunction(() => socket.connected);
       for (const [count, skilled] of [2, 3, 4, 5, 6].flatMap((seats) => [[seats, false], [seats, true]])) {
         for (const moment of ["turn", "showdown", "watching", "watched", "gallery", "galleryEnd", "secret"]) {
           if (count === 2 && moment.startsWith("watch")) continue; // tables start with three seats
@@ -260,7 +257,7 @@ async function layouts() {
           }));
           const problems = await page.evaluate(auditLayout);
           check(!problems.length, `${width}x${height} ${locale} ${count} seats${skilled ? " with skills" : ""} ${moment}: ${[...new Set(problems)].slice(0, 4).join("; ")}`);
-          if (count === 6 || count === 4) await shoot(page, `layout-${width}-${locale}-${count}-${moment}${skilled ? "-skills" : ""}`);
+          if (count === 6 || count === 4 || problems.length) await shoot(page, `layout-${width}-${locale}-${count}-${moment}${skilled ? "-skills" : ""}`);
         }
       }
       await page.context().close();
@@ -419,7 +416,7 @@ async function magic() {
   await host.click('[data-mt-seats="4"]');
   check(await host.locator('[data-mt-skills="off"]').getAttribute("aria-checked") === "true", "skills start switched off");
   await host.click('[data-mt-skills="on"]');
-  check(/5 手抽一次技能，每个保留 12 手/.test(await host.locator("#mt-rule-note").textContent()), "the rules say how often skills come");
+  check(/每 5 手抽一次技能，主动和被动轮流/.test(await host.locator("#mt-rule-note").textContent()), "the rules say how often skills come");
   await shoot(host, "skills-create");
   await host.click("#btn-mt-create");
   await host.locator("#mt-waiting").waitFor();
@@ -447,10 +444,16 @@ async function magic() {
   await host.locator("#mt-self-cards .card").nth(1).waitFor();
   await host.locator("#mt-draft-modal").waitFor({ state: "hidden" });
   check(await host.locator(`[data-mt-skill="${wanted}"]`).count() === 1, "the skill that was picked is in the bar");
-  check(await host.locator("#mt-energy").textContent() === "4", "four energy to begin with");
-  check(await host.locator(".mt-count").count() === 3, "every other seat shows how many skills it holds");
-  check((await host.locator(".mt-magic .mt-read b").allTextContents()).join() === "4,4,4", "and the energy it had after the last hand");
-  await marking(host, guest);
+  check(await host.locator("#mt-energy-row").isHidden(), "there is no energy at this table");
+  check(await host.locator(".mt-magic .mt-sign").count() === 3, "every other seat shows the skill it took");
+  const seat = guest.locator('.mt-seat[data-seat="0"]');
+  check(await seat.locator(`.mt-sign[data-skill="${wanted}"]`).count() === 1, "what somebody took is there for all to see");
+  await seat.locator(".mt-skills-open").tap();
+  await guest.locator("#mt-held-modal:not(.hidden) .mt-held").waitFor();
+  if (OUT) await guest.waitForTimeout(400);
+  await shoot(guest, "skills-held-phone");
+  await guest.keyboard.press("Escape");
+  await guest.locator("#mt-held-modal").waitFor({ state: "hidden" });
 
   // From here on the hand is set up, so that every skill gets its turn.
   const table = server.tables.get(code);
@@ -461,9 +464,9 @@ async function magic() {
     const take = (name) => deck.splice(deck.findIndex((card) => card.code === name), 1)[0];
     [["SA", "H7"], ["DQ", "C8"], ["S5", "D5"], ["HJ", "CJ"]].forEach((hole, at) => { table.seats[at].cards = hole.map(take); });
     table.board = ["S9", "HK", "D4", "C2", "SJ"].slice(0, { pre_flop: 0, flop: 3, turn: 4, river: 5 }[street]).map(take);
-    Object.assign(table, { deck, phase: street, revealed: false, result: null, currentBet: 0, lastRaise: 50 });
-    table.seats.forEach((seat) => Object.assign(seat, { status: "active", chips: 900, totalBet: 100, streetBet: 0, hasActed: false, lastAction: null, energy: 8, skills: [] }));
-    table.seats[turn].skills = held.map((id) => ({ id, until: table.handNo + 6 }));
+    Object.assign(table, { deck, phase: street, revealed: false, result: null, currentBet: 0, lastRaise: 50, issued: 0 });
+    table.seats.forEach((seat) => Object.assign(seat, { status: "active", chips: 900, totalBet: 100, streetBet: 0, hasActed: false, lastAction: null, skills: [], spent: [] }));
+    table.seats[turn].skills = held.map((id) => ({ id, ready: 1 }));
     clearHand(table);
     engine.setTurn(table, turn);
     clearTimeout(table.timer);
@@ -476,44 +479,53 @@ async function magic() {
   };
   const pressed = (page, id) => page.locator(`[data-mt-skill="${id}"]`).click();
 
+  const sign = (page, index, id) => page.locator(`.mt-seat[data-seat="${index}"] .mt-sign[data-skill="${id}"]`);
+
+  // More than two at once never happens in a match; here it saves a hand.
   deal("flop", 0, ["BLOOD_BATTLE", "BOUNTY", "INTEL_ONE"]);
   await host.locator('[data-mt-skill="BLOOD_BATTLE"].is-ready').waitFor();
   await pressed(host, "BLOOD_BATTLE");
   await guest.locator(".skill-effect-title", { hasText: "血战" }).waitFor();
   await effect(host, "BLOOD_BATTLE");
-  check(await guest.locator('.mt-seat[data-seat="0"] .mt-magic-mark').count() === 1, "others see that Blood Battle is on");
+  check(/is-on/.test(await sign(guest, 0, "BLOOD_BATTLE").getAttribute("class")) && /is-resting/.test(await sign(guest, 0, "BLOOD_BATTLE").getAttribute("class")), "others see that Blood Battle is on, and that it rests");
+  check(await host.locator('[data-mt-skill="BLOOD_BATTLE"] .mt-rest').textContent() === "2", "the tile counts the hands it rests");
   await pressed(host, "BOUNTY");
   await host.locator("#mt-target-modal:not(.hidden) .mt-choice-seat").nth(2).waitFor();
   await shoot(host, "skills-target-seat");
   await host.locator(".mt-choice-seat").first().click();
   await effect(guest, "BOUNTY");
   check(/被悬赏/.test(await guest.locator('#mt-skill-effects').textContent()), "the marked player is told");
-  table.seats[0].energy = 8;
-  engine.sendState(table);
-  await host.waitForFunction(() => document.getElementById("mt-energy").textContent === "8");
   await pressed(host, "INTEL_ONE");
-  await shoot(host, "skills-target-intel");
-  await host.locator(".mt-choice-card").last().click();
-  await host.locator("#mt-board .mt-ghost").waitFor();
-  check(await guest.locator("#mt-board .mt-ghost").count() === 0, "a card seen ahead is shown to one player only");
+  check(await host.locator("#mt-target-modal .mt-choice-card").count() === 0, "Intel is about hole cards only");
+  await host.locator("#mt-target-modal:not(.hidden) .mt-choice-seat").first().click();
+  await host.locator(".mt-pod-cards .card[data-card-code]").first().waitFor();
   check(await guest.locator(".skill-effect-title", { hasText: "情报" }).count() === 0, "nobody else learns of a secret skill");
+  check(!/is-resting/.test(await sign(guest, 0, "INTEL_ONE").getAttribute("class")), "nor that it rests, before the hand is over");
   await effect(host, "INTEL_ONE");
 
-  deal("flop", 1, ["OPEN_CARD", "CHEAT", "NULLIFICATION"]);
+  deal("flop", 1, ["OPEN_CARD", "CHEAT"]);
   await guest.locator('[data-mt-skill="OPEN_CARD"].is-ready').waitFor();
   await guest.locator('[data-mt-skill="OPEN_CARD"]').tap();
   await effect(host, "OPEN_CARD");
   check(await host.locator(".mt-pod-cards.is-open").count() === 3, "one card of everybody lies open");
-  table.seats[1].energy = 8;
-  engine.sendState(table);
-  await guest.locator('[data-mt-skill="CHEAT"].is-ready').waitFor();
   await guest.locator('[data-mt-skill="CHEAT"]').tap();
   await guest.locator("#mt-target-modal:not(.hidden) .mt-choice-card").first().waitFor();
   await shoot(guest, "skills-target-cheat-phone");
   await guest.locator(".mt-choice").nth(1).locator(".mt-choice-card").first().click();
   await effect(guest, "CHEAT");
 
-  deal("turn", 0, ["DESTINY", "RESTART", "SIDE_BET"]);
+  // The victim of a swap sees both cards.
+  deal("flop", 1, ["CHEAT"]);
+  await guest.locator('[data-mt-skill="CHEAT"].is-ready').waitFor();
+  await guest.locator('[data-mt-skill="CHEAT"]').tap();
+  await guest.locator(".mt-choice").nth(2).locator(".mt-choice-seat").first().tap();
+  await host.locator(".skill-effect-instance").first().waitFor();
+  check(/换走了你的/.test(await host.locator(".skill-effect-instance").first().textContent()), "the victim is told what was taken");
+  await effect(host, "CHEAT-told");
+
+  deal("turn", 0, ["DESTINY", "TAX", "STEAL"]);
+  Object.assign(table.seats[2], { status: "folded" });
+  engine.sendState(table);
   await pressed(host, "DESTINY");
   await host.locator("#mt-target-modal:not(.hidden) .mt-choice-code").nth(51).waitFor();
   if (OUT) await host.waitForTimeout(400);
@@ -521,27 +533,80 @@ async function magic() {
   await host.locator(".mt-choice-code", { hasText: "♥2" }).click();
   await effect(host, "DESTINY");
   check(await host.locator("#mt-board .mt-ghost").getAttribute("data-card-code") === "H2", "the named river waits in its place");
-  await pressed(host, "SIDE_BET");
-  check(await host.locator(".mt-choice-seat").count() === 1, "still in the hand, you can only bet on yourself");
-  await host.locator(".mt-choice-seat").click();
-  await effect(host, "SIDE_BET");
+  await pressed(host, "TAX");
+  await effect(host, "TAX");
+  check(await host.locator("#mt-self-chips").textContent() === "950", "one player had folded, one pays");
+  await pressed(host, "STEAL");
+  await host.locator(".mt-choice-seat").first().click();
+  await effect(guest, "STEAL");
 
-  deal("pre_flop", 0, ["LAST_ACT", "TOP_SECRET", "RETREAT"]);
+  // Counter stops what is aimed at its owner, in front of everybody.
+  deal("flop", 0, ["STEAL"]);
+  table.seats[1].skills = [{ id: "COUNTER", ready: 1 }];
+  engine.sendState(table);
+  await pressed(host, "STEAL");
+  await host.locator(".mt-choice-seat").first().click();
+  await guest.locator(".skill-effect-title", { hasText: "反制" }).waitFor();
+  await effect(guest, "COUNTER");
+  check(await host.locator("#mt-self-chips").textContent() === "900", "and the thief gets nothing");
+
+  deal("pre_flop", 0, ["LAST_ACT", "DAGGER"]);
+  Object.assign(table.seats[1], { chips: 200, handStartChips: 300 });
+  engine.sendState(table);
   await pressed(host, "LAST_ACT");
   await effect(guest, "LAST_ACT");
-  await pressed(host, "TOP_SECRET");
-  await host.locator("#mt-target-body button").click();
-  await host.waitForFunction(() => /已关闭/.test(document.querySelector('[data-mt-skill="TOP_SECRET"]').title));
+  await pressed(host, "DAGGER");
+  check(await host.locator(".mt-choice-seat").count() === 1, "the dagger points only at whoever is poor enough");
+  await host.locator(".mt-choice-seat").click();
+  await effect(guest, "DAGGER");
+  check(/被匕首指着/.test(await guest.locator("#mt-skill-effects").textContent()), "the target knows");
+
+  deal("pre_flop", 0, ["RETREAT"]);
+  await host.locator('[data-mt-skill="RETREAT"].is-ready').waitFor();
   await pressed(host, "RETREAT");
   await host.locator('[data-mt-skill="RETREAT"].is-armed').waitFor();
   await host.locator('[data-mt-action="fold"]').click();
   await host.waitForFunction(() => document.getElementById("mt-self-chips").textContent === "1,000");
   check(true, "retreating returns the whole stake");
 
+  // Nobody folds under Intimidation, and nobody goes above the limit.
+  deal("pre_flop", 0, ["INTIMIDATION"]);
+  await host.locator('[data-mt-skill="INTIMIDATION"].is-ready').waitFor();
+  await pressed(host, "INTIMIDATION");
+  await effect(guest, "INTIMIDATION");
+  check(await host.locator('[data-mt-action="fold"]').isDisabled() && await host.locator('[data-mt-action="allin"]').isDisabled(), "folding and All In are off");
+  check(/上限 200/.test(await host.locator("#mt-skill-effects").textContent()), "the limit is on the table");
+  await shoot(host, "skills-fear");
+  await shoot(guest, "skills-fear-phone");
+  deal("flop", 0, ["FAIRNESS"]);
+  await host.locator('[data-mt-skill="FAIRNESS"].is-ready').waitFor();
+  await pressed(host, "FAIRNESS");
+  await effect(guest, "FAIRNESS");
+  check(/技能已封锁/.test(await guest.locator("#mt-skill-effects").textContent()), "everybody sees that skills are off");
+
+  // Best Audience: out at once, and asked at the end.
+  deal("pre_flop", 1, ["SPECTATE"]);
+  await guest.locator('[data-mt-skill="SPECTATE"].is-ready').waitFor();
+  await guest.locator('[data-mt-skill="SPECTATE"]').tap();
+  await effect(guest, "SPECTATE");
+  check(table.seats[1].status === "folded", "the audience has folded");
+  clearTimeout(table.timer);
+  Object.assign(table, { phase: "river", board: ["S9", "HK", "D4", "C2", "SJ"].map((name) => cards[name]) });
+  table.seats.forEach((seat, at) => { if (at !== 1) Object.assign(seat, { hasActed: true, streetBet: 100, totalBet: 300, chips: 700 }); });
+  table.currentBet = 100;
+  engine.advance(table, 3);
+  await guest.locator('[data-mt-action="call"]:not(:disabled)', { hasText: "入场" }).waitFor({ timeout: 6000 });
+  check(/要入场摊牌吗/.test(await guest.locator("#mt-status").textContent()) && await guest.locator("#mt-call-amount").textContent() === "200", "the audience is asked, with the price");
+  check(/等观众决定/.test(await host.locator("#mt-status").textContent()), "the others wait");
+  await shoot(guest, "skills-entry-phone");
+  await guest.locator('[data-mt-action="call"]').tap();
+  await host.locator("#mt-result .mt-skill-line, .mt-dock-result:not(:empty), #mt-result:not(:empty)").first().waitFor({ timeout: 8000 });
+  check(table.result?.hands.some((entry) => entry.seat === 1), "and is there at the showdown");
+
   // The rest of the match by itself: people take what they get and call.
   clearTimeout(table.timer);
-  table.seats.forEach((seat) => { seat.chips = 1000; seat.totalBet = 0; seat.streetBet = 0; });
-  table.draftedFor = 0;
+  table.seats.forEach((seat) => Object.assign(seat, { chips: 1000, totalBet: 0, streetBet: 0, skills: [], spent: [], cover: 0 }));
+  Object.assign(table, { draftedFor: 0, turn: null, entry: null, issued: 0 });
   engine.beginHand(table);
   for (const page of [host, guest]) {
     await page.evaluate(() => {
@@ -568,39 +633,6 @@ async function magic() {
   check(await host.locator("#mt-skills").isHidden(), "the bar leaves with the match");
   await host.context().close();
   await guest.context().close();
-}
-
-/** Guessing what somebody holds: a tap on the seat, for your eyes only, still there after a reload. */
-async function marking(host, guest) {
-  const seat = guest.locator('.mt-seat[data-seat="0"]');
-  await seat.locator(".mt-mark-open").tap();
-  const choices = guest.locator("#mt-mark-modal:not(.hidden) .dossier-skill-choice");
-  await choices.nth(20).waitFor();
-  if (OUT) await guest.waitForTimeout(400);
-  await shoot(guest, "skills-marks-phone");
-  const taken = (await seat.locator(".mt-known").count());
-  await choices.filter({ hasText: "天命" }).tap();
-  check(await seat.locator(".mt-guess").count() === 1 && await seat.locator(".mt-count").count() === 0, "a guess takes the place of a blank");
-  await choices.filter({ hasText: "压轴" }).tap();
-  await choices.filter({ hasText: "悬赏" }).tap();
-  await choices.filter({ hasText: "千术" }).tap();
-  check(await seat.locator(".mt-guess").count() === 3 - taken, "no more than three guesses for one player");
-  await choices.filter({ hasText: "悬赏" }).tap();
-  check(await guest.locator("#mt-mark-grid .selected").count() === 2, "a second tap takes a guess back");
-  await guest.keyboard.press("Escape");
-  await guest.locator("#mt-mark-modal").waitFor({ state: "hidden" });
-  check(await host.locator(".mt-guess").count() === 0, "guesses stay with whoever made them");
-  await host.locator('.mt-seat[data-seat="2"] .mt-magic').click();
-  await host.locator("#mt-mark-modal:not(.hidden)").waitFor();
-  await host.locator("#mt-mark-grid button", { hasText: "协议·葫芦" }).click();
-  if (OUT) await host.waitForTimeout(400);
-  await shoot(host, "skills-marks");
-  await host.click("#btn-mt-mark-close");
-  if (OUT) await host.waitForTimeout(400);
-  await shoot(host, "skills-marked");
-  await guest.reload();
-  await guest.locator('.mt-seat[data-seat="0"] .mt-guess').nth(1).waitFor({ timeout: 8000 });
-  check(await guest.locator(".mt-guess").count() === 2, "guesses survive a reload");
 }
 
 /** Leaving (or being thrown out) is not final: the same device gets its seat back with the room code. */
@@ -793,7 +825,7 @@ async function gallery() {
   await host.click("#btn-mt-start");
   await player.locator("#mt-draft-modal:not(.hidden) .mt-offer").first().click();
   await phone.waitForFunction(() => document.querySelectorAll("#mt-seats .mt-pod-cards.is-open").length === 2 && document.querySelectorAll("#mt-self-cards .card[data-card-code]").length === 2);
-  check(await phone.locator("#mt-skill-bar .skill-use-btn").count() === 1 && await phone.locator("#mt-seats .mt-read i:not(.icon)").count() >= 2, "the skills everybody holds are shown");
+  check(await phone.locator("#mt-skill-bar .skill-use-btn").count() === 1 && await phone.locator("#mt-seats .mt-sign").count() >= 2, "the skills everybody holds are shown");
   await phone.fill("#mt-chat-input", "这把有戏");
   await phone.click("#btn-mt-chat-send");
   await phone.waitForFunction(() => document.getElementById("mt-chat-input").value === "");

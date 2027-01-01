@@ -1185,6 +1185,84 @@
       q.tone(1240, 760, { wave: "sawtooth", f: [98, 87], voices: 2, spread: 14, lp: [1500, 320], gain: 0.2, a: 6, room: 0.2 });
     },
 
+    // 征税: one blow of the seal, then everybody's chips.
+    TAX(q) {
+      q.whoosh(300, 540, { f: [320, 1500, 500], gain: 0.34 });
+      q.slam(860, { f: 128, gain: 0.72, ms: 420 });
+      q.metal(864, "plate", 262, { ms: 420, gain: 0.3, room: 0.25 });
+      q.metal(1000, "bell", 784, { ms: 520, gain: 0.12, hall: 0.3 });
+      q.grains("chip", 1080, 820, 40, { gain: 0.34, bend: 0.9, fade: [0.6, 1], room: 0.15 });
+      q.boom(1900, { f: [160, 66], ms: 240, gain: 0.5, room: 0.2 });
+      q.chime(1910, [1047, 1319, 1568], { step: 66, ms: 620, gain: 0.14 });
+    },
+
+    // 图穷匕见: paper unrolls, a breath, steel.
+    DAGGER(q) {
+      q.noise(160, 820, { kind: "pink", f: [900, 2300], q: 0.8, gain: 0.34, a: 200, hold: 420, room: 0.2 });
+      for (let i = 0; i < 6; i += 1) q.grains("tick", 220 + i * 125, 1, 1, { gain: 0.16, pitch: [0.5, 0.6] });
+      q.tone(880, 560, { wave: "sawtooth", f: [98, 117], voices: 2, spread: 12, lp: [300, 1300], gain: 0.17, a: 420 });
+      q.metal(900, "blade", 2093, { ms: 700, gain: 0.26, hall: 0.35 });
+      q.whoosh(1170, 320, { f: [900, 5200, 2400], gain: 0.44 });
+      q.boom(1480, { f: [210, 52], ms: 420, gain: 0.95, click: 0.7, room: 0.25 });
+      q.metal(1482, "blade", 1240, { ms: 820, gain: 0.4, room: 0.25, hall: 0.2 });
+      q.tone(1490, 560, { wave: "sawtooth", f: [104, 98], lp: [1900, 400], vib: [41, 240], gain: 0.22, a: 2, room: 0.2 });
+      q.heart(2050, 0.5);
+    },
+
+    // 最佳观众: two lamps click on, then applause.
+    SPECTATE(q) {
+      q.whoosh(240, 820, { f: [260, 900, 500], gain: 0.24 });
+      [420, 640].forEach((at, i) => q.metal(at, "plate", 420 + i * 90, { ms: 140, gain: 0.26, room: 0.3, pan: i ? 0.5 : -0.5 }));
+      q.boom(1100, { f: [130, 58], ms: 260, gain: 0.46, room: 0.3 });
+      q.chime(1110, [784, 988, 1175, 1568], { step: 70, ms: 760, gain: 0.13, hall: 0.4 });
+      for (let i = 0; i < 26; i += 1) {
+        const at = 1200 + i * 38 + q.range(-14, 14);
+        q.noise(at, 46, { kind: "white", f: [q.range(1100, 1900), 900], q: 0.9, gain: 0.3 * (1 - Math.abs(i - 9) / 22), a: 1, pan: q.range(-0.7, 0.7), room: 0.3 });
+      }
+    },
+
+    // 外星来电: a wobbling hum comes in, a beam, and three tones.
+    ALIEN_CALL(q) {
+      q.tone(60, 2500, { f: [520, 330], vib: [7, 38], gain: 0.11, a: 300, hold: 1700, pan: [0.7, 0], hall: 0.35 });
+      q.tone(60, 2500, { wave: "sawtooth", f: [66, 98], voices: 2, lp: [220, 520, 260], gain: 0.16, a: 300, hold: 1700 });
+      q.noise(620, 900, { f: [700, 3600], q: 4, gain: 0.2, a: 420, hold: 300, hall: 0.25 });
+      [[1200, 784], [1360, 1175], [1540, 1568]].forEach(([at, f]) => q.tone(at, 260, { f: [f, f * 1.01], fm: [2, 1.4, 0.3], gain: 0.16, a: 4, hall: 0.4 }));
+      q.boom(1540, { f: [170, 78], ms: 200, gain: 0.42, room: 0.2 });
+      q.tone(2380, 480, { f: [330, 1400], vib: [11, 60], gain: 0.1, a: 60, pan: [0, -0.7], hall: 0.4 });
+    },
+
+    // 商业保险: cloth snaps open, chips are counted.
+    INSURANCE(q) {
+      q.whoosh(260, 320, { f: [500, 1800, 900], gain: 0.3 });
+      q.noise(560, 200, { kind: "white", f: [2600, 500], q: 0.6, gain: 0.55, a: 1, room: 0.25 });
+      q.boom(560, { f: [170, 74], ms: 220, gain: 0.6, click: 0.4, room: 0.25 });
+      q.grains("chip", 720, 820, 24, { gain: 0.32, bend: 1, fade: [0.7, 1], room: 0.15 });
+      q.choir(1100, 1100, [262, 330, 392], { vowel: "ah", gain: 0.13, a: 80, hold: 380, hall: 0.4 });
+      q.chime(1120, [784, 988, 1319, 1568], { step: 84, ms: 820, gain: 0.15, hall: 0.35 });
+    },
+
+    // 喜上眉梢: a run of bells, and presents.
+    SWEEP(q) {
+      q.whoosh(120, 800, { f: [500, 1800, 3400], gain: 0.28 });
+      [523, 587, 659, 784, 880, 1047].forEach((f, i) => q.metal(260 + i * 112, "bell", f, { ms: 480, gain: 0.1, hall: 0.3, pan: (i / 5 - 0.5) * 0.9 }));
+      q.grains("chip", 660, 900, 26, { gain: 0.28, bend: 0.9, fade: [0.5, 1], room: 0.15 });
+      q.boom(940, { f: [180, 74], ms: 280, gain: 0.58, room: 0.25 });
+      q.metal(942, "gong", 131, { ms: 1500, gain: 0.3, hall: 0.35 });
+      q.chime(950, [1047, 1319, 1568, 2093], { step: 76, ms: 900, gain: 0.15, hall: 0.4 });
+    },
+
+    // 斩杀: two heartbeats, then the cut.
+    EXECUTE(q) {
+      q.heart(120, 0.75);
+      q.heart(360, 0.9);
+      q.noise(520, 230, { kind: "white", type: "highpass", f: [1800, 7000], gain: 0.28, a: 225, swell: true });
+      q.noise(755, 320, { kind: "white", f: [9000, 1500], q: 0.6, gain: 0.75, a: 1, pan: [-0.7, 0.7], hall: 0.25 });
+      q.metal(758, "blade", 1960, { ms: 1200, gain: 0.44, hall: 0.35 });
+      q.boom(770, { f: [205, 30], ms: 900, gain: 1.05, hall: 0.3 });
+      q.grains("shard", 820, 800, 22, { gain: 0.24, pitch: [0.5, 1.1], bend: 1.5, fade: [1, 0.3], room: 0.35 });
+      q.metal(790, "gong", 65, { ms: 1900, gain: 0.4, hall: 0.35 });
+    },
+
     // 亮牌: the sweep, and a card turning wherever it passes.
     OPEN_CARD(q) {
       q.whoosh(240, 1080, { f: [700, 3600, 1800], gain: 0.34, pan: 0 });
@@ -2044,6 +2122,13 @@
     SIDE_BET: () => 900,
     BOUNTY: () => 1240,
     OPEN_CARD: () => 1500,
+    TAX: () => 860,
+    DAGGER: () => 1480,
+    SPECTATE: () => 1100,
+    ALIEN_CALL: () => 1540,
+    INSURANCE: () => 1120,
+    SWEEP: () => 940,
+    EXECUTE: () => 760,
     SETTLEMENT: (q) => {
       const st = q.data.settlement || {};
       return (st.effects || []).some((e) => /^PROTOCOL_/.test(e.skillId))

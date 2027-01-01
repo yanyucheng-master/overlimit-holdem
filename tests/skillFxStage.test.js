@@ -116,6 +116,7 @@ const CASES = [
   ["STEAL", { data: { amount: 100, ownFrom: 900, ownTo: 1000, foeFrom: 900, foeTo: 800 } }], ["STEAL", { data: { amount: 60, ownFrom: 900, ownTo: 960, foeFrom: 60, foeTo: 0, kill: true } }], ["STEAL", { data: { amount: 0, hidden: true } }],
   ["LOAN", { variant: "chip", data: { amount: 100, repay: 150, from: 900, to: 1000 } }], ["LOAN", { variant: "energy", data: { amount: 5, repay: 6 } }], ["RETREAT", { variant: "arm" }], ["RETREAT", { variant: "return", data: { potFrom: 200, potTo: 0, selfFrom: 900, selfTo: 1000, opponentFrom: 900, opponentTo: 1000 } }], ["DISGUISE"],
   ["LAST_ACT"], ["SIDE_BET"], ["SIDE_BET", { side: "self", data: { self: true } }], ["BOUNTY"], ["OPEN_CARD"], ["OPEN_CARD", { data: { cards: [{ card: "HK", node: () => null }] } }],
+  ["TAX", { data: { amount: 150, payers: [() => null] } }], ["TAX"], ["DAGGER"], ["SPECTATE"], ["ALIEN_CALL", { data: { boardIndex: 3, card: "HK" } }], ["INSURANCE", { data: { amount: 200 } }], ["SWEEP"], ["EXECUTE"],
 ];
 
 describe("skill stage", () => {

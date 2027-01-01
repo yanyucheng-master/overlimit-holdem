@@ -5,13 +5,13 @@
  * choice is handed to the skill engine, and what the local bot does when the model gives no
  * answer. The preset practice bot does not come through here.
  *
- * Targets are written the way the multiplayer table writes them ({ zone, index, own, card }), so
+ * The multiplayer table has rules of its own (multi/skills); targets are written the way it writes them ({ zone, index, own, card }), so
  * both tables share one answer format; toEngineTarget() turns them into what the engine reads.
  */
 const { GAME_MODE } = require("../gameModes");
 const { getSkillDefinition, isActiveSkill } = require("./definitions");
 const { getPublicSkillSummary, getRealEnergy, getEffectiveEnergyCost, isChipViewHiddenFor } = require("./skillState");
-const { chooseSkill, think } = require("../multi/skills/bot");
+const { pickNull, pickRiver, think } = require("../multi/skills/bot");
 const { STYLES } = require("../bots/cardAwareBot");
 
 /**
@@ -129,7 +129,42 @@ function toEngineTarget(room, player, id, target = {}) {
   }
 }
 
-/** The skills only the 1v1 table has, then those both tables share. */
+/** What a bot does with the skills that are not about the one opponent as such. */
+function chooseSharedSkill(view, { win, decision, random = Math.random }) {
+  const can = (id) => view.skills.some((skill) => skill.id === id && skill.usable);
+  const [rival] = view.opponents;
+  const edge = win * 2 - 1;
+  const preflop = !view.board.length;
+  const { toCall } = view.legal;
+  const stake = toCall / Math.max(1, view.chips + view.totalBet);
+
+  if (decision.action === "fold") {
+    if (can("RESTART") && preflop && toCall <= view.bigBlind * 3) return { id: "RESTART" };
+    if (can("CHEAT") && view.board.length >= 3 && view.board.length < 5 && toCall <= view.pot * 0.5) {
+      return { id: "CHEAT", target: { zone: "deck", own: view.hole[0].value <= view.hole[1].value ? 0 : 1 } };
+    }
+    if (can("RETREAT") && view.totalBet >= view.bigBlind * 2) return { id: "RETREAT" };
+    return null;
+  }
+  if (can("DESTINY")) {
+    const card = pickRiver(view);
+    if (card) return { id: "DESTINY", target: { card } };
+  }
+  if (can("NULLIFICATION") && toCall > 0) {
+    const index = pickNull(view, random);
+    if (index != null) return { id: "NULLIFICATION", target: { zone: "board", index } };
+  }
+  if (can("BLOOD_BATTLE") && !preflop && edge > 0.32) return { id: "BLOOD_BATTLE" };
+  if (can("DEFENSE") && stake >= 0.25) return { id: "DEFENSE" };
+  if (can("INTEL_ONE") && view.board.length >= 3 && view.board.length < 5 && toCall > view.pot * 0.3) {
+    return { id: "INTEL_ONE", target: { zone: "board", index: view.board.length } };
+  }
+  if (can("CLAIRVOYANCE") && view.energy >= 6 && random() < 0.3) return { id: "CLAIRVOYANCE", target: { seat: rival.seat } };
+  if (can("DEEP_BREATH") && view.energy <= 6 && (preflop || random() < 0.4)) return { id: "DEEP_BREATH" };
+  return null;
+}
+
+/** The skills against this one opponent come first. */
 function chooseDuelSkill(view, options) {
   const { win, decision, random = Math.random } = options;
   const can = (id) => view.skills.some((skill) => skill.id === id && skill.usable);
@@ -148,7 +183,7 @@ function chooseDuelSkill(view, options) {
     if (can("PROBE") && decision.action === "raise" && !view.noFold && random() < 0.4) return { id: "PROBE" };
     if (can("DISGUISE") && random() < 0.25) return { id: "DISGUISE" };
   }
-  return chooseSkill(view, options);
+  return chooseSharedSkill(view, options);
 }
 
 /** What the local bot does in this seat next: { skill } or a bet. */

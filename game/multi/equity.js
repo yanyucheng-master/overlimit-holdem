@@ -15,13 +15,17 @@ function holeStrength(a, b) {
 /**
  * Chance of winning at showdown (a split counts as its share), by dealing the unknown cards
  * at random. `opponents` holds one number per live opponent: how many hands to look at and
- * keep the strongest of, so 1 is "any two cards" and 3 is "somebody who raised".
+ * keep the strongest of, so 1 is "any two cards" and 3 is "somebody who raised". `seen` names
+ * one hole card of an opponent where it is known, in the same order.
  */
-function estimateEquity({ hole, board = [], opponents, trials = 260, random = Math.random }) {
+function estimateEquity({ hole, board = [], opponents, trials = 260, random = Math.random, seen = [] }) {
   if (!opponents.length) return 1;
   const known = [...hole, ...board].map(cardId);
+  // A card that was seen there and has moved since is no longer theirs.
+  const theirs = opponents.map((_looks, at) => (seen[at] ? cardId(seen[at]) : -1))
+    .map((id, at, all) => (known.includes(id) || all.indexOf(id) < at ? -1 : id));
   const rest = [];
-  for (let id = 0; id < 52; id += 1) if (!known.includes(id)) rest.push(id);
+  for (let id = 0; id < 52; id += 1) if (!known.includes(id) && !theirs.includes(id)) rest.push(id);
   const [mineA, mineB, ...boardIds] = known;
   const seven = new Array(7);
   let won = 0;
@@ -43,7 +47,18 @@ function estimateEquity({ hole, board = [], opponents, trials = 260, random = Ma
       rest[left] = id;
       left += 1;
     };
-    const hands = opponents.map((looks) => {
+    const hands = opponents.map((looks, at) => {
+      const open = theirs[at];
+      if (open >= 0) {
+        let kept = draw();
+        for (let look = 1; look < looks; look += 1) {
+          const other = draw();
+          const better = holeStrength(open, other) > holeStrength(open, kept);
+          putBack(better ? kept : other);
+          if (better) kept = other;
+        }
+        return [open, kept];
+      }
       let best = [draw(), draw()];
       for (let look = 1; look < looks; look += 1) {
         const other = [draw(), draw()];
@@ -63,12 +78,12 @@ function estimateEquity({ hole, board = [], opponents, trials = 260, random = Ma
     for (const [a, b] of hands) {
       seven[0] = a;
       seven[1] = b;
-      const theirs = scoreIds(seven);
-      if (theirs > mine) {
+      const score = scoreIds(seven);
+      if (score > mine) {
         beaten = true;
         break;
       }
-      if (theirs === mine) shared += 1;
+      if (score === mine) shared += 1;
     }
     if (!beaten) won += 1 / shared;
   }

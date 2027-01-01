@@ -10,6 +10,10 @@
  *     opponents: [{ chips, raises }] }   (live opponents only)
  */
 const { estimateEquity } = require("../multi/equity");
+const { createDeck } = require("../../utils/deck");
+
+const BY_CODE = new Map(createDeck().map((card) => [card.code, card]));
+const cardOf = (code) => BY_CODE.get(code) || null;
 
 /** tight: how much better than the price a call has to be. All values 0-1. */
 const STYLES = Object.freeze({
@@ -27,6 +31,8 @@ function viewEquity(view, random) {
     // In a high-impact deal about half the table holds strong cards, so nobody is "any two".
     opponents: view.opponents.map((seat) => Math.min(4, 1 + (seat.raises || 0) + (view.overdrive ? 1 : 0))),
     random,
+    // At the multiplayer table: a hole card that a skill has shown.
+    seen: view.duel ? [] : view.opponents.map((seat) => cardOf(view.knownHoles?.[seat.seat]?.at(-1))),
   });
 }
 

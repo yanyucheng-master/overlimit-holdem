@@ -128,5 +128,5 @@
 ## 交接：下一步
 
 1. 八个模型各请上桌打几手，看 Render 日志里的耗时和 token 数，必要时用环境变量调整思考强度和时限。
-2. 多人技能第一批已完成（2026-12-27），见 `MULTI_SKILLS.md`。
+2. 多人技能已按新规则重做（2027-01-01），见 `MULTI_SKILLS.md`。
 3. 改多人规则时，同步 `game/multi/tableConfig.js`、中英文规则书的「多人牌桌」一节和本文件。英文规则书由 `node scripts/build-rulebook-en.js` 生成。

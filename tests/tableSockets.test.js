@@ -172,7 +172,8 @@ describe("多人牌桌的联机流程", () => {
     expect(await guest.ask("table:pick", { at: 0 })).toEqual({ ok: true });
     await until(() => host.state.phase === "pre_flop", "the first hand");
     expect(host.state.magic.skills).toHaveLength(1);
-    expect(host.state.magic).toMatchObject({ energy: 4, cap: 8 });
+    expect(host.state.magic).toMatchObject({ sealed: false, cap: 0 });
+    expect(host.state.seats.every((seat) => seat.magic.skills.length === 1)).toBe(true);
     expect(await host.ask("table:skill", { skill: "NOPE" })).toEqual({ ok: false, error: "skill_none" });
   });
 

@@ -6096,6 +6096,347 @@
     };
   };
 
+  // Every seat that pays: the real place where the page knows it, otherwise the other side.
+  function payersOf(fx) {
+    const seats = (fx.data.payers || []).map((node) => fx.box(node() || null)).filter((box) => !box.missing);
+    return seats.length ? seats : [theirs(fx, "Panel")];
+  }
+  /** Real chips from every payer to one place. */
+  function collect(fx, seats, to, at, until, { lift = 70, each = 15 } = {}) {
+    return seats.map((seat, i) =>
+      fx.stream({
+        n: each, from: { x: seat.x, y: seat.y, w: seat.w * 0.5, h: 14 * fx.u }, to: { x: to.x, y: to.y, w: Math.max(30 * fx.u, to.w), h: 10 }, at: [at + i * 50, until - 460],
+        life: [420, 560], bend: [0.05, 0.2], ease: 1.7, lift: seat.y < to.y ? lift : -lift, size: [9, 13], end: 1, shape: "chip", color: CHIP_COLORS, solid: 1, glow: 1, spin: 11, fade: [0.03, 0.97],
+      }),
+    );
+  }
+
+  // 征税 — a seal of hot wax is struck on every seat that has folded, one blow for all,
+  // and their chips walk over the cloth to the collector.
+  S.TAX = (fx) => {
+    const u = fx.u,
+      seats = payersOf(fx),
+      to = mine(fx, "Chips"),
+      STAMP = 860,
+      HOME = 1900,
+      gold = "#ffc83d";
+    fx.resultAt = HOME;
+    fx.hitstop(STAMP, 90);
+    const chips = collect(fx, seats, to, 1060, HOME + 60),
+      dim = hush(fx, 0.42, to, { radius: 180, soft: 620, color: "#0a0602" }),
+      blows = seats.map((seat) => hit(fx, seat.x, seat.y, STAMP, { size: 150, color: "#ff7a3a", hot: "#fff2d8", sparks: 18, speed: [90, 420], gravity: 520, flash: 0.6 })),
+      land = hit(fx, to.x, to.y, HOME, { size: 170, color: gold, hot: "#fffbe6", sparks: 28, angle: [-2.9, -0.24], speed: [90, 420], gravity: 600 }),
+      sum = Number(fx.data.amount) ? fx.label("+" + fx.data.amount, { size: 48, font: "digit" }) : null,
+      up = to.y > fx.h / 2 ? -1 : 1;
+    return (t) => {
+      dim(env(t, 0, 320, 2100, 2760));
+      seats.forEach((seat, i) => {
+        const fall = seg(t, 300 + i * 30, STAMP, ease.in3),
+          gone = seg(t, 1500, 2100, ease.in2),
+          size = lerp(330, 118, fall) * u;
+        // The seal comes down: a heavy ring with ticks that locks on the seat.
+        [[1, 20, 0.16, gold], [0.62, 6, -0.3, "#ff6b4a"]].forEach(([k, ticks, spin, color]) =>
+          fx.quad("dial", {
+            x: seat.x, y: seat.y, w: size * 2.4, h: size * 2.4, a: [size * 0.5 * k, 1, ticks, spin * (1 - fall)], b: [3.4 * u, 1.1 + pulse(t, STAMP, 220), i],
+            c0: "#fff6dc", c1: color, alpha: seg(t, 300, 520) * (1 - gone),
+          }),
+        );
+        if (t > STAMP) halo(fx, seat, { color: "#ff7a3a", hot: "#ffe9c2", power: 1.1 * (1 - seg(t, STAMP, 1900)), rim: 0.8, spread: 20 });
+        fx.parts(chips[i]);
+      });
+      blows.forEach((blow) => blow(t));
+      land(t);
+      if (sum && t > HOME - 80)
+        fx.text(sum, { x: to.x, y: to.y + up * (52 + 26 * seg(t, HOME, 2760, ease.out3)) * u, scale: lerp(0.5, 1, seg(t, HOME - 80, HOME + 120, ease.out3)), a: [1, 0, seg(t, HOME + 60, HOME + 620), 0.9], c0: "#fffdf0", c1: "#ffd35a", c2: "#ff9a2e", c: [1, 0.4], alpha: 1 - seg(t, 2480, 2780, ease.in2) });
+      fx.jolt(fx.el(fx.side + "Panel"), HOME, { power: 4, ms: 150, bright: 0.45 });
+    };
+  };
+
+  // 图穷匕见 — a map is unrolled across the table, calm and slow. At its very end lies
+  // the dagger, and it is already in the air.
+  S.DAGGER = (fx) => {
+    const u = fx.u,
+      from = mine(fx, "Panel"),
+      mark = theirs(fx, "Panel"),
+      OPEN = 980,
+      STAB = 1480,
+      red = "#ff3048",
+      ang = Math.atan2(mark.y - from.y, mark.x - from.x),
+      far = Math.hypot(mark.x - from.x, mark.y - from.y),
+      reach = Math.min(far * 0.62, 560 * u),
+      at = (d) => [from.x + Math.cos(ang) * d, from.y + Math.sin(ang) * d],
+      len = 190 * u;
+    fx.resultAt = STAB;
+    fx.hitstop(STAB, 130);
+    const dim = hush(fx, 0.56, mark, { radius: 130, soft: 500, color: "#070203" }),
+      stab = hit(fx, mark.x, mark.y, STAB, { size: 250, color: red, hot: "#fff0ea", sparks: 54, angle: [ang - 1.1, ang + 1.1], speed: [200, 980], gravity: 420 }),
+      dust = fx.burst({
+        n: 30, x: (from.x + at(reach)[0]) / 2, y: (from.y + at(reach)[1]) / 2, from: { w: reach * 0.7, h: 50 * u }, at: [240, OPEN], speed: [8, 50], life: [500, 1000],
+        size: [2, 4], shape: "glint", color: ["#fff3d2", "#e0c284"], glow: 1, spin: 1,
+      });
+    return (t) => {
+      dim(env(t, 0, 420, 2300, 3020));
+      const open = seg(t, 160, OPEN, ease.io2),
+        burn = seg(t, OPEN + 80, STAB + 200, ease.in2),
+        end = Math.max(1, reach * open),
+        mid = at(44 * u + end / 2);
+      if (burn < 1) {
+        fx.quad("plate", { x: mid[0], y: mid[1], w: end, h: 84 * u, rot: ang, a: [3, 2, 0.25, 0.25 + burn * 1.2], b: [0, 0], c: [0], c0: "#fff4d6", c1: "#cbb183", c2: "#5a4220", alpha: seg(t, 120, 260) * (1 - burn) * 0.94 });
+        // The roller still to be opened.
+        const roll = at(44 * u + end);
+        fx.quad("plate", { x: roll[0], y: roll[1], w: 18 * u, h: 112 * u, rot: ang, a: [8, 7, 0.1, 0.1], b: [0, 0], c: [0], c0: "#ffeec4", c1: "#a9783f", c2: "#4a2f14", alpha: seg(t, 120, 260) * (1 - burn) });
+      }
+      fx.parts(dust);
+      if (t > OPEN - 140) {
+        const wake = seg(t, OPEN - 140, OPEN + 130, ease.out3),
+          fly = seg(t, OPEN + 190, STAB, ease.in3),
+          gone = seg(t, 2420, 2960, ease.in2),
+          tip = at(lerp(44 * u + reach, far, fly)),
+          sway = t > STAB ? Math.sin((t - STAB) / 17) * 0.13 * Math.exp(-(t - STAB) / 210) : 0,
+          // Drawn by its middle, the point leading.
+          x = tip[0] - Math.cos(ang + sway) * len * 0.47,
+          y = tip[1] - Math.sin(ang + sway) * len * 0.47;
+        if (fly > 0 && fly < 1) streak(fx, ...at(lerp(44 * u + reach, far, Math.max(0, fly - 0.5))), x, y, 24 * u, { color: red, hot: "#fff", head: 0.5 });
+        fx.quad("blade", { x, y, w: len, h: 46 * u, rot: ang + sway, a: [0.5 + pulse(t, STAB, 260) * 2, seg(t, OPEN - 80, OPEN + 420), t > STAB ? 0.34 : 0], c0: "#fff", c1: "#c9d2de", c2: red, alpha: wake * (1 - gone) });
+      }
+      if (t > STAB) {
+        const live = 1 - seg(t, 2400, 2960, ease.in2);
+        halo(fx, mark, { color: red, hot: "#ffd9d2", power: (0.55 + 0.35 * Math.sin(t / 130)) * live, rim: 1, spread: 24 });
+      }
+      stab(t);
+      fx.jolt(fx.el(fx.foe + "Panel"), STAB, { power: 11, ms: 240, bright: 0.5 });
+    };
+  };
+
+  // 最佳观众 — the house lights go down over the seat, two spotlights swing from it
+  // onto the table, and it settles back with a little applause.
+  S.SPECTATE = (fx) => {
+    const u = fx.u,
+      me = mine(fx, "Panel"),
+      cards = mine(fx, "Cards"),
+      stage = fx.box("community"),
+      ON = 1100,
+      pink = "#ffb5d8",
+      gold = "#ffe2a0";
+    fx.resultAt = ON;
+    const dim = hush(fx, 0.66, stage, { radius: 300, soft: 420, color: "#06030c" }),
+      far = Math.hypot(stage.x - me.x, stage.y - me.y),
+      aim = Math.atan2(stage.y - me.y, stage.x - me.x),
+      side = [Math.cos(aim + Math.PI / 2), Math.sin(aim + Math.PI / 2)],
+      spread = Math.max(150 * u, me.w * 0.9);
+    const clap = fx.burst({
+      n: 46, x: me.x, y: me.y, from: { w: me.w * 1.1, h: me.h }, at: [ON, 2100], angle: [-2.3, -0.84], speed: [60, 300], gravity: 320, life: [600, 1100],
+      size: [3, 7], shape: "glint", color: ["#fff", pink, gold], glow: 1.5, spin: 3,
+    });
+    const lit = hit(fx, stage.x, stage.y, ON, { size: 300, color: gold, hot: "#fffdf2", sparks: 0, squash: 2.2, flash: 0.4 });
+    return (t) => {
+      const live = env(t, 120, 620, 2100, 2660);
+      dim(live);
+      [-1, 1].forEach((s) => {
+        const swing = (1 - seg(t, 260, ON, ease.io2)) * 0.75 * s,
+          sx = me.x + side[0] * spread * s,
+          sy = me.y + side[1] * spread * s,
+          a = Math.atan2(stage.y - sy, stage.x - sx) + swing,
+          len = far * 1.28;
+        fx.quad("cone", { x: sx + (Math.cos(a) * len) / 2, y: sy + (Math.sin(a) * len) / 2, w: len, h: 330 * u, rot: a, a: [0.9, 0.85 + pulse(t, ON, 260), 0, 0.5], c0: "#fffdf2", c1: s < 0 ? pink : gold, alpha: live });
+        fx.quad("glow", { x: sx, y: sy, w: 120 * u, h: 120 * u, a: [4, 1.3, 0.1], c0: "#fff", c1: s < 0 ? pink : gold, alpha: live });
+      });
+      lit(t);
+      // The hand is kept, not thrown away.
+      const keep = seg(t, ON, ON + 420, ease.out3) * (1 - seg(t, 2100, 2600));
+      halo(fx, cards, { color: pink, power: 0.8 * keep, rim: 0.6, spread: 18 });
+      fx.parts(clap);
+      [ON + 120, ON + 330, ON + 520].forEach((beat) => fx.jolt(fx.el(fx.side + "Panel"), beat, { power: 2.4, ms: 110, bright: 0.25 }));
+    };
+  };
+
+  // 外星来电 — a saucer drops out of nowhere over the place of a card still to come,
+  // takes it up in its beam and lets you have a look.
+  S.ALIEN_CALL = (fx) => {
+    const u = fx.u,
+      slot = fx.box("board:" + (fx.data.boardIndex ?? 4)),
+      place = slot.missing ? fx.box("community") : slot,
+      green = "#5dffa0",
+      SHOW = 1540,
+      high = Math.max(140 * u, Math.min(place.y - 90 * u, 250 * u)),
+      hold = { x: place.x, y: place.y - high };
+    fx.resultAt = SHOW;
+    const dim = hush(fx, 0.46, place, { radius: 120, soft: 440, color: "#01070a" }),
+      w = (slot.missing ? 62 * u : slot.w) * 1.25,
+      h = w * 1.4,
+      motes = fx.stream({
+        n: 44, from: { x: place.x, y: place.y, w: w * 1.1, h: 20 * u }, to: { x: hold.x, y: hold.y + 20 * u, w: 40 * u, h: 8 }, at: [620, 2100], life: [420, 800], bend: [0, 0.12],
+        size: [1.5, 3.4], shape: "pixel", color: ["#eafff2", green], glow: 1.7,
+      });
+    const ping = hit(fx, place.x, place.y, SHOW, { size: 150, color: green, hot: "#f2fff7", sparks: 20, speed: [60, 280], gravity: 0, flash: 0.5 });
+    return (t) => {
+      dim(env(t, 0, 340, 2300, 2900));
+      const come = seg(t, 60, 560, ease.out3),
+        leave = seg(t, 2380, 2860, ease.in3),
+        sx = hold.x + (1 - come) * fx.w * 0.42 + Math.sin(t / 260) * 7 * u - leave * fx.w * 0.3,
+        sy = hold.y - (1 - come) * 130 * u + Math.cos(t / 210) * 4 * u - leave * 220 * u,
+        beam = env(t, 560, 760, 2250, 2420);
+      if (beam > 0) fx.quad("cone", { x: (sx + place.x) / 2, y: (sy + place.y + h * 0.4) / 2, w: Math.hypot(place.x - sx, place.y + h * 0.4 - sy), h: w * 2.3, rot: Math.atan2(place.y + h * 0.4 - sy, place.x - sx), a: [0.95, 0.9, 0.8, 0.5], c0: "#f2fff7", c1: green, alpha: beam });
+      fx.parts(motes);
+      const show = seg(t, 860, SHOW, ease.out3) * (1 - seg(t, 2260, 2460, ease.in2)),
+        sharp = seg(t, SHOW - 160, SHOW + 260, ease.io2);
+      if (show > 0) {
+        const y = place.y - 18 * u * show;
+        halo(fx, { x: place.x, y, w, h }, { color: green, power: 0.9 * show, rim: 0.7, spread: 20 });
+        fx.card({ x: place.x, y, w, h, face: fx.data.card || null, ry: (1 - sharp) * 1.2 + Math.sin(t / 300) * 0.1, holo: 1 - sharp * 0.85, blocks: show, c0: green, c1: "#eafff2", bright: 1 + pulse(t, SHOW, 260) * 0.7, glitch: 16 * (1 - sharp), edge: 0.8, alpha: show });
+      }
+      ping(t);
+      // The ship: a flat hull, its lights running round, a dome.
+      const hull = come * (1 - leave * 0.6);
+      fx.quad("glow", { x: sx, y: sy - 15 * u, w: 74 * u, h: 62 * u, a: [2.2, 1, 0.5], c0: "#eafff2", c1: "#8d7bff", alpha: hull });
+      fx.quad("disc", { x: sx, y: sy, w: 190 * u, h: 44 * u, a: [18 * u, 0.5, 0.2], c0: "#dfe6ff", c1: "#7f86c9", c2: "#2b2d5a", alpha: hull });
+      for (let i = 0; i < 7; i += 1) {
+        const a = (i / 7) * TAU + t / 340;
+        fx.quad("glow", { x: sx + Math.cos(a) * 62 * u, y: sy + 5 * u + Math.sin(a) * 9 * u, w: 34 * u, h: 34 * u, a: [5, 1.5, 0.2], c0: "#fff", c1: i % 2 ? green : "#b6a8ff", alpha: hull * (Math.sin(a) > -0.3 ? 1 : 0.35) });
+      }
+      fx.ribbon("energy", fx.curve(sx - 74 * u, sy, sx, sy + 24 * u, sx + 74 * u, sy), 5 * u, { a: [1, 0.2, 1.4, 1], c0: "#fff", c1: green, alpha: hull });
+    };
+  };
+
+  // 商业保险 — an umbrella of light snaps open over an empty seat, and brand-new chips
+  // are counted out underneath.
+  S.INSURANCE = (fx) => {
+    const u = fx.u,
+      me = mine(fx, "Panel"),
+      to = mine(fx, "Chips"),
+      OPEN = 560,
+      PAID = 1120,
+      blue = "#57b9ff",
+      R = Math.max(112 * u, Math.min(190 * u, me.w * 0.62)),
+      top = me.y - me.h / 2 - 12 * u;
+    fx.resultAt = PAID;
+    const dim = hush(fx, 0.5, me, { radius: 150, soft: 460, color: "#01060c" }),
+      snap = hit(fx, me.x, top - R * 0.3, OPEN, { size: 180, color: blue, hot: "#f1faff", sparks: 26, angle: [-2.9, -0.24], speed: [90, 420], gravity: 380, flash: 0.5 }),
+      paid = hit(fx, to.x, to.y, PAID, { size: 150, color: blue, hot: "#f1faff", sparks: 20, angle: [-2.9, -0.24], speed: [70, 320], gravity: 500 }),
+      chips = fx.stream({
+        n: 30, from: { x: me.x, y: top - R * 0.5, w: R, h: 10 }, to: { x: to.x, y: to.y, w: Math.max(40 * u, to.w), h: 8 }, at: [OPEN + 100, 1500], life: [360, 520], bend: [0, 0.06],
+        ease: 2, size: [9, 13], end: 1, shape: "chip", color: ["#6fc8ff", "#e9f6ff", "#3f7dff"], solid: 1, glow: 1.1, spin: 9, fade: [0.05, 0.97],
+      }),
+      sum = Number(fx.data.amount) ? fx.label("+" + fx.data.amount, { size: 48, font: "digit" }) : null;
+    return (t) => {
+      dim(env(t, 0, 300, 2050, 2640));
+      const open = t < OPEN ? seg(t, 260, OPEN, ease.in3) * 0.28 : lerp(0.28, 1, seg(t, OPEN, OPEN + 240, ease.out3)),
+        gone = seg(t, 2150, 2620, ease.in2),
+        wide = R * open,
+        rim = top - R * 0.06 + (1 - open) * 30 * u,
+        peak = rim - R * 0.62 * (0.7 + open * 0.3),
+        live = seg(t, 200, 340) * (1 - gone);
+      // Ribs from the tip to a scalloped edge; the cloth between them is light.
+      const ribs = 6,
+        foot = (i) => me.x + lerp(-1, 1, i / ribs) * wide;
+      fx.quad("glow", { x: me.x, y: (peak + rim) / 2 + 8 * u, w: wide * 2.5, h: (rim - peak) * 2.2, a: [2.2, 0.55 + pulse(t, OPEN, 260), 0.1], c0: "#dff3ff", c1: blue, alpha: live });
+      for (let i = 0; i <= ribs; i += 1) {
+        fx.ribbon("energy", fx.curve(me.x, peak, me.x + (foot(i) - me.x) * 0.82, peak + (rim - peak) * 0.16, foot(i), rim), 5 * u, { a: [0.8, 0.25, 1.5, 0.3], c0: "#fff", c1: blue, alpha: live });
+        if (i < ribs) fx.ribbon("energy", fx.curve(foot(i), rim, (foot(i) + foot(i + 1)) / 2, rim - 20 * u * open, foot(i + 1), rim), 4 * u, { a: [0.8, 0.25, 1.3, 0], c0: "#fff", c1: blue, alpha: live });
+      }
+      snap(t);
+      fx.parts(chips);
+      paid(t);
+      halo(fx, me, { color: blue, power: 0.8 * seg(t, PAID, PAID + 200) * (1 - gone), rim: 0.8, spread: 20 });
+      if (sum && t > PAID - 60)
+        fx.text(sum, { x: me.x, y: peak - 24 * u, scale: lerp(0.5, 1, seg(t, PAID - 60, PAID + 140, ease.out3)), a: [1, 0, seg(t, PAID + 80, PAID + 620), 0.9], c0: "#fff", c1: "#9fdcff", c2: "#3f9dff", c: [1, 0.4], alpha: 1 - gone });
+      fx.jolt(fx.el(fx.side + "Panel"), PAID, { power: 4, ms: 150, bright: 0.45 });
+    };
+  };
+
+  // 喜上眉梢 — plum blossom opens over the winner, petals everywhere, and everybody
+  // at the showdown sends a present.
+  S.SWEEP = (fx) => {
+    const u = fx.u,
+      seats = payersOf(fx),
+      me = mine(fx, "Panel"),
+      to = mine(fx, "Chips"),
+      BLOOM = 940,
+      HOME = 1640,
+      rose = "#ff5f84",
+      c = { x: me.x, y: me.y };
+    fx.resultAt = BLOOM;
+    const dim = hush(fx, 0.4, me, { radius: 170, soft: 520, color: "#0b0206" }),
+      bloom = hit(fx, c.x, c.y, BLOOM, { size: 250, color: rose, hot: "#fff1f2", sparks: 30, speed: [90, 480], gravity: 160, flash: 0.7 }),
+      chips = collect(fx, seats, to, 620, HOME, { each: 12 }),
+      petals = fx.burst({
+        n: 70, x: c.x, y: c.y, from: { w: me.w * 0.8, h: me.h }, at: [BLOOM, BLOOM + 500], speed: [70, 420], gravity: 130, drag: 1.5, life: [800, 1400], size: [5, 12], shape: "ash",
+        color: ["#fff0f3", "#ff9db4", rose], solid: 0.8, glow: 1, spin: 4, drift: 24,
+      });
+    const sheen = ["#ffd98a", "#fff6df"];
+    return (t) => {
+      dim(env(t, 0, 300, 2000, 2560));
+      // Two strands of silk run up to the seat and cross above it.
+      [-1, 1].forEach((s) => {
+        const k = seg(t, 120, BLOOM, ease.io2),
+          off = seg(t, BLOOM + 300, 1900, ease.in2);
+        if (k <= 0 || off >= 1) return;
+        const pts = [];
+        for (let i = 0; i <= 26; i += 1) {
+          const q = lerp(off, k, i / 26);
+          pts.push(c.x + s * Math.sin(q * 5.2) * lerp(me.w * 0.95, 20 * u, q), c.y + me.h * 0.8 - q * (me.h * 0.8) + Math.cos(q * 5.2) * 22 * u);
+        }
+        fx.ribbon("energy", pts, 10 * u, { a: [0.9, 0.2, 1, 1], c0: sheen[1], c1: s < 0 ? rose : sheen[0], alpha: 0.9 });
+      });
+      if (t > BLOOM - 160) {
+        const k = seg(t, BLOOM - 160, BLOOM + 260, ease.out3),
+          gone = seg(t, 2000, 2520, ease.in2);
+        for (let i = 0; i < 5; i += 1) {
+          const a = -Math.PI / 2 + (i / 5) * TAU + (1 - k) * 0.9,
+            d = 74 * u * k;
+          fx.quad("glow", { x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d, w: 150 * u * k, h: 150 * u * k, a: [2.6, 0.75, 0.2], c0: "#ffe3ea", c1: rose, alpha: (1 - gone) * 0.85 });
+        }
+        halo(fx, me, { color: "#ffd98a", hot: "#fffaf0", power: k * (1 - gone), rim: 0.9, spread: 22 });
+      }
+      fx.parts(petals);
+      chips.forEach((stream) => fx.parts(stream));
+      bloom(t);
+      fx.jolt(fx.el(fx.side + "Panel"), BLOOM, { power: 4, ms: 160, bright: 0.5 });
+    };
+  };
+
+  // 斩杀 — everything holds its breath, one cut goes straight through the seat, and
+  // what sat there comes apart.
+  S.EXECUTE = (fx) => {
+    const u = fx.u,
+      mark = theirs(fx, "Panel"),
+      CUT = 760,
+      ang = -0.34,
+      red = "#ff2338",
+      long = Math.max(fx.w * 0.42, 460 * u),
+      along = (k) => [mark.x + Math.cos(ang) * k * long, mark.y + Math.sin(ang) * k * long];
+    fx.resultAt = CUT;
+    fx.hitstop(CUT, 170);
+    const dim = hush(fx, 0.8, mark, { radius: 110, soft: 380, color: "#050001" }),
+      blow = hit(fx, mark.x, mark.y, CUT, { size: 330, color: red, hot: "#fff", sparks: 70, speed: [220, 1200], gravity: 700 }),
+      shards = fx.burst({
+        n: 56, x: mark.x, y: mark.y, from: { w: mark.w, h: mark.h }, at: [CUT + 40, CUT + 160], speed: [60, 460], gravity: 820, life: [700, 1300], size: [5, 15], shape: "shard",
+        color: ["#2a2540", "#5b5480", red], solid: 0.9, glow: 0.9, spin: 7,
+      }),
+      ash = fx.burst({
+        n: 44, x: mark.x, y: mark.y, from: { w: mark.w * 1.2, h: mark.h }, at: [CUT + 200, 2400], angle: [-2.1, -1], speed: [20, 110], life: [700, 1400], size: [2, 5], shape: "ash",
+        color: ["#ff8a7a", "#8d1a20", "#d9c8c4"], glow: 1.2, spin: 3,
+      });
+    return (t) => {
+      dim(env(t, 0, 240, 2050, 2820));
+      const beat = pulse(t, 120, 130) + pulse(t, 360, 130);
+      halo(fx, mark, { color: red, power: 0.4 + beat * 1.3, rim: 1, spread: 22 * (1 + beat * 0.3) });
+      if (t > CUT - 90) {
+        const k = seg(t, CUT - 90, CUT, ease.in2),
+          a = along(-1),
+          b = along(lerp(-1, 1, k)),
+          fade = 1 - seg(t, 1700, 2500, ease.in2);
+        fx.line("laser", a[0], a[1], b[0], b[1], (9 + pulse(t, CUT, 220) * 44) * u, { a: [1, 1.5, 1.1, 0], c0: "#fff", c1: red, steps: 20, alpha: fade });
+        if (t < CUT + 560)
+          fx.quad("slash", { x: mark.x, y: mark.y, w: long * 2, h: 230 * u, rot: ang, a: [k * 1.06, 0.3, seg(t, CUT + 30, CUT + 520, ease.in2) * 1.3, 0.5], b: [0.4, 0.1], c0: "#fff", c1: red, c2: "#ffb0a4" });
+      }
+      blow(t);
+      fx.parts(shards);
+      fx.parts(ash);
+      fx.jolt(fx.el(fx.foe + "Panel"), CUT, { power: 16, ms: 320, bright: 0.7 });
+    };
+  };
+
   function sceneFor(skillId, job = null) {
     const id = String(skillId || "").toUpperCase();
     if (job?.event?.context === "settlement" && S.SETTLEMENT && job.event.data?.settlement) return S.SETTLEMENT;

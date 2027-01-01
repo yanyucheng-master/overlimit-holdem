@@ -6,9 +6,9 @@
  *   node scripts/simulate-table-skills.js draft 6 standard 400
  *     Everybody drafts as in a real match: length of a match and how often each skill is used.
  *   node scripts/simulate-table-skills.js solo 6 standard 400 BLOOD_BATTLE,DEFENSE
- *     One seat holds each named skill for the whole match (a big one until it is used) and nobody
- *     else has any; SKILL_A+SKILL_B gives it both. Prints its share of wins against the even
- *     share. Without a list: every skill in turn.
+ *     One seat holds each named skill for the whole match (one that is used up until then) and
+ *     nobody else has any; SKILL_A+SKILL_B gives it both. Prints its share of wins against the
+ *     even share. Without a list: every skill in turn.
  */
 const { TableManager } = require("../game/multi/tableManager");
 const { TableEngine } = require("../game/multi/tableEngine");
@@ -101,10 +101,7 @@ function runSolo(seats, gameMode, matches, ids) {
         seats,
         gameMode,
         skillsOn: true,
-        prepare: (table) => {
-          table.lone = table.seats[0];
-          table.lone.skills = wanted.map((skill) => ({ id: skill, until: Infinity }));
-        },
+        prepare: (table) => { table.seats[0].skills = wanted.map((skill) => ({ id: skill, ready: TABLE_SKILLS[skill].big ? 3 : 1 })); },
         onEvent: (table, event) => {
           if (event?.type === "own_skill" || event?.type === "skill") uses += event.seat === 0 && !(event.type === "own_skill" && event.open) ? 1 : 0;
         },

@@ -32,6 +32,9 @@ const TABLE_TIMING = Object.freeze({
   /** Everybody picks a skill at the same time; then a moment before the cards. */
   DRAFT_MS: SKILL_RULES.DRAFT_MS,
   DRAFT_END_MS: 900,
+  /** Best Audience: time to say whether to come in, and a moment to see who did. */
+  ENTRY_MS: SKILL_RULES.ENTRY_MS,
+  ENTERED_MS: 1_400,
   /** After an open skill its user gets at least this long to bet. */
   AFTER_SKILL_MS: 12_000,
   /** Extra time to read each line that skills add to a result. */

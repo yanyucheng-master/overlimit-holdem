@@ -276,6 +276,49 @@
       family: "open-card", anchor: "players", impact: "card", accent: "#7df0ff",
       secondary: "#ffffff", sound: "reveal", resultLabel: "CARDS SHOWN",
     }),
+    TAX: profile({
+      id: "TAX", name: "征税", english: "TAX",
+      tier: "FX3", durationMs: 2800,
+      family: "tax", anchor: "players", impact: "chip", accent: "#ffd35a",
+      secondary: "#ff6b4a", sound: "levy", resultLabel: "TAX COLLECTED",
+    }),
+    DAGGER: profile({
+      id: "DAGGER", name: "图穷匕见", english: "HIDDEN DAGGER",
+      tier: "FX3", durationMs: 3100,
+      family: "dagger", anchor: "opponent", impact: "player", accent: "#ff4f63",
+      secondary: "#e9d7ae", sound: "dagger", persistent: "MARKED", resultLabel: "MARKED",
+    }),
+    SPECTATE: profile({
+      id: "SPECTATE", name: "最佳观众", english: "BEST AUDIENCE",
+      tier: "FX3", durationMs: 2700,
+      family: "audience", anchor: "caster", impact: "player", accent: "#ffb5d8",
+      secondary: "#ffe9b0", sound: "audience", persistent: "AUDIENCE", resultLabel: "WATCHING",
+    }),
+    ALIEN_CALL: profile({
+      id: "ALIEN_CALL", name: "外星来电", english: "ALIEN CALL",
+      tier: "FX3", durationMs: 3000,
+      family: "alien", anchor: "board", impact: "card", visibility: VISIBILITY.SECRET,
+      accent: "#7dffa8", secondary: "#8d7bff", sound: "signal", resultLabel: "CARD TOLD",
+    }),
+    INSURANCE: profile({
+      id: "INSURANCE", name: "商业保险", english: "INSURANCE",
+      tier: "FX3", durationMs: 2700,
+      family: "insurance", anchor: "caster", impact: "chip", accent: "#6fc8ff",
+      secondary: "#ffffff", sound: "insurance", persistent: "INSURED", resultLabel: "CHIPS ISSUED",
+    }),
+    SWEEP: profile({
+      id: "SWEEP", name: "喜上眉梢", english: "GOOD FORTUNE",
+      tier: "FX3", durationMs: 2600,
+      family: "fortune", anchor: "caster", impact: "chip", accent: "#ff6f8f",
+      secondary: "#ffd98a", sound: "festive", resultLabel: "ALL PAY",
+    }),
+    // Not a skill of its own: what happens to a player whom one of them puts out of the game.
+    EXECUTE: profile({
+      id: "EXECUTE", name: "斩杀", english: "EXECUTED",
+      tier: "FX3", durationMs: 2900,
+      family: "execute", anchor: "opponent", impact: "player", accent: "#ff3546",
+      secondary: "#ffe2dc", sound: "execute", haptics: Object.freeze([60, 30, 90]), resultLabel: "OUT",
+    }),
   });
 
   const PROTOCOL_SHOWDOWN_PROFILE = profile({

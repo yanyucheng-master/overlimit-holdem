@@ -5,6 +5,7 @@
  *   { seats, buttonIndex, currentBet, lastRaise, bigBlind }
  * and seats of { chips, streetBet, totalBet, status, hasActed, actedAt }.
  * status: "active" can still bet, "allin" and "folded" cannot, "out" is not in the hand.
+ * stakeCap (a skill, otherwise 0): nobody can fold, and nobody puts more than this into the hand.
  */
 
 function isLive(seat) {
@@ -43,9 +44,12 @@ function callTarget(hand, index) {
   return Math.min(hand.currentBet, Math.max(0, ...stakes));
 }
 
+/** What a seat can still put in: its chips, unless a cap ends it earlier. */
+const roomOf = (hand, seat) => (hand.stakeCap ? Math.min(seat.chips, Math.max(0, hand.stakeCap - seat.totalBet)) : seat.chips);
+
 function needsAction(hand, index) {
   const seat = hand.seats[index];
-  if (seat.status !== "active") return false;
+  if (seat.status !== "active" || !roomOf(hand, seat)) return false;
   if (seat.streetBet < callTarget(hand, index)) return true;
   return !seat.hasActed && someoneElseCanBet(hand, index);
 }
@@ -67,14 +71,17 @@ function legalActions(hand, index) {
   const seat = hand.seats[index];
   const none = { actions: [], toCall: 0, minRaiseTo: 0, maxRaiseTo: 0, allInTo: 0 };
   if (!seat || !needsAction(hand, index)) return none;
-  const allInTo = seat.streetBet + seat.chips;
-  const toCall = Math.min(seat.chips, Math.max(0, callTarget(hand, index) - seat.streetBet));
-  const actions = ["fold", toCall > 0 ? "call" : "check"];
+  const room = roomOf(hand, seat);
+  const capped = room < seat.chips;
+  const allInTo = seat.streetBet + room;
+  const toCall = Math.min(room, Math.max(0, callTarget(hand, index) - seat.streetBet));
+  const actions = [...(hand.stakeCap ? [] : ["fold"]), toCall > 0 ? "call" : "check"];
   const mayRaise = someoneElseCanBet(hand, index) && raiseIsOpen(hand, seat) && allInTo > hand.currentBet;
-  const minRaiseTo = hand.currentBet > 0 ? hand.currentBet + hand.lastRaise : hand.bigBlind;
+  // Up to the cap is always a raise, even where that is less than a full one.
+  const minRaiseTo = Math.min(hand.currentBet > 0 ? hand.currentBet + hand.lastRaise : hand.bigBlind, capped ? allInTo : Infinity);
   const canRaise = mayRaise && allInTo >= minRaiseTo;
   if (canRaise) actions.push("raise");
-  if (mayRaise || (toCall > 0 && toCall === seat.chips)) actions.push("allin");
+  if (!capped && (mayRaise || (toCall > 0 && toCall === seat.chips))) actions.push("allin");
   return {
     actions,
     toCall,
@@ -82,6 +89,17 @@ function legalActions(hand, index) {
     maxRaiseTo: canRaise ? allInTo : 0,
     allInTo: actions.includes("allin") ? allInTo : 0,
   };
+}
+
+/** What somebody does who is not there: the cheapest thing that is allowed. */
+function passiveAction(hand, index) {
+  const { actions } = legalActions(hand, index);
+  return ["check", "fold", "call", "allin"].find((action) => actions.includes(action));
+}
+
+/** Nobody is left who could bet against somebody else. */
+function isBettingOver(hand) {
+  return hand.seats.filter((seat) => seat.status === "active" && roomOf(hand, seat)).length < 2;
 }
 
 function putIn(seat, amount) {
@@ -205,6 +223,8 @@ module.exports = {
   needsAction,
   nextToAct,
   legalActions,
+  passiveAction,
+  isBettingOver,
   postBlind,
   applyAction,
   startStreet,

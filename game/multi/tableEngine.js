@@ -12,7 +12,7 @@ const betting = require("./betting");
 const { scoreCards } = require("./fastEval");
 const { generateTableOverdrive } = require("./overdriveTable");
 const { TABLE_CONFIG, TABLE_TIMING, blindsForHand } = require("./tableConfig");
-const { SKILL_RULES, TABLE_SKILLS, skillPool, draftRules, isDraftHand } = require("./skills/catalog");
+const { TABLE_SKILLS, draftSlot, isDraftHand } = require("./skills/catalog");
 const drafts = require("./skills/draft");
 const skills = require("./skills/rules");
 const skillBot = require("./skills/bot");
@@ -23,12 +23,8 @@ const BETTING_PHASES = new Set(["pre_flop", "flop", "turn", "river"]);
 const BOT_STYLES = ["steady", "careful", "bold", "loose", "tricky"];
 const TIMEOUTS_BEFORE_AWAY = 2;
 
-/** Costs and numbers the page shows, so that they are written down once. */
-const PAGE_FACTS = Object.fromEntries(Object.values(GAME_MODE).map((mode) => [mode, {
-  skillPool: skillPool(mode),
-  skillRules: { ...draftRules(mode), held: SKILL_RULES.MAX_HELD, sideBet: [SKILL_RULES.SIDE_BET_TWO, SKILL_RULES.SIDE_BET_MORE] },
-  skillInfo: Object.fromEntries(Object.values(TABLE_SKILLS).map(({ id, cost, holeCost, passive, big }) => [id, { cost, holeCost, passive, big }])),
-}]));
+/** What the page says about a skill apart from its text, so that the numbers are written down once. */
+const SKILL_INFO = Object.fromEntries(Object.values(TABLE_SKILLS).map(({ id, passive, big, once, rest }) => [id, { passive, big, once, rest }]));
 
 const isHuman = (seat) => seat.kind === "human" && !seat.left;
 const isOnline = (seat) => isHuman(seat) && Boolean(seat.socketId);
@@ -134,8 +130,9 @@ class TableEngine {
       openHands: table.openHands,
       skillsOn: table.skillsOn,
       draft: this.draftState(table, viewer),
-      magic: table.skillsOn && inHand ? (you < 0 ? skills.watchView(table, !table.gallery.secret) : skills.viewOf(table, you)) : null,
-      ...(table.skillsOn && inHand ? PAGE_FACTS[table.gameMode] : {}),
+      entry: this.entryState(table, you),
+      magic: table.skillsOn && inHand ? skills.viewOf(table, you, you < 0 && !table.gallery.secret) : null,
+      ...(table.skillsOn && inHand ? { skillInfo: SKILL_INFO } : {}),
       watching: inHand && this.seesAllHands(table, viewer),
       skip: this.skipState(table, viewer),
       gallery: table.gallery.view(),
@@ -287,6 +284,7 @@ class TableEngine {
     if (!this.isSkipping(table) || table.paused) return;
     if (table.turn) this.armTurn(table);
     else if (table.phase === "draft") this.checkDraft(table);
+    else if (table.entry) this.checkEntry(table);
     else if (table.phase === "hand_end") this.later(table, this.timing.SKIP_RESULT_MS, () => this.beginHand(table));
   }
 
@@ -325,7 +323,7 @@ class TableEngine {
     table.phase = "draft";
     table.allInMusic = null;
     table.draftedFor = table.handNo + 1;
-    table.draft = { startedAt: now, deadline: now + this.timing.DRAFT_MS };
+    table.draft = { startedAt: now, deadline: now + this.timing.DRAFT_MS, slot: draftSlot(table.gameMode, table.handNo + 1) };
     table.board = [];
     table.result = null;
     table.revealed = false;
@@ -348,7 +346,7 @@ class TableEngine {
     this.takeOffer(table, seat, skillBot.chooseOffer(seat.offer, this.random));
   }
 
-  /** The spectators hear what was taken; to the players it stays a number. */
+  /** Everybody sees what everybody holds as soon as the draft is over. */
   takeOffer(table, seat, at) {
     const id = drafts.pick(table, seat, at);
     if (id) this.report(table, { kind: "pick", seat: table.seats.indexOf(seat), skill: id });
@@ -406,6 +404,8 @@ class TableEngine {
     table.handNo += 1;
     table.allInMusic = null;
     table.allInMusicSeq = 0;
+    table.lastFold = -1;
+    table.entry = null;
     const before = table.blinds;
     table.blinds = blindsForHand(table.handNo);
     table.bigBlind = table.blinds.big;
@@ -433,11 +433,15 @@ class TableEngine {
     table.currentBet = big;
     table.lastRaise = big;
     this.logger.info("TABLE", "新一手", { roomId: table.roomId, handNo: table.handNo, players: alive.length });
+    const calls = table.skillsOn ? skills.alienCalls(table, this.random) : [];
     this.sendState(table, { type: "hand", levelUp: Boolean(before && before.level !== table.blinds.level) });
     if (table.skillsOn) {
       table.seats.forEach((seat, index) => { if (seat.hand.desperate) this.report(table, { kind: "skill", skill: "DESPERATION", seat: index, status: "TRIGGERED" }, true); });
     }
-    this.later(table, this.step(table, this.timing.DEAL_MS), () => this.advance(table, table.bigBlindIndex));
+    this.later(table, this.step(table, this.timing.DEAL_MS), () => {
+      calls.forEach((call) => this.tellOwner(table, call));
+      this.advance(table, table.bigBlindIndex);
+    });
   }
 
   /** The big blind always moves on to the next player with chips, so nobody posts it twice in a row. */
@@ -494,24 +498,93 @@ class TableEngine {
       this.settle(table, "fold");
       return;
     }
-    const next = betting.nextToAct(table, from);
+    // With the hands face up there is nothing left to bet, whoever still has chips.
+    const next = table.revealed ? -1 : betting.nextToAct(table, from);
     if (next >= 0) {
       this.setTurn(table, next);
       return;
     }
     table.turn = null;
-    const bettingOver = table.seats.filter((seat) => seat.status === "active").length < 2;
-    if (bettingOver && !table.revealed && table.phase !== "river") {
+    if (!table.revealed && table.phase !== "river" && betting.isBettingOver(table)) {
       // Everyone left is all in (or alone against all-ins): hands go face up, the board runs out.
-      betting.returnUncalled(table);
-      table.revealed = true;
-      this.sendState(table, { type: "runout" });
-      this.later(table, this.step(table, this.showLeft(table) + this.timing.RUNOUT_START_MS), () => this.nextStreet(table));
+      this.askAudience(table, () => {
+        betting.returnUncalled(table);
+        table.revealed = true;
+        this.sendState(table, { type: "runout" });
+        this.later(table, this.step(table, this.showLeft(table) + this.timing.RUNOUT_START_MS), () => this.nextStreet(table));
+      });
       return;
     }
     const wait = this.step(table, Math.max(this.showLeft(table), table.revealed ? this.timing.RUNOUT_STREET_MS : this.timing.STREET_MS));
     this.sendState(table);
-    this.later(table, wait, () => (table.phase === "river" ? this.settle(table, "showdown") : this.nextStreet(table)));
+    this.later(table, wait, () => (table.phase === "river" ? this.askAudience(table, () => this.settle(table, "showdown")) : this.nextStreet(table)));
+  }
+
+  // —— Best Audience ——
+
+  /**
+   * Whoever folded as Best Audience says now whether they come in, all at the same time and before
+   * any hand is shown: with the cards face up it would be no decision. Then the hand goes on.
+   */
+  askAudience(table, goOn) {
+    const waiting = table.skillsOn && !table.revealed ? skills.mayEnter(table) : [];
+    if (!waiting.length) {
+      goOn();
+      return;
+    }
+    const now = Date.now();
+    table.entry = {
+      startedAt: now, deadline: now + this.timing.ENTRY_MS, goOn, waiting: new Set(waiting), coming: new Set(),
+      prices: new Map(waiting.map((index) => [index, skills.entryPrice(table, index)])),
+    };
+    waiting.filter((index) => table.seats[index].kind !== "human").forEach((index) => this.decideEntry(table, index));
+    this.sendState(table, { type: "entry" });
+    this.checkEntry(table);
+  }
+
+  /** Bots and AI players go by what the hand is worth; no model is asked for this. */
+  decideEntry(table, index) {
+    const { entry } = table;
+    entry.waiting.delete(index);
+    if (skillBot.wantsIn(this.viewFor(table, index), entry.prices.get(index), this.random)) entry.coming.add(index);
+  }
+
+  checkEntry(table) {
+    const { entry } = table;
+    const here = [...entry.waiting].some((index) => isOnline(table.seats[index]) && !table.seats[index].away);
+    this.later(table, here ? Math.max(0, entry.deadline - Date.now()) : this.step(table, this.timing.STREET_MS), () => this.endEntry(table));
+  }
+
+  answerEntry(table, index, comes) {
+    const { entry } = table;
+    if (!entry?.waiting.has(index)) return { ok: false, error: "not_turn" };
+    entry.waiting.delete(index);
+    if (comes) entry.coming.add(index);
+    this.sendState(table);
+    this.checkEntry(table);
+    return { ok: true };
+  }
+
+  /** Whoever did not answer stays where they are. */
+  endEntry(table) {
+    const { entry } = table;
+    table.entry = null;
+    const coming = [...entry.coming].sort((a, b) => a - b).map((seat) => ({ seat, amount: entry.prices.get(seat) }));
+    if (!coming.length) {
+      entry.goOn();
+      return;
+    }
+    coming.forEach(({ seat, amount }) => {
+      skills.enter(table, seat, amount);
+      this.report(table, { kind: "skill", skill: "SPECTATE", seat, status: "TRIGGERED", amount }, true);
+    });
+    this.sendState(table, { type: "entered", coming });
+    this.later(table, this.step(table, this.timing.ENTERED_MS), entry.goOn);
+  }
+
+  entryState(table, you) {
+    const { entry } = table;
+    return entry && { startedAt: entry.startedAt, deadline: entry.deadline, waiting: entry.waiting.size, price: entry.waiting.has(you) ? entry.prices.get(you) : null };
   }
 
   nextStreet(table) {
@@ -522,7 +595,6 @@ class TableEngine {
     const count = table.phase === "flop" ? 3 : 1;
     for (let i = 0; i < count; i += 1) table.board.push(table.deck.pop());
     this.sendState(table, { type: "street", phase: table.phase });
-    if (table.skillsOn && !table.revealed) this.botSideBets(table);
     // Last Act moves the end of the round from the button to whoever used it.
     const last = table.skillsOn && table.magic.lastAct >= 0 ? table.magic.lastAct : table.buttonIndex;
     this.advance(table, last);
@@ -572,7 +644,7 @@ class TableEngine {
     this.assertChips(table);
     table.phase = "hand_end";
     this.markEliminated(table);
-    if (table.skillsOn) drafts.expire(table);
+    if (table.skillsOn) drafts.clearOut(table);
     table.results.push({ ...table.result, names: table.seats.map((seat) => seat.name) });
     if (table.results.length > 60) table.results.shift();
     this.sendState(table, { type: "result" });
@@ -584,9 +656,10 @@ class TableEngine {
     this.later(table, wait, () => this.beginHand(table));
   }
 
+  /** Only skills that say so bring chips to the table or take them away. */
   assertChips(table) {
     const total = table.seats.reduce((sum, seat) => sum + seat.chips, 0);
-    if (total !== table.startSeats * TABLE_CONFIG.STARTING_STACK) throw new Error(`chips do not add up: ${total}`);
+    if (total !== table.startSeats * TABLE_CONFIG.STARTING_STACK + (table.issued || 0)) throw new Error(`chips do not add up: ${total} with ${table.issued || 0} issued`);
   }
 
   /** Several players can bust in one hand; whoever started it with more chips finishes higher. */
@@ -631,7 +704,7 @@ class TableEngine {
       });
     });
     Object.assign(table, {
-      draft: null, magic: null, draftedFor: 0,
+      draft: null, entry: null, magic: null, draftedFor: 0, stakeCap: 0, issued: 0,
       phase: "waiting", handNo: 0, handId: null, blinds: null, board: [], result: null, results: [],
       commitment: null, commitments: [], buttonIndex: -1, smallBlindIndex: -1, bigBlindIndex: -1, currentBet: 0,
     });
@@ -691,8 +764,7 @@ class TableEngine {
       seat.timeouts += 1;
       seat.away = seat.timeouts >= TIMEOUTS_BEFORE_AWAY;
     }
-    const { actions } = betting.legalActions(table, index);
-    this.perform(table, index, actions.includes("check") ? "check" : "fold");
+    this.perform(table, index, betting.passiveAction(table, index));
   }
 
   async askAi(table, seat, turnId) {
@@ -745,6 +817,7 @@ class TableEngine {
     if (table.turn?.id !== turnId) return;
     const { index } = table.turn;
     const done = this.useSkill(table, index, plan.skill.id, plan.skill.target);
+    if (table.turn?.id !== turnId) return; // the skill was the move
     if (!done.ok && !plan.action) {
       this.playBotTurn(table, turnId, decideLocally(this.viewFor(table, index), { style: table.seats[index].style, random: this.random }));
       return;
@@ -753,19 +826,12 @@ class TableEngine {
       ? this.playBotTurn(table, turnId, plan) : this.playLocally(table, turnId)));
   }
 
-  botSideBets(table) {
-    table.seats.forEach((seat, index) => {
-      if (seat.kind === "human" || seat.status !== "folded" || !skills.holding(seat, "SIDE_BET")) return;
-      const bet = skillBot.chooseSideBet(this.viewFor(table, index), this.random);
-      if (bet) this.useSkill(table, index, bet.id, bet.target);
-    });
-  }
-
   // —— Skills ——
 
   /**
    * An open skill is told to everyone. A secret one is told to its user alone: nobody else gets
-   * a message, a new number or a longer clock that could give it away.
+   * a message, a new number or a longer clock that could give it away. Whoever set off somebody's
+   * Counter is found out.
    */
   useSkill(table, index, id, target) {
     const seat = table.seats[index];
@@ -775,29 +841,36 @@ class TableEngine {
     if (table.gallery.secret) {
       if (done.open) this.report(table, { kind: "skill", ...done.open }, true);
     } else this.report(table, { kind: "skill", ...done.open, ...done.own });
-    done.events.forEach((event) => this.report(table, { kind: "skill", ...event }));
+    const onTurn = table.turn?.index === index && seat.kind === "human" && id !== "SPECTATE";
     if (done.open) {
-      const { turn } = table;
-      if (turn?.index === index && seat.kind === "human") turn.deadline = Math.max(turn.deadline, Date.now() + this.timing.AFTER_SKILL_MS);
+      if (onTurn) table.turn.deadline = Math.max(table.turn.deadline, Date.now() + this.timing.AFTER_SKILL_MS);
       this.sendState(table, { type: "skill", ...done.open });
     }
+    done.events.forEach((event) => {
+      this.report(table, { kind: "skill", ...event }, true);
+      this.sendState(table, { type: "skill", ...event });
+    });
     if (done.tellOwner) this.sendPrivately(table, seat, { type: "own_skill", open: Boolean(done.open), ...done.own });
-    done.events.forEach((event) => this.sendPrivately(table, table.seats[event.seat], { type: "own_skill", ...event }));
-    if (done.open && table.turn?.index === index && seat.kind === "human") this.armTurn(table);
+    if (done.told) this.sendPrivately(table, table.seats[done.told.seat], { type: "told", skill: id, ...done.told });
+    if (done.open && onTurn) this.armTurn(table);
+    if (id === "SPECTATE") this.perform(table, index, "fold");
     return { ok: true, own: done.own };
   }
 
-  handleSkill(table, seat, { skill, target, off }) {
+  /** What a passive skill found out for its owner. */
+  tellOwner(table, event) {
+    this.report(table, { kind: "skill", ...event });
+    this.sendPrivately(table, table.seats[event.seat], { type: "own_skill", ...event });
+  }
+
+  handleSkill(table, seat, { skill, target }) {
     if (!table.skillsOn) return { ok: false, error: "illegal" };
     const index = table.seats.indexOf(seat);
+    const aim = target && typeof target === "object" ? target : {};
     try {
-      if (off === true) {
-        const done = skill === "TOP_SECRET" ? skills.lowerGuard(table, index) : { ok: false, error: "illegal" };
-        if (done.ok) this.sendPrivately(table, seat, null);
-        return done;
-      }
-      const done = this.useSkill(table, index, skill, target && typeof target === "object" ? target : {});
-      if (done.ok && table.turn?.index === index) {
+      if (table.entry) return this.answerEntry(table, index, skill === "SPECTATE" && aim.enter === true);
+      const done = this.useSkill(table, index, skill, aim);
+      if (done.ok) {
         seat.timeouts = 0;
         seat.away = false;
       }
@@ -812,8 +885,7 @@ class TableEngine {
     if (table.turn?.id !== turnId) return;
     const { index } = table.turn;
     if (this.perform(table, index, decision.action, decision.amount).ok) return;
-    const { actions } = betting.legalActions(table, index);
-    this.perform(table, index, actions.includes("check") ? "check" : "fold");
+    this.perform(table, index, betting.passiveAction(table, index));
   }
 
   /** Exactly what this seat may know, for the local bot and the AI player. */
@@ -845,19 +917,20 @@ class TableEngine {
   /** The part of a view that is about skills: again only what this seat knows. */
   skillViewFor(table, index) {
     const seat = table.seats[index];
-    const { board, nullBoard, reads } = skills.viewOf(table, index);
+    const { board, nullBoard, sealed, cap } = skills.viewOf(table, index);
+    const seen = table.seats.map((_other, at) => skills.seatViewOf(table, at, index, false));
     return {
       totalBet: seat.totalBet,
-      energy: seat.energy,
       skills: skills.options(table, index),
+      targets: Object.fromEntries(["STEAL", "TAX", "DAGGER"].map((id) => [id, skills.targetsOf(table, index, id).map((at) => ({ seat: at, chips: table.seats[at].chips }))])),
+      players: table.seats.filter((other) => other.status !== "out").length,
       knownBoard: board,
-      knownHoles: Object.fromEntries(table.seats.map((_other, at) => [at, skills.seatViewOf(table, at, index, false).peek])
-        .filter(([at, cards]) => at !== index && cards.length)),
+      knownHoles: Object.fromEntries(seen.map(({ peek }, at) => [at, peek]).filter(([at, cards]) => at !== index && cards.length)),
       nullBoard,
-      reads,
-      rivals: table.seats.map((_other, at) => ({ at, seen: skills.seatViewOf(table, at, index, false) }))
-        .filter(({ at }) => at !== index).map(({ at, seen }) => ({ seat: at, energy: seen.energy, known: seen.known })),
-      marks: table.seats.flatMap((_other, at) => skills.seatViewOf(table, at, index, false).marks.map((id) => ({ seat: at, id }))),
+      sealed,
+      cap,
+      rivals: seen.map(({ skills: held }, at) => ({ seat: at, skills: held })).filter((rival) => rival.seat !== index),
+      marks: seen.flatMap(({ marks }, at) => marks.map((id) => ({ seat: at, id }))),
     };
   }
 
@@ -868,6 +941,7 @@ class TableEngine {
     if (!done.ok) return done;
     clearTimeout(table.timer);
     table.turn = null;
+    if (done.action === "fold") table.lastFold = index;
     const refund = table.skillsOn && done.action === "fold" ? skills.retreat(seat) : 0;
     if (done.raised) seat.raises += 1;
     // An all-in that only calls still reads "call" in the log, so nobody mistakes it for a raise.
@@ -945,6 +1019,7 @@ class TableEngine {
     seat.disconnectTimer.unref?.();
     this.refreshTurn(table, seat);
     if (table.phase === "draft") this.checkDraft(table);
+    if (table.entry) this.checkEntry(table);
     this.sendState(table);
   }
 
@@ -962,6 +1037,7 @@ class TableEngine {
     this.tables.updateHost(table);
     this.refreshTurn(table, seat);
     if (table.phase === "draft") this.checkDraft(table);
+    if (table.entry) this.checkEntry(table);
     if (table.paused) this.beginHand(table);
     else this.sendState(table);
     if (table.phase === "game_over") this.sendTo(seat, "table:decks", { roomId: table.roomId, decks: table.commitments });
@@ -989,6 +1065,7 @@ class TableEngine {
         seat.kind = "bot";
         seat.takenOver = true;
         if (seat.offer) this.pickForBot(table, seat);
+        if (table.entry?.waiting.has(table.seats.indexOf(seat))) this.decideEntry(table, table.seats.indexOf(seat));
       }
       this.tables.updateHost(table);
     }
@@ -998,6 +1075,7 @@ class TableEngine {
     }
     this.refreshTurn(table, seat);
     if (table.phase === "draft") this.checkDraft(table);
+    if (table.entry) this.checkEntry(table);
     this.sendState(table);
     // The one who left may have been the only one not skipping.
     this.hurryAlong(table);

@@ -8,16 +8,17 @@
 const { decideLocally, viewEquity, STYLES } = require("../../bots/cardAwareBot");
 const { cardId, scoreIds, categoryOf } = require("../fastEval");
 const { createDeck } = require("../../../utils/deck");
+const { SKILL_RULES } = require("./catalog");
 
 const DECK = createDeck();
 const BY_CODE = new Map(DECK.map((card) => [card.code, card]));
 
 /** How much a bot likes a skill, before a little chance is added. */
 const TASTE = Object.freeze({
-  DEFENSE: 8, RETREAT: 7, BLOOD_BATTLE: 7, DESPERATION: 9, LAST_ACT: 5, SIDE_BET: 5, BOUNTY: 6, OPEN_CARD: 3,
-  RESTART: 5, INTEL_ONE: 5, CLAIRVOYANCE: 2, TOP_SECRET: 3, DEEP_BREATH: 4, DESTINY: 7, CHEAT: 6, NULLIFICATION: 6,
-  PROTOCOL_PAIR: 8, PROTOCOL_TWO_PAIR: 8, PROTOCOL_TRIPS: 4, PROTOCOL_STRAIGHT: 5, PROTOCOL_FLUSH: 5,
-  PROTOCOL_FULL_HOUSE: 6, PROTOCOL_QUADS: 2,
+  SWEEP: 8, DEFENSE: 8, DESPERATION: 9, INSURANCE: 6, ALIEN_CALL: 6, PROBE: 6, COUNTER: 5,
+  PROTOCOL_PAIR: 8, PROTOCOL_TWO_PAIR: 8, PROTOCOL_TRIPS: 4, PROTOCOL_STRAIGHT: 5, PROTOCOL_FLUSH: 5, PROTOCOL_FULL_HOUSE: 6, PROTOCOL_QUADS: 2,
+  STEAL: 7, TAX: 7, BLOOD_BATTLE: 7, RETREAT: 6, SPECTATE: 6, BOUNTY: 6, INTEL_ONE: 5, RESTART: 5, LAST_ACT: 4, DAGGER: 5, OPEN_CARD: 3,
+  DESTINY: 7, NULLIFICATION: 6, CHEAT: 5, INTIMIDATION: 5, FAIRNESS: 4,
 });
 
 function chooseOffer(offer, random = Math.random) {
@@ -82,27 +83,39 @@ function pickNull(view, random) {
   return best;
 }
 
+/** How far above an average hand for this many players: 0 to 1, or below 0. */
+const edgeOf = (win, rivals) => {
+  const fair = 1 / (rivals + 1);
+  return (win - fair) / (1 - fair);
+};
+
 /**
  * The next skill to use in this turn: { id, target }, or null to go on to the betting. `win` is
- * the chance of winning and `decision` what the bot would do with its chips.
+ * the chance of winning and `decision` what the bot would do with its chips. A seat has one skill
+ * of this kind, so the order hardly matters.
  */
 function chooseSkill(view, { win, decision, random = Math.random }) {
   const can = (id) => usable(view, id);
   const rivals = view.opponents;
   if (!rivals.length) return null;
-  const fair = 1 / (rivals.length + 1);
-  const edge = (win - fair) / (1 - fair);
+  const edge = edgeOf(win, rivals.length);
   const preflop = !view.board.length;
   const folding = decision.action === "fold";
   const { toCall } = view.legal;
-  const stake = toCall / Math.max(1, view.chips + view.totalBet);
-  const some = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  const richest = (list) => [...list].sort((a, b) => b.chips - a.chips)[0]?.seat;
+  const strongest = [...rivals].sort((a, b) => b.raises - a.raises)[0].seat;
+  const weaker = view.hole[0].value <= view.hole[1].value ? 0 : 1;
 
+  if (can("STEAL")) return { id: "STEAL", target: { seat: richest(view.targets.STEAL) } };
+  if (can("TAX")) {
+    const payers = view.targets.TAX.length;
+    if (rivals.length === 1 || view.board.length === 5 || (folding && payers >= Math.ceil((view.players - 2) / 2))) return { id: "TAX" };
+  }
+  if (can("DAGGER") && view.chips >= SKILL_RULES.DAGGER_COST * 2.5) return { id: "DAGGER", target: { seat: richest(view.targets.DAGGER) } };
   if (folding) {
+    if (can("SPECTATE")) return { id: "SPECTATE" };
     if (can("RESTART") && preflop && toCall <= view.bigBlind * 3) return { id: "RESTART" };
-    if (can("CHEAT") && view.board.length >= 3 && view.board.length < 5 && toCall <= view.pot * 0.5) {
-      return { id: "CHEAT", target: { zone: "deck", own: view.hole[0].value <= view.hole[1].value ? 0 : 1 } };
-    }
+    if (can("CHEAT") && view.board.length >= 3 && toCall <= view.pot * 0.5) return { id: "CHEAT", target: { zone: "hole", seat: strongest, own: weaker } };
     if (can("RETREAT") && view.totalBet >= view.bigBlind * 2) return { id: "RETREAT" };
     return null;
   }
@@ -114,18 +127,23 @@ function chooseSkill(view, { win, decision, random = Math.random }) {
     const index = pickNull(view, random);
     if (index != null) return { id: "NULLIFICATION", target: { zone: "board", index } };
   }
-  if (can("BLOOD_BATTLE") && !preflop && edge > 0.32) return { id: "BLOOD_BATTLE" };
-  if (can("DEFENSE") && stake >= 0.25) return { id: "DEFENSE" };
-  if (can("BOUNTY") && edge > 0.2 && !preflop) return { id: "BOUNTY", target: { seat: some(rivals).seat } };
-  if (can("SIDE_BET") && edge > 0.3) return { id: "SIDE_BET", target: { seat: view.seat } };
-  if (can("LAST_ACT") && rivals.length > 1 && random() < 0.5) return { id: "LAST_ACT" };
-  if (can("INTEL_ONE") && view.board.length >= 3 && view.board.length < 5 && toCall > view.pot * 0.3) {
-    return { id: "INTEL_ONE", target: { zone: "board", index: view.board.length } };
+  if (can("FAIRNESS") && edge < 0.15) {
+    const against = view.marks.some(({ seat, id }) => (seat === view.seat ? ["BOUNTY", "DAGGER"].includes(id) : ["BLOOD_BATTLE", "DESPERATION"].includes(id)));
+    if (against || view.cap) return { id: "FAIRNESS" };
   }
-  if (can("OPEN_CARD") && !preflop && rivals.length > 1 && toCall > view.pot * 0.3 && random() < 0.4) return { id: "OPEN_CARD" };
-  if (can("CLAIRVOYANCE") && view.energy >= 6 && random() < 0.3) return { id: "CLAIRVOYANCE", target: { seat: some(rivals).seat } };
-  if (can("DEEP_BREATH") && view.energy <= 6 && (preflop || random() < 0.4)) return { id: "DEEP_BREATH" };
+  if (can("INTIMIDATION") && edge > 0.2 && rivals.length >= (view.players - 1) * 0.6) return { id: "INTIMIDATION" };
+  if (can("INTEL_ONE") && (rivals.length <= 2 || !preflop)) return { id: "INTEL_ONE", target: { seat: strongest } };
+  if (can("BLOOD_BATTLE") && !preflop && edge > 0.32) return { id: "BLOOD_BATTLE" };
+  if (can("BOUNTY") && edge > 0.2 && !preflop) return { id: "BOUNTY", target: { seat: strongest } };
+  if (can("LAST_ACT") && rivals.length > 1 && random() < 0.6) return { id: "LAST_ACT" };
+  if (can("OPEN_CARD") && !preflop && toCall > view.pot * 0.3 && random() < 0.5) return { id: "OPEN_CARD" };
   return null;
+}
+
+/** As Best Audience: whether the hand is worth the price of coming in, with nothing more to be bet. */
+function wantsIn(view, price, random = Math.random) {
+  if (!view.opponents.length || view.hole.length !== 2) return false;
+  return viewEquity(view, random) > price / Math.max(1, view.pot + price) + 0.04;
 }
 
 /** What to do next: { skill } or a betting decision. A card seen ahead of time counts as dealt. The 1v1 table brings its own `choose`. */
@@ -137,12 +155,4 @@ function think(view, { style = STYLES.steady, random = Math.random, choose = cho
   return skill ? { skill } : decision;
 }
 
-/** After folding: a bet on whoever has shown the most strength. */
-function chooseSideBet(view, random = Math.random) {
-  if (!usable(view, "SIDE_BET") || !view.opponents.length || random() < 0.15) return null;
-  const top = Math.max(...view.opponents.map((seat) => seat.raises));
-  const liked = view.opponents.filter((seat) => seat.raises === top);
-  return { id: "SIDE_BET", target: { seat: liked[Math.min(liked.length - 1, Math.floor(random() * liked.length))].seat } };
-}
-
-module.exports = { chooseOffer, chooseSkill, chooseSideBet, think };
+module.exports = { chooseOffer, chooseSkill, wantsIn, think, pickRiver, pickNull };

@@ -114,7 +114,7 @@ describe("旁观席", () => {
 
       expect(watcher.state).toMatchObject({ you: -1, watching: true, chat: true });
       expect(watcher.state.seats.map((seat) => seat.cards.length)).toEqual([2, 2, 2]);
-      expect(watcher.state.seats.map((seat) => seat.magic.skills)).toEqual(table.seats.map((seat) => seat.skills.map((held) => held.id)));
+      expect(watcher.state.seats.map((seat) => seat.magic.skills.map((held) => held.id))).toEqual(table.seats.map((seat) => seat.skills.map((held) => held.id)));
       expect(watcher.state.seats.every((seat) => seat.hint && seat.magic.held)).toBe(true);
       expect(watcher.lines.filter((line) => line.kind === "pick")).toHaveLength(3);
 
@@ -122,8 +122,7 @@ describe("旁观席", () => {
       const user = [host, guest].find((one) => one.state.turn?.legal);
       const seat = table.seats[user.state.you];
       const other = user === host ? guest : host;
-      seat.skills = [{ id: "RESTART", until: table.handNo + 5 }];
-      seat.energy = 8;
+      seat.skills = [{ id: "RESTART", ready: 1 }];
       const before = other.heard.length;
       expect(await user.ask("table:skill", { skill: "RESTART" })).toEqual({ ok: true });
       await until(() => watcher.lines.some((line) => line.skill === "RESTART"), "the report");
@@ -143,7 +142,6 @@ describe("旁观席", () => {
         player.heard.filter(([event]) => event === "table:state").forEach(([, state]) => state.seats.forEach((entry, index) => {
           if (index !== own) expect(entry).toMatchObject({ cards: [] });
           expect(entry.magic?.held).toBeUndefined();
-          if (index !== own) expect(entry.magic?.skills).toBeUndefined();
           expect(entry.hint).toBeUndefined();
         }));
       }
@@ -171,7 +169,7 @@ describe("旁观席", () => {
       const user = [host, guest].find((one) => one.state.turn?.legal);
       const at = user.state.you;
       const before = watcher.heard.length;
-      Object.assign(table.seats[at], { skills: [{ id: "RESTART", until: table.handNo + 5 }, { id: "BLOOD_BATTLE", until: table.handNo + 5 }], energy: 8 });
+      Object.assign(table.seats[at], { skills: [{ id: "RESTART", ready: 1 }, { id: "BLOOD_BATTLE", ready: 1 }] });
       const old = table.seats[at].cards.map((card) => card.code);
       expect(await user.ask("table:skill", { skill: "RESTART" })).toEqual({ ok: true });
       await pause(30);
@@ -180,8 +178,10 @@ describe("旁观席", () => {
       await until(() => watcher.lines.some((line) => line.skill === "BLOOD_BATTLE"), "the open skill");
       expect(watcher.lines.map((line) => line.skill)).toEqual(["BLOOD_BATTLE"]);
       expect(watcher.state).toMatchObject({ watching: false, chat: true });
-      expect(watcher.state.seats.map((seat) => [seat.cards.length, seat.hasCards, seat.hint, seat.magic.skills])).toEqual(Array(3).fill([0, true, undefined, undefined]));
-      expect(watcher.state.seats[at].magic).toMatchObject({ energy: 4, known: ["BLOOD_BATTLE"], held: [{ id: "BLOOD_BATTLE", left: null }] });
+      expect(watcher.state.seats.map((seat) => [seat.cards.length, seat.hasCards, seat.hint])).toEqual(Array(3).fill([0, true, undefined]));
+      // What everybody holds is no secret. That Restart was used is, until the hand is over.
+      expect(watcher.state.seats[at].magic.marks).toEqual(["BLOOD_BATTLE"]);
+      expect(watcher.state.seats[at].magic.skills.find((held) => held.id === "RESTART")?.left || 0).toBe(0);
       const hands = [...old, ...table.seats.flatMap((seat) => seat.cards.map((card) => card.code))];
       hands.forEach((code) => expect(sentCards(watcher)).not.toContain(`"${code}"`));
       expect((await watcher.ask("table:chat-log")).lines.filter((line) => line.kind !== "say").map((line) => line.skill)).toEqual(["BLOOD_BATTLE"]);
@@ -371,7 +371,7 @@ describe("旁观席", () => {
       await pause(30);
       expect(watcher.lines).toEqual([]);
       expect(watcher.state.seats.map((seat) => [seat.cards.length, seat.hasCards, seat.hint])).toEqual([[0, true, undefined], [0, true, undefined]]);
-      expect(watcher.state.seats[0].magic).toMatchObject({ energy: 4, known: [], held: [], count: 0 }); // the last public number, not what is left
+      expect(watcher.state.seats[0].magic).toMatchObject({ energy: 4, known: [], held: [] }); // the last public number, not what is left
       hands.forEach((code) => expect(sentCards(watcher)).not.toContain(`"${code}"`));
       expect(JSON.stringify(watcher.heard)).not.toMatch(/RESTART|BLOOD_BATTLE|DISGUISE/);
 

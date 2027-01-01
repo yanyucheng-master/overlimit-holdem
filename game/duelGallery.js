@@ -244,15 +244,15 @@ class DuelGallery {
       // Exactly what the opponent is told.
       const { knownSkills, publicEffects, abyssEnergy, energyCap } = getPublicSkillSummary(player);
       return {
-        count: knownSkills.length, marks: publicEffects.filter((id) => RUNNING.some(([flag, skill]) => skill === id && runtime[flag])), peek: [], known: knownSkills,
-        gains: [], sideBet: null, energy: abyssEnergy, cap: energyCap, held: knownSkills.map(tile),
+        marks: publicEffects.filter((id) => RUNNING.some(([flag, skill]) => skill === id && runtime[flag])), peek: [], known: knownSkills,
+        energy: abyssEnergy, cap: energyCap, held: knownSkills.map(tile),
       };
     }
     const marks = RUNNING.filter(([flag]) => runtime[flag]).map(([, id]) => id);
     if (runtime.topSecretState === TOP_SECRET_STATE.ACTIVE_LOCKED) marks.push("TOP_SECRET");
     const held = runtime.equippedSkillIds.map(tile);
     return {
-      count: held.length, marks, peek: [], known: [], gains: [], sideBet: null,
+      marks, peek: [], known: [],
       energy: getRealEnergy(player), cap: getEnergyCap(player), skills: held.map((skill) => skill.id), held,
     };
   }
@@ -286,8 +286,8 @@ class DuelGallery {
       openHands: true,
       skillsOn,
       draft: null,
-      magic: skillsOn && inHand ? { energy: 0, cap: 8, skills: [], guard: null, big: [], gains: [], sideBet: null, bounty: null, board: [], nullBoard: nulls, reads: [] } : null,
-      ...(skillsOn && inHand ? { skillPool: [], skillInfo: {}, skillRules: { every: 0, keep: 0, held: 4, sideBet: [0, 0] } } : {}),
+      magic: skillsOn && inHand ? { energy: 0, cap: 8, skills: [], board: [], nullBoard: nulls } : null,
+      ...(skillsOn && inHand ? { skillInfo: {} } : {}),
       watching: inHand && !secret,
       skip: null,
       gallery: room.gallery.view(),

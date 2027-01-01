@@ -1,7 +1,9 @@
 /**
- * Skills on the multiplayer table: the draft, your skill bar, choosing a target, what stands
+ * Skills on the multiplayer table: the draft, your two skills, choosing a target, what stands
  * beside the other seats, and which effect to play. multi-table.js owns the table and calls in
  * here with every state from the server; rules and secrecy are the server's business.
+ *
+ * A spectator of a 1v1 match looks at it through the same page (`duel`). Only there is energy.
  */
 (function initMultiSkills() {
   "use strict";
@@ -9,10 +11,9 @@
   const $ = byId;
   const SUITS = ["S", "H", "C", "D"];
   const RANKS = [..."AKQJT98765432"];
-  /** Effects that also prove who holds the skill; a bounty lies on somebody else's seat. */
-  const HOLDER_MARKS = new Set(["BLOOD_BATTLE", "DESPERATION", "LAST_ACT"]);
-  const MARKS_KEY = "overlimit_table_marks_v1";
-  const TARGETED = new Set(["INTEL_ONE", "CLAIRVOYANCE", "NULLIFICATION", "SIDE_BET", "BOUNTY", "DESTINY", "CHEAT"]);
+  const TARGETED = new Set(["INTEL_ONE", "NULLIFICATION", "BOUNTY", "DESTINY", "CHEAT", "STEAL", "DAGGER"]);
+  /** Skills that are aimed at one other player and nothing else. */
+  const AT_RIVAL = new Set(["INTEL_ONE", "BOUNTY", "STEAL", "DAGGER"]);
 
   // The 1v1 skills have their own texts, also where the name is the same.
   let duel = false;
@@ -27,10 +28,10 @@
   /** `table()` is the last state, the rest are helpers of multi-table.js. */
   function create({ table, ask, seatName, amount, make, placeOf, podOf }) {
     const ui = {
-      box: $("mt-skills"), bar: $("mt-skill-bar"), effects: $("mt-skill-effects"), energy: $("mt-energy"), cap: $("mt-energy-cap"), pips: $("mt-energy-pips"), gain: $("mt-energy-gain"), big: $("mt-big"),
-      draft: $("mt-draft-modal"), offers: $("mt-draft-offers"), draftNote: $("mt-draft-note"), draftClock: $("mt-draft-clock"),
+      box: $("mt-skills"), bar: $("mt-skill-bar"), effects: $("mt-skill-effects"), meter: $("mt-energy-row"), energy: $("mt-energy"), cap: $("mt-energy-cap"), pips: $("mt-energy-pips"),
+      draft: $("mt-draft-modal"), draftTitle: $("mt-draft-title"), offers: $("mt-draft-offers"), draftNote: $("mt-draft-note"), draftClock: $("mt-draft-clock"),
       target: $("mt-target-modal"), targetBadge: $("mt-target-badge"), targetTitle: $("mt-target-title"), targetText: $("mt-target-text"), targetFacts: $("mt-target-facts"), targetBody: $("mt-target-body"),
-      marks: $("mt-mark-modal"), markTitle: $("mt-mark-title"), markFacts: $("mt-mark-facts"), markNote: $("mt-mark-note"), markGrid: $("mt-mark-grid"),
+      held: $("mt-held-modal"), heldTitle: $("mt-held-title"), heldList: $("mt-held-list"),
     };
     let open = null; // the skill whose dialog is up: { id, own }
     let picked = ""; // what you took in the draft that is still running
@@ -38,8 +39,7 @@
     let draftTimer = 0;
     let fx = null;
     let fxSeats = { self: null, opponent: null };
-    let guesses = loadGuesses(); // { roomId, seats: { playerId: [{ id, hand }] } }
-    let marking = ""; // the player whose notes are open
+    let looking = ""; // the player whose skills are open
 
     const me = () => table().seats[table().you];
     const mine = (id) => table().magic?.skills.find((skill) => skill.id === id) || null;
@@ -63,7 +63,9 @@
         node.disabled = !draft.offer || sent;
         node.classList.toggle("is-picked", node.dataset.skill === picked);
       });
-      ui.draftNote.textContent = draft.offer ? t("multi.draftNote", { keep: table().skillRules.keep })
+      ui.draftTitle.textContent = t(`multi.draftTitle.${draft.slot}`);
+      const old = me().magic.skills.find((held) => table().skillInfo[held.id].passive === (draft.slot === "passive"));
+      ui.draftNote.textContent = draft.offer ? (old ? t("multi.draftSwap", { name: skillName(old.id) }) : t("multi.draftNote"))
         : draft.waiting ? t("multi.draftWait", { count: draft.waiting }) : t("multi.draftDone");
       const tick = () => {
         const left = Math.max(0, Math.ceil((draft.deadline - Date.now() - api.clockOffset) / 1000));
@@ -80,12 +82,10 @@
       node.dataset.skill = id;
       const badge = make("span", "skill-badge");
       badge.innerHTML = icon(id);
-      const { big } = table().skillInfo[id];
-      const facts = make("small", "mt-offer-cost", costText(table().skillInfo[id]));
+      const facts = make("small", "mt-offer-cost", kindText(table().skillInfo[id]));
       const head = make("span", "mt-offer-head");
       head.append(badge, make("strong", "", skillName(id)), facts);
       node.append(head, make("span", "mt-offer-text", copy(id, "text")));
-      if (big) node.append(make("em", "mt-offer-big", t("multi.draftBig")));
       node.addEventListener("click", async () => {
         if (sent) return;
         sent = true;
@@ -105,32 +105,20 @@
 
     function renderBar() {
       const { magic } = table();
-      const { energy, cap, skills } = magic;
-      rollNumber(ui.energy, energy, String);
-      ui.cap.textContent = `/${cap}`;
-      if (ui.pips.children.length !== cap) ui.pips.replaceChildren(...Array.from({ length: cap }, () => make("i")));
-      [...ui.pips.children].forEach((pip, at) => pip.classList.toggle("is-on", at < energy));
-      const gained = magic.gains.reduce((sum, gain) => sum + gain.amount, 0);
-      ui.gain.textContent = gained ? t("multi.gain", { amount: gained }) : "";
-
-      const signature = [currentLocale(), table().you, duel, magic.guard, socket.connected, ...skills.map((skill) => [skill.id, skill.left, skill.usable, skill.why])].join("|");
-      if (ui.bar.dataset.signature !== signature) {
-        ui.bar.dataset.signature = signature;
-        ui.bar.replaceChildren(...skills.map(skillTile));
-        if (!skills.length) ui.bar.append(make("p", "mt-skill-none", t(table().watcher && table().gallery.secret ? "watch.noneKnown" : "multi.noSkills")));
+      const { skills } = magic;
+      ui.meter.classList.toggle("hidden", !duel);
+      if (duel) {
+        const { energy, cap } = magic;
+        rollNumber(ui.energy, energy, String);
+        ui.cap.textContent = `/${cap}`;
+        if (ui.pips.children.length !== cap) ui.pips.replaceChildren(...Array.from({ length: cap }, () => make("i")));
+        [...ui.pips.children].forEach((pip, at) => pip.classList.toggle("is-on", at < energy));
       }
-      const bigs = magic.big.join();
-      if (ui.big.dataset.signature !== bigs + currentLocale()) {
-        ui.big.dataset.signature = bigs + currentLocale();
-        ui.big.replaceChildren(...magic.big.map((id) => {
-          const node = paintSkill(make("i", "mt-big-one"), id);
-          node.innerHTML = icon(id);
-          node.setAttribute("role", "listitem");
-          node.title = t("multi.bigOne", { name: skillName(id) });
-          node.setAttribute("aria-label", node.title);
-          return node;
-        }));
-      }
+      const signature = [currentLocale(), table().you, duel, magic.sealed, socket.connected, ...skills.map((skill) => [skill.id, skill.left, skill.usable, skill.why])].join("|");
+      if (ui.bar.dataset.signature === signature) return;
+      ui.bar.dataset.signature = signature;
+      ui.bar.replaceChildren(...skills.map(skillTile));
+      if (!skills.length) ui.bar.append(make("p", "mt-skill-none", t(table().watcher && table().gallery.secret ? "watch.noneKnown" : "multi.noSkills")));
     }
 
     function nameTag(id) {
@@ -141,26 +129,31 @@
       return node;
     }
 
+    /** What kind of skill it is, and how long it rests after a use. */
+    const kindText = ({ passive, big, once, rest }) => t(`multi.kind.${big ? "big" : once ? (passive ? "passiveOnce" : "activeOnce") : rest ? (passive ? "passiveRest" : "activeRest") : "passive"}`, { count: rest });
+    const costText = ({ cost, passive }) => (passive ? t("multi.passive") : t("multi.cost", { cost }));
     // To a spectator the tiles say what a player holds, not what can be pressed.
-    const whyNot = (skill) => (table().watcher ? skill.passive && t("multi.passive") : t(`multi.why.${skill.why}`));
-    const leftText = (skill) => (skill.left == null ? "" : skill.left > 1 ? t("multi.skillLeft", { count: skill.left }) : t("multi.leftLast"));
+    const stateText = (skill) => {
+      if (duel) return skill.passive ? t("multi.passive") : "";
+      if (table().magic.sealed) return t("multi.why.sealed");
+      if (skill.left) return t("multi.restLeft", { count: skill.left });
+      return skill.passive ? t("multi.passive") : table().watcher ? t("multi.ready") : skill.usable ? t("multi.use") : t(`multi.why.${skill.why}`);
+    };
 
     function skillTile(skill) {
       const slot = paintSkill(make("div", "skill-slot"), skill.id);
-      const guarding = skill.id === "TOP_SECRET" && table().magic.guard;
-      const kind = skill.passive ? "passive" : "active";
-      const button = make("button", `skill-use-btn is-${kind}`);
+      const button = make("button", `skill-use-btn is-${skill.passive ? "passive" : "active"}`);
       button.type = "button";
       button.dataset.mtSkill = skill.id;
       button.classList.toggle("is-ready", skill.usable && socket.connected);
       button.classList.toggle("is-armed", table().seats[table().you].magic.marks.includes(skill.id));
+      button.classList.toggle("is-resting", Boolean(skill.left));
       const art = make("span", "skill-use-art");
       art.innerHTML = icon(skill.id);
       button.append(art, nameTag(skill.id));
-      if (!skill.passive) button.append(make("span", "skill-use-cost", String(skill.cost)));
-      if (skill.left != null) button.append(make("span", "mt-skill-left", String(skill.left)));
-      const state = guarding ? t(`multi.guard.${guarding}`) : skill.usable ? t("multi.use") : whyNot(skill);
-      button.title = listJoin([state, leftText(skill)].filter(Boolean));
+      if (duel && !skill.passive) button.append(make("span", "skill-use-cost", String(skill.cost)));
+      if (skill.left) button.append(make("span", "mt-rest", String(skill.left)));
+      button.title = stateText(skill);
       button.setAttribute("aria-label", [skillName(skill.id), button.title].filter(Boolean).join(", "));
       button.addEventListener("click", () => press(skill.id));
       const about = make("button", "skill-zoom-button");
@@ -177,7 +170,6 @@
       const skill = mine(id);
       if (!skill) return;
       if (table().watcher) openDialog(id, true);
-      else if (id === "TOP_SECRET" && table().magic.guard === "armed" && table().seats[table().you].cards.length && table().phase !== "hand_end") openDialog(id);
       else if (skill.usable && !TARGETED.has(id)) use(id);
       else openDialog(id);
     }
@@ -215,18 +207,16 @@
         return;
       }
       open.wasUsable = skill.usable && !open.onlyRead;
-      const { magic } = table();
       // Only what the choice depends on: a clock or a bet elsewhere must not rebuild the buttons.
-      const signature = JSON.stringify([currentLocale(), table().you, open.own, open.onlyRead, skill, magic.energy, magic.guard, me().cards, table().board, table().seats.map((seat) => [isLive(seat), seat.name])]);
+      const signature = JSON.stringify([currentLocale(), table().you, open.own, open.onlyRead, skill, me().cards, table().board, table().seats.map((seat) => seat.name)]);
       if (ui.targetBody.dataset.signature === signature) return;
       ui.targetBody.dataset.signature = signature;
       paintSkill(ui.targetBadge, id).innerHTML = icon(id);
       ui.targetTitle.textContent = skillName(id);
       ui.targetText.textContent = copy(id, "text");
-      const cost = skill.passive ? t("multi.passive") : skill.holeCost ? t("multi.costOr", { a: skill.cost, b: skill.holeCost }) : t("multi.cost", { cost: skill.cost });
-      ui.targetFacts.textContent = listJoin([cost, leftText(skill), !skill.passive && !skill.usable && !table().watcher && whyNot(skill)].filter(Boolean));
-      const parts = open.wasUsable ? choices(id) : id === "TOP_SECRET" && !open.onlyRead && magic.guard === "armed" ? [guardSwitch()] : [];
-      ui.targetBody.replaceChildren(...parts);
+      const kind = duel ? costText(skill) : kindText(table().skillInfo[id]);
+      ui.targetFacts.textContent = listJoin([kind, !duel && (skill.left || !skill.passive) && !skill.usable && stateText(skill)].filter(Boolean));
+      ui.targetBody.replaceChildren(...(open.wasUsable ? choices(id) : []));
     }
 
     const group = (title, className, nodes) => {
@@ -243,20 +233,14 @@
       return node;
     };
 
-    function guardSwitch() {
-      return choice("button button-secondary", t("multi.guard.armed"), async () => {
-        closeDialog();
-        const answer = await ask("table:skill", { skill: "TOP_SECRET", off: true });
-        if (answer.ok) showToast(t("multi.guard.offDone"), "info");
-      });
-    }
-
     const rivalsOf = (own) => table().seats.map((seat, index) => ({ seat, index })).filter(({ seat, index }) => index !== own && isLive(seat));
     const rivals = () => rivalsOf(table().you);
+    /** Whoever the skill can be aimed at, as the server has worked it out. */
+    const targetsOf = (id) => mine(id).targets.map((index) => ({ seat: table().seats[index], index }));
 
     function seatChoices(list, onPick) {
       return list.map(({ seat, index }) => choice("mt-choice-seat", [
-        make("strong", "", index === table().you ? t("multi.pick.yourself") : seatName(seat)), make("span", "", amount(seat.chips)),
+        make("strong", "", seatName(seat)), make("span", "", amount(seat.chips)),
       ], () => onPick(index)));
     }
 
@@ -272,23 +256,12 @@
 
     function choices(id) {
       const fire = (target) => () => use(id, target);
-      if (id === "SIDE_BET") {
-        const live = isLive(me());
-        const reward = table().skillRules.sideBet[rivals().length + (live ? 1 : 0) === 2 ? 0 : 1];
-        return [group(`${t("multi.pick.bet")} ${t("multi.pick.betReward", { amount: reward })}`, "is-seats", seatChoices(live ? [{ seat: me(), index: table().you }] : rivals(), (seat) => use(id, { seat })))];
-      }
-      if (id === "BOUNTY" || id === "CLAIRVOYANCE") return [group(t("multi.pick.rival"), "is-seats", seatChoices(rivals(), (seat) => use(id, { seat })))];
-      if (id === "INTEL_ONE") {
-        const parts = [group(t("multi.pick.hole"), "is-seats", seatChoices(rivals(), (seat) => use(id, { zone: "hole", seat })))];
-        if (table().board.length < 5) parts.push(group(t("multi.pick.future"), "is-cards", boardChoices(table().board.length, (index) => use(id, { zone: "board", index }))));
-        return parts;
-      }
+      if (AT_RIVAL.has(id)) return [group(t(`multi.pick.${id === "STEAL" ? "player" : "rival"}`), "is-seats", seatChoices(targetsOf(id), (seat) => use(id, { seat })))];
       if (id === "NULLIFICATION") {
-        const { cost, holeCost } = mine(id);
-        const parts = [group(`${t("multi.pick.board")} · ${t("multi.cost", { cost })}`, "is-cards", boardChoices(0, (index) => use(id, { zone: "board", index })))];
-        const holes = seatChoices(rivals(), (seat) => use(id, { zone: "hole", seat }));
-        holes.forEach((node) => { node.disabled = table().magic.energy < holeCost; });
-        return [...parts, group(`${t("multi.pick.hole")} · ${t("multi.cost", { cost: holeCost })}`, "is-seats", holes)];
+        return [
+          group(t("multi.pick.board"), "is-cards", boardChoices(0, (index) => use(id, { zone: "board", index }))),
+          group(t("multi.pick.hole"), "is-seats", seatChoices(rivals(), (seat) => use(id, { zone: "hole", seat }))),
+        ];
       }
       if (id === "CHEAT") {
         const own = me().cards.map((card, at) => {
@@ -297,7 +270,8 @@
           return node;
         });
         const deck = choice("button button-secondary mt-choice-deck", t("multi.pick.deck"), fire({ zone: "deck", own: open.own }));
-        return [group(t("multi.pick.own"), "is-cards", own), group(t("multi.pick.take"), "is-cards", [...boardChoices(0, (index) => use(id, { zone: "board", own: open.own, index })), deck])];
+        return [group(t("multi.pick.own"), "is-cards", own), group(t("multi.pick.take"), "is-cards", [...boardChoices(0, (index) => use(id, { zone: "board", own: open.own, index })), deck]),
+          group(t("multi.pick.hole"), "is-seats", seatChoices(rivals(), (seat) => use(id, { zone: "hole", own: open.own, seat })))];
       }
       if (id === "DESTINY") {
         const seen = new Set([...me().cards, ...table().board].map((card) => card.code));
@@ -312,152 +286,84 @@
       return [];
     }
 
-    // —— Your guesses about the others ——
+    // —— The skills of somebody else ——
 
-    function loadGuesses() {
-      try {
-        const saved = JSON.parse(safeStorageGet("sessionStorage", MARKS_KEY, "null"));
-        if (saved?.roomId && saved.seats) return saved;
-      } catch (_error) { /* a damaged note is no note */ }
-      return { roomId: "", seats: {} };
+    /** Nothing to hide here: what they hold, what it does, and how long it still rests. */
+    const canLook = (seat) => Boolean(!table().duel && seat?.magic?.skills.length && seat.status !== "out" && !["draft", "game_over"].includes(table().phase));
+
+    function openSkillsOf(index) {
+      if (!canLook(table()?.seats[index])) return;
+      looking = table().seats[index].playerId;
+      renderHeld();
+      setModalVisible(ui.held, true);
     }
 
-    const forgetGuesses = () => {
-      guesses = { roomId: "", seats: {} };
-      safeStorageRemove("sessionStorage", MARKS_KEY);
-    };
-
-    /** A guess lasts as long as the skill can: nobody keeps one longer than that. What is confirmed needs no guess. */
-    function guessesOf(seat) {
-      const { handNo, roomId, skillRules: { keep, held } } = table();
-      if (guesses.roomId !== roomId || !seat.magic.count) return [];
-      return (guesses.seats[seat.playerId] || [])
-        .filter(({ id, hand }) => hand <= handNo + 1 && handNo < hand + keep && !seat.magic.known.includes(id))
-        .slice(0, Math.max(0, held - seat.magic.known.length));
+    function closeHeld() {
+      looking = "";
+      setModalVisible(ui.held, false);
     }
 
-    /** Not for players who are out, nor once you may see everything. */
-    const canMark = (seat) => Boolean(!table().duel && seat?.magic && !seat.magic.skills && seat !== me() && seat.status !== "out" && !seat.place && table().phase !== "game_over");
-
-    function toggleGuess(seat, id) {
-      const kept = guessesOf(seat);
-      const without = kept.filter((guess) => guess.id !== id);
-      const { handNo, phase, roomId, skillRules: { held } } = table();
-      if (without.length === kept.length) {
-        if (kept.length + seat.magic.known.length >= held) {
-          showToast(t("multi.markFull", { held }), "info");
-          return;
-        }
-        without.push({ id, hand: phase === "draft" ? handNo + 1 : handNo });
-      }
-      guesses = { roomId, seats: { ...(guesses.roomId === roomId ? guesses.seats : {}), [seat.playerId]: without } };
-      safeStorageSet("sessionStorage", MARKS_KEY, JSON.stringify(guesses));
-      renderMarks();
-      const index = table().seats.indexOf(seat);
-      renderSeat(podOf(index), seat, index);
-    }
-
-    function openMarks(index) {
-      if (!canMark(table()?.seats[index]) || table().draft) return;
-      marking = table().seats[index].playerId;
-      renderMarks();
-      setModalVisible(ui.marks, true);
-    }
-
-    function closeMarks() {
-      marking = "";
-      setModalVisible(ui.marks, false);
-    }
-
-    function renderMarks() {
-      if (!marking) return;
-      const seat = table().seats.find((entry) => entry.playerId === marking);
-      // Choosing a new skill comes first, and has a clock.
-      if (!canMark(seat) || table().draft) {
-        closeMarks();
+    function renderHeld() {
+      if (!looking) return;
+      const seat = table().seats.find((entry) => entry.playerId === looking);
+      if (!canLook(seat)) {
+        closeHeld();
         return;
       }
-      const { energy, count, known } = seat.magic;
-      const { keep, held } = table().skillRules;
-      const chosen = guessesOf(seat).map((guess) => guess.id);
-      ui.markTitle.textContent = t("multi.markTitle", { name: seatName(seat) });
-      ui.markFacts.textContent = t("multi.markFacts", { energy, count });
-      ui.markNote.textContent = t("multi.markNote", { held, keep });
-      const pool = [currentLocale(), ...table().skillPool].join("|");
-      if (ui.markGrid.dataset.pool !== pool) {
-        ui.markGrid.dataset.pool = pool;
-        ui.markGrid.replaceChildren(...table().skillPool.map(markChoice));
-      }
-      [...ui.markGrid.children].forEach((node) => {
-        const { skill } = node.dataset;
-        const sure = known.includes(skill);
-        node.disabled = sure;
-        node.classList.toggle("is-confirmed", sure);
-        node.classList.toggle("selected", chosen.includes(skill));
-        node.setAttribute("aria-pressed", String(sure || chosen.includes(skill)));
-        node.querySelector("small").textContent = sure ? t("multi.markKnown")
-          : table().skillInfo[skill].passive ? t("multi.markPassive") : costText(table().skillInfo[skill]);
-      });
-    }
-
-    const costText = ({ cost, holeCost, passive }) => (passive ? t("multi.passive") : holeCost ? t("multi.costOr", { a: cost, b: holeCost }) : t("multi.cost", { cost }));
-
-    function markChoice(id) {
-      const node = make("button", "dossier-skill-choice");
-      node.type = "button";
-      node.dataset.skill = id;
-      node.title = copy(id, "text");
-      const badge = paintSkill(make("span", "skill-badge"), id);
-      badge.innerHTML = icon(id);
-      const words = make("span", "dossier-choice-copy");
-      words.append(make("strong", "", skillName(id)), make("small"));
-      node.append(badge, words);
-      node.addEventListener("click", () => {
-        const seat = table()?.seats.find((entry) => entry.playerId === marking);
-        if (canMark(seat)) toggleGuess(seat, id);
-      });
-      return node;
+      const signature = JSON.stringify([currentLocale(), seat.name, seat.magic.skills, table().magic.sealed]);
+      if (ui.heldList.dataset.signature === signature) return;
+      ui.heldList.dataset.signature = signature;
+      ui.heldTitle.textContent = t("multi.heldTitle", { name: seatName(seat) });
+      ui.heldList.replaceChildren(...seat.magic.skills.map(({ id, left }) => {
+        const row = paintSkill(make("li", "mt-held"), id);
+        const badge = make("span", "skill-badge");
+        badge.innerHTML = icon(id);
+        const words = make("div");
+        const state = left ? t("multi.restLeft", { count: left }) : "";
+        words.append(make("strong", "", skillName(id)), make("small", "", listJoin([kindText(table().skillInfo[id]), state].filter(Boolean))), make("p", "", copy(id, "text")));
+        row.append(badge, words);
+        return row;
+      }));
     }
 
     // —— What lies on the table ——
 
-    const markText = (id, name = "") => (window.OverlimitI18n.has(`multi.mark.${id}`) && !duel ? t(`multi.mark.${id}`, { name }) : skillName(id));
+    const markText = (id, facts = {}) => (window.OverlimitI18n.has(`multi.mark.${id}`) && !duel ? t(`multi.mark.${id}`, facts) : skillName(id));
 
     function renderEffects() {
       const { marks } = me().magic;
-      const { sideBet } = table().magic;
-      const shown = table().phase === "hand_end" || table().phase === "draft" ? [] : marks;
-      const signature = [currentLocale(), duel, sideBet?.seat, ...shown].join("|");
+      const { sealed, cap } = table().magic;
+      const quiet = table().phase === "hand_end" || table().phase === "draft";
+      const shown = quiet ? [] : [...marks, ...(sealed ? ["FAIRNESS"] : []), ...(!duel && cap ? ["INTIMIDATION"] : [])];
+      const signature = [currentLocale(), duel, cap, ...shown.map((id) => id + Boolean(mine(id)))].join("|");
       if (ui.effects.dataset.signature === signature) return;
       ui.effects.dataset.signature = signature;
       ui.effects.replaceChildren(...shown.map((id) => {
-        const chip = paintSkill(make("span", "effect-chip"), id);
+        const chip = paintSkill(make("span", `effect-chip ${mine(id) ? "is-own" : ""}`), id);
         chip.dataset.mark = id;
         chip.innerHTML = icon(id);
-        chip.append(make("span", "", markText(id, id === "SIDE_BET" && sideBet ? nameOf(sideBet.seat) : "")));
+        chip.append(make("span", "", markText(id, { cap: amount(cap) })));
         chip.setAttribute("role", "listitem");
         return chip;
       }));
     }
 
     /**
-     * Under a seat: its energy after the last hand, then its skills. Confirmed ones and your
-     * guesses show their sign, the rest a blank. What is in effect right now stands at the end.
+     * Under a seat: its two skills, with the hands they still rest, then what others have done to
+     * it. At a 1v1 match it is the energy and the whole build.
      */
     function renderSeat(pod, seat, index) {
       const node = pod.magic;
       const { magic } = seat;
       const show = magic && seat.status !== "out" && table().phase !== "game_over";
-      const markable = Boolean(show && canMark(seat));
-      pod.markOpen.hidden = !markable;
-      node.classList.toggle("is-markable", markable);
-      if (markable) {
-        pod.markOpen.title = t("multi.markOpen", { name: seatName(seat) });
-        pod.markOpen.setAttribute("aria-label", pod.markOpen.title);
+      const open = Boolean(show && canLook(seat));
+      pod.skillsOpen.hidden = !open;
+      node.classList.toggle("is-open-to", open);
+      if (open) {
+        pod.skillsOpen.title = t("multi.heldTitle", { name: seatName(seat) });
+        pod.skillsOpen.setAttribute("aria-label", pod.skillsOpen.title);
       }
-      const read = show ? table().magic?.reads.filter((entry) => entry.target === index).at(-1) || (magic.skills && { energy: magic.energy, skills: magic.skills, used: [] }) : null;
-      const guessed = show && !read ? guessesOf(seat).map((guess) => guess.id) : [];
-      const signature = show ? JSON.stringify([currentLocale(), duel, magic.count, magic.marks, magic.energy, magic.known, guessed, read]) : "";
+      const signature = show ? JSON.stringify([currentLocale(), duel, magic]) : "";
       if (node.dataset.signature === signature) return;
       node.dataset.signature = signature;
       node.replaceChildren();
@@ -472,31 +378,30 @@
         }
         return mark;
       };
-      const facts = make("span", "mt-read");
-      facts.innerHTML = window.OverlimitIcons.ui("bolt");
-      facts.append(make("b", "", String((read || magic).energy)), ...(read ? read.skills.map((id) => sign(id, duel && magic.marks.includes(id) ? "is-on" : "")) : []));
-      facts.title = read ? t("multi.read", { energy: read.energy, skills: names(read.skills), used: names(read.used) }) : t("multi.energyShown", { energy: magic.energy });
-      facts.setAttribute("role", "img");
-      facts.setAttribute("aria-label", facts.title);
-      node.append(facts);
-      if (!read) {
-        const active = magic.marks.filter((id) => HOLDER_MARKS.has(id));
-        node.append(
-          ...magic.known.filter((id) => !active.includes(id)).map((id) => sign(id, "mt-known", t("multi.known", { name: skillName(id) }))),
-          ...guessed.map((id) => sign(id, "mt-guess", t("multi.guess", { name: skillName(id) }))),
-        );
-        const blanks = Math.max(0, magic.count - magic.known.length - guessed.length);
-        if (blanks) {
-          const pips = make("span", "mt-count");
-          pips.append(...Array.from({ length: blanks }, () => make("i")));
-          pips.title = t("multi.count", { count: magic.count });
-          pips.setAttribute("role", "img");
-          pips.setAttribute("aria-label", pips.title);
-          node.append(pips);
-        }
+      if (duel) {
+        const held = magic.skills || magic.known;
+        const facts = make("span", "mt-read");
+        facts.innerHTML = window.OverlimitIcons.ui("bolt");
+        facts.append(make("b", "", String(magic.energy)), ...held.map((id) => sign(id, magic.marks.includes(id) ? "is-on" : "")));
+        facts.title = t("multi.read", { energy: magic.energy, skills: names(held) });
+        facts.setAttribute("role", "img");
+        facts.setAttribute("aria-label", facts.title);
+        node.append(facts);
+        return;
       }
-      // In a 1v1 match what is in effect is always one of the skills already shown.
-      if (!duel) magic.marks.forEach((id) => node.append(sign(id, "mt-magic-mark", markText(id).trim())));
+      magic.skills.forEach(({ id, left }) => {
+        const on = magic.marks.includes(id);
+        const mark = sign(id, ["mt-sign", on && "is-on", left && "is-resting"].filter(Boolean).join(" "), listJoin([skillName(id), left ? t("multi.restLeft", { count: left }) : on ? t("multi.inEffect") : ""].filter(Boolean)));
+        mark.dataset.skill = id;
+        if (left) mark.append(make("b", "", String(left)));
+        node.append(mark);
+      });
+      const held = magic.skills.map((face) => face.id);
+      magic.marks.filter((id) => !held.includes(id)).forEach((id) => {
+        const mark = sign(id, "mt-sign is-on is-done-to", markText(id));
+        mark.dataset.skill = id;
+        node.append(mark);
+      });
     }
 
     /** Cards of the board to come that you have seen, and cards that no longer count. */
@@ -530,6 +435,8 @@
           const skills = listJoin([...new Set(line.skills.map((entry) => skillName(entry.id)))]);
           return t(`multi.line.${line.back ? "back" : "pay"}`, { skills, from: playerNames[line.from], to: playerNames[line.to], amount: amount(line.amount) });
         }
+        if (line.kind === "execute") return t("multi.line.execute", { name: playerNames[line.seat], skill: skillName(line.skill) });
+        if (line.kind === "issue") return t(`multi.line.${line.why}`, { name: playerNames[line.seat], amount: amount(line.amount) });
         if (line.kind === "null_board") return t("multi.line.null_board", { card: cardText(line.card) });
         if (line.kind === "null_hole") return t("multi.line.null_hole", { name: playerNames[line.seat], card: cardText(line.card) });
         const paid = line.paid ? line.paid.reduce((sum, entry) => sum + entry.amount, 0) : line.amount;
@@ -604,15 +511,17 @@
       const caster = nameOf(event.seat);
       const target = event.target == null ? "" : nameOf(event.target);
       const tell = (key, facts) => t(`multi.tell.${key}`, facts);
+      if (event.type === "told") return tell("CHEAT_TOLD", { name: nameOf(event.by), from: cardText(event.from), to: cardText(event.to) });
       if (event.refund && skill === "RETREAT") return tell("RETREAT_BACK", { name: caster, amount: amount(event.refund) });
-      if (skill === "DESTINY") return tell(event.status === "FAILED" ? "DESTINY_FAILED" : "DESTINY", { card: cardText(event.card), amount: event.refund });
-      if (event.status === "FAILED") return tell("BLOCKED");
+      if (skill === "DESTINY") return tell(event.status === "FAILED" ? "DESTINY_FAILED" : "DESTINY", { card: cardText(event.card) });
+      if (skill === "COUNTER") return tell("COUNTER", { name: caster, by: target, skill: skillName(event.victim) });
+      if (event.status === "FAILED") return tell("BLOCKED", { name: target });
       if (skill === "CHEAT") return tell(event.type === "skill" ? "CHEAT_OPEN" : "CHEAT", { from: cardText(event.from), to: cardText(event.to) });
-      if (skill === "INTEL_ONE") return event.zone === "hole" ? tell("INTEL_HOLE", { name: target, card: cardText(event.card) }) : tell("INTEL_BOARD", { n: event.index + 1, card: cardText(event.card) });
-      if (skill === "CLAIRVOYANCE") return tell("CLAIRVOYANCE", { name: target, energy: event.energy, skills: names(event.skills) });
+      if (skill === "INTEL_ONE") return tell("INTEL_HOLE", { name: target, card: cardText(event.card) });
+      if (skill === "ALIEN_CALL") return tell("ALIEN_CALL", { n: event.index + 1, card: cardText(event.card) });
       if (skill === "NULLIFICATION") return event.zone === "hole" ? tell("NULL_HOLE", { name: target }) : tell("NULL_BOARD", { n: event.index + 1 });
-      if (skill === "SIDE_BET") return tell("SIDE_BET", { name: target, amount: event.reward });
-      return tell(skill, { name: skill === "BOUNTY" ? target : caster });
+      if (skill === "EXECUTE") return tell("EXECUTE", { name: target });
+      return tell(skill, { name: event.target == null ? caster : target, by: caster, amount: amount(event.amount), cap: amount(event.cap) });
     }
 
     /** What the scene of a skill draws with; only facts from the event itself. */
@@ -621,30 +530,50 @@
       const own = (table().watcher ? table().seats[event.seat] : me()).cards.map((card) => card.code);
       const swapped = (list, index, code) => list.map((card, at) => (at === index ? code : card));
       switch (event.skill) {
-        case "INTEL_ONE": return { zone: event.zone === "board" ? "future" : "opponent", boardIndex: event.index || 0, card: event.card || null };
-        case "CLAIRVOYANCE": return { energy: event.energy, events: event.used.length };
+        case "INTEL_ONE": return { zone: "opponent", boardIndex: 0, card: event.card || null };
+        case "ALIEN_CALL": return { boardIndex: event.index, card: event.card };
         case "NULLIFICATION": return event.zone === "hole" ? { mode: "hole" } : { mode: "board", boardIndex: event.index, card: board[event.index] || null };
         case "DESTINY": return { card: event.card };
         case "RESTART": return { from: event.from, to: event.to };
-        case "TOP_SECRET": return { stamp: t("fx.plate.topSecretStamp") };
+        case "COUNTER": return { victimSkill: skillName(event.victim) };
+        case "STEAL": return event.status === "FAILED" ? {} : { amount: event.amount };
+        case "SWEEP": case "TAX": return { amount: event.amount, payers: event.paid.map((entry) => () => placeOf(entry.seat)) };
+        case "INSURANCE": return { amount: event.amount };
         case "CHEAT": {
+          if (event.type === "told") return { ownIndex: event.index, zone: "opponent", index: 0, before: swapped(own, event.index, event.from), after: () => own };
           if (event.type === "skill") return { zone: "community", index: event.index, boardBefore: swapped(board, event.index, event.from), boardAfter: () => board };
+          if (event.status === "FAILED") return { ownIndex: 0, zone: "opponent", index: 0, before: own };
           const dealt = event.zone === "board" && event.index < board.length;
           return {
-            ownIndex: event.own, zone: event.zone === "deck" ? "deck_random" : dealt ? "community" : "future", index: Math.max(0, event.index),
+            ownIndex: event.own, zone: { deck: "deck_random", hole: "opponent" }[event.zone] || (dealt ? "community" : "future"), index: Math.max(0, event.index),
             before: swapped(own, event.own, event.from), after: () => own, boardBefore: dealt ? swapped(board, event.index, event.to) : board, boardAfter: () => board,
           };
         }
         case "OPEN_CARD": return { cards: event.cards.map((entry) => ({ card: entry.card, node: () => (entry.seat === table()?.you ? $("mt-self-cards") : podOf(entry.seat)?.cards)?.querySelector(`[data-card-code="${entry.card}"]`) })) };
-        case "SIDE_BET": return { self: event.target === event.seat };
         default: return {};
       }
+    }
+
+    /** What a settled hand deserves to be seen, one thing at most: an execution before all else. */
+    function playResult(lines = []) {
+      const fall = lines.find((line) => line.kind === "execute");
+      const saved = lines.find((line) => line.kind === "issue" && line.why === "revive");
+      const swept = lines.filter((line) => line.kind === "transfer" && line.skills.some((entry) => entry.id === "SWEEP"));
+      if (fall) play({ type: "skill", skill: "EXECUTE", seat: fall.by, target: fall.seat, status: "SUCCESS" });
+      else if (swept.length) play({ type: "skill", skill: "SWEEP", seat: swept[0].to, paid: swept.map((line) => ({ seat: line.from })), status: "SUCCESS" });
+      else if (saved) play({ type: "skill", skill: "INSURANCE", seat: saved.seat, amount: saved.amount, status: "SUCCESS" });
     }
 
     /** A skill that changes one of your cards on the open board is told twice; the private word is the fuller one. */
     function play(event) {
       const you = table().you;
-      const secret = event.type === "own_skill";
+      const secret = event.type !== "skill";
+      // The owner of the skill has told the spectators already.
+      if (event.type === "told" && table().watcher) return;
+      if (event.type === "told") {
+        show(event, { self: you, opponent: event.by }, you, true);
+        return;
+      }
       if (table().watcher) {
         // They get both versions of a skill told twice, and the fuller one is enough. A secret
         // skill looks to them as it does to its owner.
@@ -669,31 +598,35 @@
       const variant = event.refund && event.skill === "RETREAT" ? "return" : data.mode || data.zone || "default";
       const played = manager()?.play({
         eventId: event.eventId || `${table().handId}:${table().seq}:${event.skill}:${event.seat}:${secret ? "own" : "all"}`,
-        skillId: event.skill, casterId: `seat${event.seat}`, viewerId: `seat${viewer}`, handId: table().handId,
+        skillId: event.skill, casterId: `seat${event.seat ?? event.by}`, viewerId: `seat${viewer}`, handId: table().handId,
         status: event.status || "SUCCESS", audience: secret ? "self" : "public", disclosure: secret ? "self" : "public", revealIdentity: true,
-        seats: sides, data, variant, plateTitle: skillName(event.skill), effectLabel: words,
+        seats: sides, data, variant, plateTitle: titleOf(event.skill), effectLabel: words,
         targetElement: null,
       });
       // The plate goes by; with the effects crowded out, say it in words.
-      if (!played) showToast(words ? `${skillName(event.skill)}: ${words}` : skillName(event.skill), "info");
+      if (!played) showToast(words ? `${titleOf(event.skill)}: ${words}` : titleOf(event.skill), "info");
     }
 
+    /** An execution is the work of a skill, but has a name of its own. */
+    const titleOf = (id) => (id === "EXECUTE" ? t("multi.execute") : skillName(id));
+
     // —— For the chat of the spectators ——
+
+    const called = (line, id) => (line.duel ? skillCopy(id, "name") : t(`multi.sk.${id}.name`));
 
     /** Who did what, in one line: { skill, text }. Seats may have changed hands since, so the line brings its names. */
     function describe(line) {
       const who = (seat) => (line.bots?.[seat] ? t("multi.botName", { n: line.bots[seat] }) : line.names[seat]);
       const { skill } = line;
-      const called = (id) => (line.duel ? skillCopy(id, "name") : t(`multi.sk.${id}.name`));
       const all = line.names.map((_name, seat) => who(seat));
-      if (line.kind === "pick") return { skill, text: t("watch.pick", { name: who(line.seat), skill: called(skill) }) };
+      if (line.kind === "pick") return { skill, text: t("watch.pick", { name: who(line.seat), skill: called(line, skill) }) };
       if (line.kind === "settle") return { text: resultLines(line.lines, all).join(currentLocale() === "en-US" ? "; " : "；") };
       if (line.kind === "effects") {
-        const facts = line.effects.map((effect) => `${who(effect.seat)} ${called(effect.skill)} ${effect.factor ? `×${effect.factor}` : `+${amount(effect.amount)}`}`);
+        const facts = line.effects.map((effect) => `${who(effect.seat)} ${called(line, effect.skill)} ${effect.factor ? `×${effect.factor}` : `+${amount(effect.amount)}`}`);
         return { text: t("watch.settle", { facts: listJoin(facts) }) };
       }
       const key = { SUCCESS: line.passive ? "triggered" : "used", FAILED: "failed", COUNTERED: "countered" }[line.status] || "triggered";
-      const text = t(`watch.${key}`, { name: who(line.seat), skill: called(skill) });
+      const text = t(`watch.${key}`, { name: who(line.seat), skill: called(line, skill) });
       const facts = line.status === "FAILED" || line.status === "COUNTERED" ? [] : factsOf(line, who);
       return { skill, text: facts.length ? t("watch.with", { line: text, facts: listJoin(facts) }) : text };
     }
@@ -705,10 +638,11 @@
       const facts = [];
       if (line.zone === "hole" && (line.duel || target != null)) facts.push(t("watch.holeOf", { name: who(line.duel ? 1 - line.seat : target) }));
       else if (line.zone === "board" && line.index != null && !line.from) facts.push(t("watch.board", { n: line.index + 1 }));
-      else if (target != null) facts.push(t(skill === "SIDE_BET" ? "watch.bet" : "watch.target", { name: who(target) }));
+      else if (target != null) facts.push(t("watch.target", { name: who(target) }));
+      if (line.victim) facts.push(called(line, line.victim));
       if (line.from && line.to) facts.push(t("watch.swap", { from: list(line.from), to: list(line.to) }));
       else if (skill === "DESTINY" && cards) facts.push(t("watch.river", { card: cards }));
-      else if (skill === "INTEL_ONE" && cards) facts.push(t("watch.saw", { card: cards }));
+      else if (["INTEL_ONE", "ALIEN_CALL"].includes(skill) && cards) facts.push(t("watch.saw", { card: cards }));
       else if (cards) facts.push(cards);
       if (line.refund && skill === "RETREAT") facts.push(t("watch.back", { amount: amount(line.refund) }));
       if (line.amount) facts.push(t("watch.chips", { amount: amount(line.amount) }));
@@ -738,6 +672,7 @@
       renderBoard,
       peek,
       play,
+      playResult,
       /** The parts that belong to you. Called with every state. */
       render() {
         if (duel !== Boolean(table().duel)) {
@@ -747,19 +682,17 @@
         const on = Boolean(table().magic) && table().phase !== "game_over";
         document.documentElement.classList.toggle("mt-has-skills", on && (table().watcher || !me().place));
         ui.box.classList.toggle("hidden", !on || (Boolean(me().place) && !table().watcher));
-        // A new match starts with a clean sheet, also at the same table.
-        if (guesses.roomId && (table().phase === "waiting" || guesses.roomId !== table().roomId)) forgetGuesses();
         renderDraft();
         if (!on) {
           closeDialog();
-          closeMarks();
+          closeHeld();
           return;
         }
         prepareSkillFx(true);
         renderBar();
         renderEffects();
         if (open) renderDialog();
-        renderMarks();
+        renderHeld();
       },
       /** Leaving the table, or a new match. */
       reset() {
@@ -769,20 +702,20 @@
         delete ui.offers.dataset.offer;
         delete ui.bar.dataset.signature;
         closeDialog();
-        closeMarks();
+        closeHeld();
         setModalVisible(ui.draft, false);
         fx?.clear();
       },
       refreshQuality: () => fx?.refreshQuality(),
-      openMarks,
+      openSkillsOf,
       /** Escape closes whichever of these is on top. */
       closeLayer(layer) {
         if (layer === ui.target) closeDialog();
-        else if (layer === ui.marks) closeMarks();
+        else if (layer === ui.held) closeHeld();
       },
     };
     $("btn-mt-target-close").addEventListener("click", closeDialog);
-    $("btn-mt-mark-close").addEventListener("click", closeMarks);
+    $("btn-mt-held-close").addEventListener("click", closeHeld);
     return api;
   }
 

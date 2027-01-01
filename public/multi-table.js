@@ -14,8 +14,8 @@
   const SEATS_KEY = "overlimit_table_seats_v1";
   const SAY_MS = 4500;
   const RAISE_UNIT = 25;
-  /** Hands between two drafts, and how many a skill lasts: game/multi/skills/catalog.js. */
-  const SKILL_PACE = { [GAME_MODE.STANDARD]: [5, 12], [GAME_MODE.OVERDRIVE]: [3, 7] };
+  /** Hands between two drafts: game/multi/skills/catalog.js. */
+  const SKILL_PACE = { [GAME_MODE.STANDARD]: 5, [GAME_MODE.OVERDRIVE]: 3 };
   const HOTKEYS = { f: "fold", c: "call", r: "raise", a: "allin" };
   const $ = byId;
   const ui = {
@@ -25,7 +25,7 @@
     selfAvatar: $("mt-self-initial"), selfNet: $("mt-self-net"), selfHand: $("mt-self-hand"), selfMarks: $("mt-self-marks"),
     selfBet: $("mt-self-bet"), selfBetValue: $("mt-self-bet-value"),
     dock: $("mt-dock"), status: $("mt-status"), here: $("btn-mt-here"), skip: $("btn-mt-skip"), openHands: $("btn-mt-open-hands"), skills: $("btn-mt-skills"), clock: $("mt-clock"),
-    raiseLabel: $("mt-raise-label"), raiseValue: $("mt-raise-value"), callLabel: $("mt-call-label"), callAmount: $("mt-call-amount"),
+    raiseLabel: $("mt-raise-label"), raiseValue: $("mt-raise-value"), callLabel: $("mt-call-label"), foldLabel: $("mt-fold-label"), callAmount: $("mt-call-amount"),
     allInValue: $("mt-allin-value"),
     createModal: $("mt-create-modal"), leaveModal: $("mt-leave-modal"), historyModal: $("mt-history-modal"), overModal: $("mt-over-modal"),
     actions: [...document.querySelectorAll("[data-mt-action]")], };
@@ -443,7 +443,7 @@
           <span class="seat-avatar" aria-hidden="true"></span>
           <div class="mt-plate-copy"><strong></strong><span class="mt-plate-line"><b class="mt-chips"></b><small class="mt-model"></small></span></div>
           <span class="mt-marks"></span>
-          <button class="mt-mark-open" type="button" hidden></button>
+          <button class="mt-skills-open" type="button" hidden></button>
         </div>
         <span class="mt-act"></span>
         <span class="mt-magic"></span>
@@ -451,12 +451,12 @@
       </div>
       <span class="mt-bet"><i class="chip-mark" aria-hidden="true"></i><b></b></span>`;
     ui.seats.append(node);
-    // Both the plate and the row of signs under it lead to your notes about this player.
-    const openMarks = () => magic.openMarks(Number(node.dataset.seat));
-    node.querySelector(".mt-mark-open").addEventListener("click", openMarks);
-    node.querySelector(".mt-magic").addEventListener("click", openMarks);
+    // Both the plate and the row of signs under it lead to what these skills do.
+    const openSkills = () => magic.openSkillsOf(Number(node.dataset.seat));
+    node.querySelector(".mt-skills-open").addEventListener("click", openSkills);
+    node.querySelector(".mt-magic").addEventListener("click", openSkills);
     return {
-      node, markOpen: node.querySelector(".mt-mark-open"),
+      node, skillsOpen: node.querySelector(".mt-skills-open"),
       cards: node.querySelector(".mt-pod-cards"), plate: node.querySelector(".mt-plate"), name: node.querySelector("strong"),
       chips: node.querySelector(".mt-chips"), model: node.querySelector(".mt-model"), avatar: node.querySelector(".seat-avatar"), marks: node.querySelector(".mt-marks"), act: node.querySelector(".mt-act"),
       bet: node.querySelector(".mt-bet"), betValue: node.querySelector(".mt-bet b"), say: node.querySelector(".mt-say"), magic: node.querySelector(".mt-magic"),
@@ -654,18 +654,30 @@
     }
     if (table.paused) return t("multi.paused");
     if (me.away) return t("multi.away");
-    if (turn?.legal) return t("game.yourTurn");
+    if (table.entry) return t(table.entry.price !== null ? "multi.entryAsk" : "multi.entryWait");
+    if (turn?.legal) return table.magic?.cap && !table.duel ? t("multi.turnCap", { cap: amount(table.magic.cap) }) : t("game.yourTurn");
     if (turn) return t("multi.turnOf", { name: seatName(table.seats[turn.seat]) });
     if (table.phase === "hand_end") return "";
     if (table.phase === "draft") return t("multi.drafting");
-    if (me.status === "folded") return t("multi.folded");
+    if (me.status === "folded") return t(me.magic?.marks.includes("SPECTATE") ? "multi.audience" : "multi.folded");
     if (me.status === "allin") return t("multi.allInWait");
     return table.handNo && !table.board.length ? t("multi.dealing") : "";
   }
 
+  /**
+   * What the buttons can do now. Best Audience has its say with two of them: coming in is
+   * the call, staying out the fold. `entry` is that price.
+   */
+  function choices() {
+    const entry = table.watcher ? null : table.entry?.price ?? null;
+    if (entry !== null) return { entry, actions: ["fold", "call"], toCall: entry };
+    return pendingTurn === table.turn?.id ? null : table.turn?.legal;
+  }
+
   function renderDock() {
     const me = mySeat();
-    const legal = pendingTurn === table.turn?.id ? null : table.turn?.legal;
+    const legal = choices();
+    const entering = legal?.entry != null;
     const can = (action) => Boolean(socket.connected && legal?.actions.includes(action));
     ui.status.textContent = statusText();
     ui.here.classList.toggle("hidden", !me.away || me.place > 1 || table.watcher);
@@ -689,7 +701,8 @@
       const { mtAction } = button.dataset;
       button.disabled = !(mtAction === "call" ? can("check") || can("call") : can(mtAction));
     });
-    ui.callLabel.textContent = t(passive === "call" && legal?.toCall ? "action.call" : "action.check");
+    ui.foldLabel.textContent = t(entering ? "multi.stayOut" : "action.fold");
+    ui.callLabel.textContent = t(entering ? "multi.comeIn" : passive === "call" && legal?.toCall ? "action.call" : "action.check");
     ui.callAmount.textContent = can("call") ? amount(legal.toCall) : "";
     ui.allInValue.textContent = can("allin") ? amount(legal.allInTo) : "";
     const raising = can("raise");
@@ -742,7 +755,8 @@
 
   function runClock() {
     cancelAnimationFrame(clockFrame);
-    const { turn } = table || {};
+    // Coming in as Best Audience has a clock of its own.
+    const turn = table?.turn || (table?.entry?.price != null && !table.watcher ? { ...table.entry, seat: table.you } : null);
     const seat = turn && table.seats[turn.seat];
     const face = turn && (turn.seat === table.you ? ui.selfAvatar : placeOf(turn.seat)?.querySelector(".seat-avatar"));
     const paint = () => {
@@ -817,11 +831,15 @@
         animateChipFlow(ui.pot, placeOf(event.seat), 5);
         magic.play({ type: "skill", skill: "RETREAT", seat: event.seat, refund: event.refund, status: "REVEALED" });
       }
-    } else if (event.type === "skill" || event.type === "own_skill") {
+    } else if (["skill", "own_skill", "told"].includes(event.type)) {
       // Only the open event is public. Its private follow-up must not chime twice.
       if (event.type === "skill" && event.status === "SUCCESS" &&
-          ["CHEAT", "DESTINY", "NULLIFICATION"].includes(event.skill)) tableMusicPlayer.accent("arcana");
+          ["CHEAT", "DESTINY", "NULLIFICATION", "INTIMIDATION", "FAIRNESS"].includes(event.skill)) tableMusicPlayer.accent("arcana");
       magic.play(event);
+      if (event.skill === "TAX") event.paid.forEach((entry) => animateChipFlow(placeOf(entry.seat), placeOf(event.seat), 4));
+    } else if (event.type === "entered") {
+      playTone("raise");
+      event.coming.forEach((entry) => animateChipFlow(placeOf(entry.seat), ui.pot, 5));
     } else if (event.type === "draft" || event.type === "picked") {
       playTone(event.type === "draft" ? "upgrade" : "chips");
     } else if (event.type === "result" && table.watcher) {
@@ -868,6 +886,7 @@
     const moves = (table.result.skills || []).flatMap((line) => (line.kind === "transfer" ? [line] : line.kind === "bounty_lost" ? [{ from: line.by, to: line.target }]
       : line.kind === "bounty_won" ? line.paid.map((entry) => ({ from: line.target, to: entry.seat })) : []));
     const { handId } = table;
+    setTimeout(() => { if (table?.handId === handId && table.phase === "hand_end") magic.playResult(table.result.skills); }, 900 + moves.length * 450);
     moves.forEach((line, at) => setTimeout(() => { if (table?.handId === handId) animateChipFlow(placeOf(line.from), placeOf(line.to), 5); }, 700 + at * 450));
   }
 
@@ -946,6 +965,18 @@
   // —— Player input ——
 
   async function act(action) {
+    if (table?.entry?.price != null && !table.watcher) {
+      if (!["fold", "call"].includes(action)) return;
+      const price = table.entry.price;
+      table.entry.price = null;
+      renderDock();
+      const answer = await ask("table:skill", { skill: "SPECTATE", target: { enter: action === "call" } });
+      if (!answer.ok && table?.entry) {
+        table.entry.price = price;
+        renderDock();
+      }
+      return;
+    }
     const { turn } = table || {};
     if (!turn?.legal || pendingTurn === turn.id) return;
     const real = action === "call" && turn.legal.actions.includes("check") ? "check" : action;
@@ -995,8 +1026,7 @@
     $("btn-mt-practice").classList.toggle("hidden", draft.watch); // practising is playing
     $("duel-create-mode").textContent = listJoin([t(state.skillMode === "abyss" ? "lobby.overlimitSkills" : "lobby.classic"), t(state.gameMode === GAME_MODE.OVERDRIVE ? "lobby.overdriveDeal" : "multi.standardHint")]);
     $("mt-skill-hint").textContent = t(draft.skillsOn ? "multi.skillsOnHint" : "multi.skillsOffHint");
-    const [every, keep] = SKILL_PACE[draft.gameMode];
-    $("mt-rule-note").textContent = draft.skillsOn ? t("multi.rulesSkills", { every, keep }) : t("multi.rules");
+    $("mt-rule-note").textContent = draft.skillsOn ? t("multi.rulesSkills", { every: SKILL_PACE[draft.gameMode] }) : t("multi.rules");
     $("mt-mode-hint").textContent = t(draft.gameMode === GAME_MODE.OVERDRIVE ? "multi.overdriveHint" : "multi.standardHint");
   }
 
@@ -1111,13 +1141,13 @@
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const action = HOTKEYS[String(event.key).toLowerCase()];
     if (!action || top || !ui.screen.classList.contains("active") || isTypingTarget(document.activeElement)) return;
-    const legal = table?.turn?.legal;
+    const legal = table && choices();
     const button = ui.actions.find((entry) => entry.dataset.mtAction === action);
     if (!legal || button.disabled) return;
     event.preventDefault();
     // Same rule as the 1v1 table: these two want a second press of the key.
     if (action === "allin" || (action === "fold" && legal.actions.includes("check"))) {
-      const again = keyConfirm?.key === action && keyConfirm.turnId === table.turn.id && Date.now() - keyConfirm.at < 1500;
+      const again = keyConfirm?.key === action && keyConfirm.turnId === table.turn?.id && Date.now() - keyConfirm.at < 1500;
       if (!again) {
         keyConfirm = { key: action, turnId: table.turn.id, at: Date.now() };
         showToast(t(action === "allin" ? "hotkey.confirmAllIn" : "hotkey.confirmFold"), "info");
@@ -1147,7 +1177,7 @@
     next.you = at;
     next.hint = seat.hint || null;
     if (next.magic && seat.magic) {
-      next.magic = { ...next.magic, energy: seat.magic.energy, cap: seat.magic.cap || next.magic.cap, skills: seat.magic.held, gains: seat.magic.gains, sideBet: seat.magic.sideBet };
+      next.magic = { ...next.magic, ...(next.duel ? { energy: seat.magic.energy, cap: seat.magic.cap || next.magic.cap } : {}), skills: seat.magic.held };
     }
   }
 
