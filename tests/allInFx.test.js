@@ -212,7 +212,7 @@ describe("ALL IN 特效：联机", () => {
 describe("ALL IN 特效：WebGL 场景", () => {
   const nothing = () => {};
   // Enough of a 2D canvas to letter a word without a browser.
-  const context2d = () => new Proxy({ canvas: {}, measureText: (text) => ({ width: text.length * 90, actualBoundingBoxAscent: 140 }) }, {
+  const context2d = () => new Proxy({ canvas: {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_v, i) => (Math.floor(i / 4) % w > w / 3 && Math.floor(i / 4) % w < w / 2 ? 255 : 0)) }), measureText: (text) => ({ width: text.length * 90, actualBoundingBoxAscent: 140 }) }, {
     get: (target, key) => (key in target ? target[key] : nothing),
     set: () => true,
   });
@@ -234,6 +234,13 @@ describe("ALL IN 特效：WebGL 场景", () => {
       quad: (name, o) => { quads.add(name); check(name, o); },
       particles: (system, o, seconds) => finite("particles", [seconds, o.alpha ?? 1]),
       createParticles: (data) => { finite("particle data", [...data]); return {}; },
+      field: (_key, w, h, build) => {
+        finite("field", [w, h]);
+        const values = build();
+        expect(values).toHaveLength(w * h);
+        finite("field data", [...values]);
+        return {};
+      },
       // Paint for real, into nothing.
       texture: (_key, w, h, paint) => { finite("texture", [w, h]); paint(context2d(), w, h); return {}; },
     };
@@ -249,11 +256,11 @@ describe("ALL IN 特效：WebGL 场景", () => {
     return quads;
   }
 
-  test("后四款都有场景，前四款留给 CSS", () => {
-    expect(Object.keys(show.SCENES)).toEqual(ALL_IN_STYLES.slice(4));
+  test("八款都有场景", () => {
+    expect(Object.keys(show.SCENES)).toEqual([...ALL_IN_STYLES]);
   });
 
-  test.each(["eclipse", "ink", "shatter", "vault"])("%s 从头到尾没有无效数值，用到的材质都会预先编译", (style) => {
+  test.each([...ALL_IN_STYLES])("%s 从头到尾没有无效数值，用到的材质都会预先编译", (style) => {
     [[1440, 900], [1920, 1080], [390, 844], [320, 568], [844, 390]].forEach(([width, height]) => {
       run(style, width, height).forEach((name) => expect(show.programs(style)).toContain(`quad:${name}`));
     });

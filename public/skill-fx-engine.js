@@ -596,6 +596,21 @@
       return texture;
     }
 
+    // Numbers instead of a picture, one per texel and not rounded to 255 steps: build() returns a Float32Array.
+    field(key, width, height, build) {
+      if (this.textures.has(key)) return this.textures.get(key);
+      const gl = this.gl,
+        texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, width, height, 0, gl.RED, gl.FLOAT, build());
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.textures.set(key, texture);
+      return texture;
+    }
+
     glyphs() {
       return this.texture("glyphs", 512, 256, (c, w, h) => {
         c.fillStyle = "#000";

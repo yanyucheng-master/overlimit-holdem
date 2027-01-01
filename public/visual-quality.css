@@ -38,8 +38,3 @@ html[data-animation="low"] .skill-effect-layer .skill-effect-caption,
 html[data-animation="low"] .skill-effect-layer .skill-effect-impact {
   animation: fx-still var(--fx-duration) linear both !important;
 }
-
-html[data-animation="low"] .allin-text::before,
-html[data-animation="low"] .allin-text::after {
-  display: none !important;
-}

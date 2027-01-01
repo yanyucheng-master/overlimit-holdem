@@ -15,7 +15,6 @@ const require = createRequire(import.meta.url);
 const { createAppServer } = require("../server/server.js");
 const { ALL_IN_STYLES, ALL_IN_EFFECT_MS } = require("../game/allInFx.js");
 const OUT = process.env.ALLIN_DIR || "";
-const DRAWN = ALL_IN_STYLES.slice(4); // by allin-fx.js on the WebGL stage
 
 const server = createAppServer({ matchmakingAutoStart: false });
 await new Promise((resolve) => server.httpServer.listen(0, "127.0.0.1", resolve));
@@ -162,10 +161,10 @@ await step("every style plays, ends on time and gives the canvas back", async ()
     const page = await open("abyss", { width, height });
     // Until the shaders are compiled the still version stands in; wait for the real thing.
     await page.evaluate(() => prepareAllInFx());
-    await page.waitForFunction((drawn) => drawn.every((style) => getSkillFxStage().ready(OverlimitAllInFx.programs(style))), DRAWN, { timeout: 60000 });
+    await page.waitForFunction((styles) => styles.every((style) => getSkillFxStage().ready(OverlimitAllInFx.programs(style))), ALL_IN_STYLES, { timeout: 60000 });
     for (const style of ALL_IN_STYLES) {
       await page.evaluate((style) => { stopAllInEffect(); window.__shows = []; window.__from = performance.now(); window.playAllInEffect(style); }, style);
-      assert.deepEqual(await page.evaluate(() => window.__shows), [[style, DRAWN.includes(style)]]);
+      assert.deepEqual(await page.evaluate(() => window.__shows), [[style, true]]);
       if (OUT) {
         await page.waitForTimeout(500);
         await page.screenshot({ path: path.join(OUT, `${width}-${style}.png`) });
