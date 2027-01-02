@@ -6344,54 +6344,111 @@
     };
   };
 
-  // 喜上眉梢 — plum blossom opens over the winner, petals everywhere, and everybody
-  // at the showdown sends a present.
+  // 喜上眉梢 — an old plum bough grows out from behind the winner's plate and its blossoms
+  // open one by one. What everybody at the showdown pays lands with the last, the largest.
   S.SWEEP = (fx) => {
     const u = fx.u,
       seats = payersOf(fx),
       me = mine(fx, "Panel"),
       to = mine(fx, "Chips"),
-      BLOOM = 940,
+      FIRST = 420,
+      STEP = 165,
       HOME = 1640,
-      rose = "#ff5f84",
-      c = { x: me.x, y: me.y };
-    fx.resultAt = BLOOM;
-    const dim = hush(fx, 0.4, me, { radius: 170, soft: 520, color: "#0b0206" }),
-      bloom = hit(fx, c.x, c.y, BLOOM, { size: 250, color: rose, hot: "#fff1f2", sparks: 30, speed: [90, 480], gravity: 160, flash: 0.7 }),
-      chips = collect(fx, seats, to, 620, HOME, { each: 12 }),
-      petals = fx.burst({
-        n: 70, x: c.x, y: c.y, from: { w: me.w * 0.8, h: me.h }, at: [BLOOM, BLOOM + 500], speed: [70, 420], gravity: 130, drag: 1.5, life: [800, 1400], size: [5, 12], shape: "ash",
-        color: ["#fff0f3", "#ff9db4", rose], solid: 0.8, glow: 1, spin: 4, drift: 24,
-      });
-    const sheen = ["#ffd98a", "#fff6df"];
-    return (t) => {
-      dim(env(t, 0, 300, 2000, 2560));
-      // Two strands of silk run up to the seat and cross above it.
-      [-1, 1].forEach((s) => {
-        const k = seg(t, 120, BLOOM, ease.io2),
-          off = seg(t, BLOOM + 300, 1900, ease.in2);
-        if (k <= 0 || off >= 1) return;
-        const pts = [];
-        for (let i = 0; i <= 26; i += 1) {
-          const q = lerp(off, k, i / 26);
-          pts.push(c.x + s * Math.sin(q * 5.2) * lerp(me.w * 0.95, 20 * u, q), c.y + me.h * 0.8 - q * (me.h * 0.8) + Math.cos(q * 5.2) * 22 * u);
+      LEAVE = 2460,
+      rose = "#ff7fa2";
+    fx.resultAt = HOME;
+    fx.post.bloom = 0.7;
+    // It leans towards the middle of the table. At the top edge there is no room above the plate
+    // and the cards lie right under it, so there the bough hangs out to the side.
+    const k = clamp(me.w / 190, 0.56, fx.mobile ? 0.85 : 1.2),
+      top = me.t < 76 * k,
+      lean = top || me.x > fx.w * 0.62 ? -1 : 1,
+      half = (dir) => Math.min(me.w / 2, (dir > 0 ? fx.w - me.x : me.x) - 44 * k),
+      wide = { 1: half(lean), "-1": half(-lean) },
+      // x: part of the half plate and px beyond it; y: part of the half height and px beyond it, upwards.
+      spot = ([x, dx, y, dy]) => [
+        clamp(me.x + lean * (x * wide[x < 0 ? -1 : 1] + dx * k), 10, fx.w - 10),
+        me.y + (top ? 1 : -1) * ((y * me.h) / 2 + dy * k),
+      ];
+    const figure = top
+      ? {
+          boughs: [
+            [[[-0.5, 0, 0, 0], [0.6, 0, 0.3, 0], [1, 14, 0.3, 0], [1, 40, 0.9, 4], [1, 68, 0.7, 0], [1, 92, 1, 12], [1, 120, 1, 30]], 0, 940, 6.4, 1.9],
+            [[[0.9, 0, 0.6, 0], [1, 2, 1, 14], [0.86, 0, 1, 34]], 300, 660, 3.2, 1.5],
+            [[[1, 40, 0.9, 4], [1, 52, 1, 24], [1, 66, 1, 46]], 440, 820, 2.8, 1.4],
+            [[[-0.7, 0, 0.4, 0], [-0.96, 0, 1, 8], [-1, -8, 1, 24]], 100, 460, 3.8, 1.6],
+          ],
+          blooms: [[-1, -6, 1, 22, 0.86], [0.86, 0, 1, 32, 0.84], [1, 66, 1, 46, 0.92], [1, 92, 0.5, 0, 0.9], [1, 120, 1, 30, 1], [1, 62, -0.5, 0, 0.8], [1, 14, 0.5, 0, 2.15]],
         }
-        fx.ribbon("energy", pts, 10 * u, { a: [0.9, 0.2, 1, 1], c0: sheen[1], c1: s < 0 ? rose : sheen[0], alpha: 0.9 });
-      });
-      if (t > BLOOM - 160) {
-        const k = seg(t, BLOOM - 160, BLOOM + 260, ease.out3),
-          gone = seg(t, 2000, 2520, ease.in2);
-        for (let i = 0; i < 5; i += 1) {
-          const a = -Math.PI / 2 + (i / 5) * TAU + (1 - k) * 0.9,
-            d = 74 * u * k;
-          fx.quad("glow", { x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d, w: 150 * u * k, h: 150 * u * k, a: [2.6, 0.75, 0.2], c0: "#ffe3ea", c1: rose, alpha: (1 - gone) * 0.85 });
+      : {
+          boughs: [
+            [[[-1, -26, -1, -30], [-1, -4, -1, -6], [-0.66, 0, 0, 0], [-0.34, 0, 0.8, 0], [-0.1, 0, 1, 15], [0.2, 0, 1, 11], [0.52, 0, 1, 27], [0.84, 0, 1, 23], [1, 24, 1, 44], [1, 46, 1, 66]], 0, 1040, 6.8, 1.8],
+            [[[-0.96, 0, -0.9, 0], [-1, -14, 0.1, 0], [-1, -2, 1, 12], [-1, 6, 1, 30]], 180, 560, 3.6, 1.5],
+            [[[-0.1, 0, 1, 15], [-0.28, 0, 1, 25], [-0.44, 0, 1, 42]], 400, 720, 2.9, 1.4],
+            [[[0.3, 0, 1, 15], [0.42, 0, 1, 30], [0.4, 0, 1, 46]], 720, 1020, 2.6, 1.3],
+          ],
+          blooms: [[-1, -14, -1, -14, 0.86], [-1, 5, 1, 27, 1], [-0.45, 0, 1, 41, 0.9], [-0.02, 0, 1, 14, 1.04], [0.4, 0, 1, 44, 0.88], [1, 46, 1, 66, 0.98], [1, -12, 1, 10, 2.3]],
+        };
+    // A path with the bends of old wood: straight runs, softened corners.
+    const path = (keys) => {
+      const at = keys.map(spot),
+        pts = [];
+      for (let i = 0; i < at.length - 1; i += 1) {
+        const [p, q, r, s] = [i - 1, i, i + 1, i + 2].map((n) => at[clamp(n, 0, at.length - 1)]);
+        for (let n = 0; n < 7; n += 1) {
+          const v = n / 7;
+          [0, 1].forEach((c) => pts.push((2 * v ** 3 - 3 * v * v + 1) * q[c] + (v ** 3 - 2 * v * v + v) * (r[c] - p[c]) * 0.26 + (3 * v * v - 2 * v ** 3) * r[c] + (v ** 3 - v * v) * (s[c] - q[c]) * 0.26));
         }
-        halo(fx, me, { color: "#ffd98a", hot: "#fffaf0", power: k * (1 - gone), rim: 0.9, spread: 22 });
       }
-      fx.parts(petals);
+      return [...pts, ...at[at.length - 1]];
+    };
+    const plate = [me.x, me.y, me.w, me.h],
+      boughs = figure.boughs.map(([keys, from, until, thick, thin]) => ({ pts: path(keys), from, until, wide: (v) => lerp(thick, thin, v ** 0.7) * k, seed: fx.rand() })),
+      last = figure.blooms.length - 1,
+      blooms = figure.blooms.map((entry, i) => {
+        const [x, y] = spot(entry);
+        return { x, y, size: 56 * entry[4] * k, at: i === last ? HOME : FIRST + i * STEP, gone: LEAVE + i * 50, rot: fx.rand(TAU), seed: fx.rand() };
+      }),
+      crown = blooms[last],
+      petal = { shape: "petal", color: ["#ffa3be", "#ff7ea4", "#ffc9d8"], solid: 1, glow: 1.15, end: 0.9, spin: 2.4, drift: 20, fade: [0.08, 0.7] },
+      wind = lean > 0 ? [-0.5, 0.7] : [Math.PI - 0.7, Math.PI + 0.5],
+      // Every blossom drops a few petals as it opens, the last one a shower, and all let go in the end.
+      shed = fx.burst({ ...petal, n: last * 3, pos: (i) => { const b = blooms[i % last]; return [b.x, b.y, fx.rand(TAU), b.at + fx.rand(80, 300)]; }, speed: [20, 100], gravity: 44, drag: 1.2, life: [900, 1400], size: [5, 8] }),
+      shower = fx.burst({ ...petal, n: 44, x: crown.x, y: crown.y, at: [HOME, HOME + 180], speed: [90, 440], gravity: 120, drag: 2, life: [900, 1450], size: [6, 11] }),
+      fall = fx.burst({ ...petal, n: (last + 1) * 6, pos: (i) => { const b = blooms[i % (last + 1)]; return [b.x + fx.rand(-0.3, 0.3) * b.size, b.y + fx.rand(-0.3, 0.3) * b.size, fx.rand(...wind), b.gone + fx.rand(20, 140)]; }, speed: [60, 220], gravity: 70, drag: 1, life: [360, 500], size: [5, 9] }),
+      dim = hush(fx, 0.42, me, { radius: 190, soft: 520, color: "#0b0206" }),
+      chips = collect(fx, seats, to, 860, HOME, { each: 12 }),
+      burst = hit(fx, crown.x, crown.y, HOME, { size: 210 * Math.min(1, k), color: rose, hot: "#fff0e2", ring: 0.7, flash: 0.35, sparks: 26, speed: [80, 420], gravity: 190 });
+    return (t) => {
+      dim(env(t, 0, 320, 2640, 3320));
+      const gone = seg(t, LEAVE + 160, 3200, ease.in2);
+      const warm = blooms.reduce((sum, b) => sum + 0.07 * seg(t, b.at, b.at + 160) + 0.1 * pulse(t, b.at, 130), 0) + 0.34 * pulse(t, HOME, 420),
+        spread = 20 * u;
+      fx.quad("halo", { x: me.x, y: me.y, w: me.w + spread * 7, h: me.h + spread * 7, a: [me.h / 2, spread, warm * (1 - gone), 0.5 * warm], b: [me.w / 2, me.h / 2], c0: "#fff1e4", c1: rose, alpha: 1 - gone });
+      boughs.forEach((bough) => {
+        const drawn = seg(t, bough.from, bough.until, (x) => x * (1.5 - 0.5 * x));
+        if (drawn > 0) fx.ribbon("bough", bough.pts, bough.wide, { a: [drawn * 1.02, 0.7, 0.05], b: plate, c0: "#ffc0a6", c1: "#9c6654", c2: "#30181c", seed: bough.seed, alpha: 1 - gone });
+      });
+      fx.parts(shed);
+      const bloom = (b, i) => {
+        const big = b === crown,
+          bud = seg(t, b.at - (big ? 640 : 300), b.at - (big ? 400 : 60), ease.out2);
+        if (bud <= 0 || t > b.gone + 360) return;
+        // The last bud swells and keeps everybody waiting.
+        const ready = big ? 0.3 * seg(t, HOME - 460, HOME - 20, ease.io2) : 0,
+          open = t < b.at ? ready : lerp(ready, 1, seg(t, b.at, b.at + (big ? 460 : 400), ease.out2)),
+          size = b.size * bud * (big ? lerp(0.62, 1, seg(t, HOME - 30, HOME + 240, ease.out3)) : 1) * (1 + 0.16 * pulse(t, b.at + 90, 120) * seg(t, b.at, b.at + 90)),
+          sway = Math.sin(t / 540 + i * 1.7);
+        fx.quad("glow", { x: b.x, y: b.y, w: b.size * 2.2, h: b.size * 2.2, a: [3.4, 0.42, 0], c0: "#ffe9e4", c1: rose, alpha: pulse(t, b.at, 170) });
+        fx.quad("blossom", { x: b.x + sway * 1.2 * k, y: b.y, w: size * 1.16, h: size * 1.16, rot: b.rot + sway * 0.035, a: [open, seg(t, b.gone, b.gone + 360), 0.5 * pulse(t, b.at, 200)], b: plate, c0: "#ffc4d4", c1: "#ef3f72", c2: "#ffb436", seed: b.seed });
+      };
+      blooms.slice(0, last).forEach(bloom);
       chips.forEach((stream) => fx.parts(stream));
-      bloom(t);
-      fx.jolt(fx.el(fx.side + "Panel"), BLOOM, { power: 4, ms: 160, bright: 0.5 });
+      bloom(crown, last);
+      burst(t);
+      fx.parts(shower);
+      fx.parts(fall);
+      fx.jolt(fx.el(fx.side + "Panel"), HOME, { power: 3, ms: 150, bright: 0.35 });
     };
   };
 

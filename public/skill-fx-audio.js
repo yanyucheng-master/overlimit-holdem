@@ -1241,14 +1241,21 @@
       q.chime(1120, [784, 988, 1319, 1568], { step: 84, ms: 820, gain: 0.15, hall: 0.35 });
     },
 
-    // 喜上眉梢: a run of bells, and presents.
+    // 喜上眉梢: a bough stretches, every blossom rings a bell of its own, and the presents land with the last.
     SWEEP(q) {
-      q.whoosh(120, 800, { f: [500, 1800, 3400], gain: 0.28 });
-      [523, 587, 659, 784, 880, 1047].forEach((f, i) => q.metal(260 + i * 112, "bell", f, { ms: 480, gain: 0.1, hall: 0.3, pan: (i / 5 - 0.5) * 0.9 }));
-      q.grains("chip", 660, 900, 26, { gain: 0.28, bend: 0.9, fade: [0.5, 1], room: 0.15 });
-      q.boom(940, { f: [180, 74], ms: 280, gain: 0.58, room: 0.25 });
-      q.metal(942, "gong", 131, { ms: 1500, gain: 0.3, hall: 0.35 });
-      q.chime(950, [1047, 1319, 1568, 2093], { step: 76, ms: 900, gain: 0.15, hall: 0.4 });
+      q.noise(20, 1000, { kind: "brown", f: [170, 460], q: 2.4, gain: 0.34, a: 420, flutter: [[11, 23], 0.6], pan: [-0.35, 0.3] });
+      [523, 587, 659, 784, 880, 1047].forEach((f, i) => {
+        const at = 420 + i * 165,
+          pan = (i / 5 - 0.5) * 0.9;
+        q.noise(at, 130, { kind: "pink", f: [1100, 3000], q: 0.8, gain: 0.13, a: 24, pan });
+        q.metal(at + 20, "bell", f, { ms: 620, gain: 0.12, hall: 0.35, pan });
+      });
+      q.grains("chip", 1060, 600, 24, { gain: 0.27, bend: 0.9, fade: [0.5, 1], room: 0.15 });
+      q.whoosh(1280, 360, { f: [500, 1900, 3600], gain: 0.24 });
+      q.boom(1640, { f: [180, 74], ms: 280, gain: 0.58, room: 0.25 });
+      q.metal(1642, "gong", 131, { ms: 1500, gain: 0.3, hall: 0.35 });
+      q.chime(1650, [1047, 1319, 1568, 2093], { step: 76, ms: 900, gain: 0.15, hall: 0.4 });
+      q.noise(2470, 760, { kind: "white", type: "highpass", f: [3000, 6400], gain: 0.045, a: 260, pan: [-0.3, 0.4] });
     },
 
     // 斩杀: two heartbeats, then the cut.
@@ -2127,7 +2134,7 @@
     SPECTATE: () => 1100,
     ALIEN_CALL: () => 1540,
     INSURANCE: () => 1120,
-    SWEEP: () => 940,
+    SWEEP: () => 1640,
     EXECUTE: () => 760,
     SETTLEMENT: (q) => {
       const st = q.data.settlement || {};

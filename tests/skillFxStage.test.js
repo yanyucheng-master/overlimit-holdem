@@ -65,7 +65,7 @@ function strictRenderer(width, height) {
   const fields = (name, o) => ["x", "y", "w", "h", "rot", "alpha", "a", "b", "c", "rx", "ry", "rz", "lift", "squash"].forEach((key) => { if (o[key] !== undefined) check(`${name}.${key}`, o[key]); });
   return {
     seen, cssW: width, cssH: height, quality: 1, off: [0, 0], gl: { deleteBuffer() {}, deleteVertexArray() {} }, resize: () => false, begin() { seen.standIns = []; }, end() {}, clear() {}, dispose() {},
-    quad(name, o) { if (!art.QUADS[name]) throw new Error("unknown quad " + name); seen.quads.add(name); seen.draws += 1; fields(name, o); if (name === "text" || name === "reel" || name === "stamp") expect(o.tex).toBeTruthy(); if (name === "reel") seen.standIns.push(o); },
+    quad(name, o, time) { if (!art.QUADS[name]) throw new Error("unknown quad " + name); seen.quads.add(name); seen.draws += 1; fields(name, o); seen.watch?.(name, o, time * 1000); if (name === "text" || name === "reel" || name === "stamp") expect(o.tex).toBeTruthy(); if (name === "reel") seen.standIns.push(o); },
     ribbon(name, points, thickness, o) { if (!art.RIBBONS[name]) throw new Error("unknown ribbon " + name); seen.ribbons.add(name); seen.draws += 1; check(name + ".points", [...points]); check(name + ".width", typeof thickness === "function" ? [thickness(0), thickness(0.5), thickness(1)] : thickness); fields(name, o); },
     particles(system, o, seconds) { expect(system).toBeTruthy(); check("particles.time", seconds); if (o.alpha !== undefined) check("particles.alpha", o.alpha); seen.draws += 1; },
     card(o) { fields("card", o); seen.draws += 1; seen.standIns.push(o); }, createParticles(data) { check("particle data", [...data.slice(0, engine.INSTANCE_FLOATS * 3)]); return { data }; }, texture: (key) => ({ key }),
@@ -77,7 +77,7 @@ function runScene(id, { side = "self", width = 1440, height = 900, board, settle
   const duration = env.duration || (settlement ? scenes.settlementMs(settlement) : profiles.fxDuration(profile, "high", env.variant || ""));
   if (settlement) settlementLayout(map, width, height, settlement.cards || []);
   const host = makeNode("layer", [0, 0, width, height]), stage = new engine.FxStage({ host, board: () => map.table || null });
-  stage.canvas = { parentNode: host, classList: { add() {}, remove() {} } }; stage.renderer = strictRenderer(width, height); stage.manual = true;
+  stage.canvas = { parentNode: host, classList: { add() {}, remove() {} } }; stage.renderer = strictRenderer(width, height); stage.renderer.seen.watch = env.watch; stage.manual = true;
   const build = id.startsWith("ENDGAME") ? scenes.SCENES[id] : scenes.sceneFor(id, { event: { context: settlement ? "settlement" : "table", data: settlement ? { settlement } : {} } });
   const run = stage.play(build, {
     anchor: (name) => map[name] || null, event: {}, skillId: id, profile, side, foe: side === "self" ? "opponent" : "self", variant: "default", status: "SUCCESS", failed: env.status === "FAILED",
@@ -160,6 +160,24 @@ describe("skill stage", () => {
 
   test("scenes survive a table that has nothing to point at", () => {
     CASES.forEach(([id, env = {}]) => { expect(() => runScene(id, { ...env, nodes: {}, step: 120 })).not.toThrow(); });
+  });
+
+  // Plates as the page lays them out: below, left, top and right, on a computer and on two phones.
+  test.each([
+    [1536, 776, [[623, 610, 290, 52], [163, 388, 164, 48], [686, 9, 164, 48], [1209, 202, 164, 48]]],
+    [390, 844, [[8, 571, 374, 46], [4, 425, 108, 46], [141, 52, 108, 46], [278, 192, 108, 46]]],
+    [360, 640, [[33, 407, 294, 37], [30, 320, 85, 36], [138, 41, 85, 36], [245, 149, 85, 36]]],
+  ])("plum blossoms open one by one at every seat of a %i x %i table, the largest with the chips", (width, height, plates) => {
+    plates.forEach((box) => {
+      const open = new Map(), nodes = { selfPanel: makeNode("selfPanel", box), selfChips: makeNode("selfChips", [box[0] + 40, box[1] + 22, 50, 16]) };
+      const { resultAt } = runScene("SWEEP", { nodes, width, height, step: 20, watch: (name, o, at) => { if (name === "blossom" && o.a[0] > 0.4 && !open.has(o.seed)) open.set(o.seed, { ...o, at }); } });
+      const order = [...open.values()], last = order[order.length - 1];
+      expect(order).toHaveLength(7);
+      order.slice(1).forEach((blossom, i) => expect(blossom.at - order[i].at).toBeGreaterThanOrEqual(120));
+      order.forEach(({ x, y }) => expect(x > 0 && x < width && y > 0 && y < height).toBe(true));
+      expect(last.at).toBeGreaterThanOrEqual(resultAt);
+      expect(audio.hitAt({ event: { skillId: "SWEEP", status: "SUCCESS" } })).toBe(resultAt);
+    });
   });
 
   test("all nine protocols and stacked multipliers run on the settlement panel", () => {

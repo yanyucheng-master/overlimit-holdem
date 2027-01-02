@@ -308,7 +308,7 @@
     }),
     SWEEP: profile({
       id: "SWEEP", name: "喜上眉梢", english: "GOOD FORTUNE",
-      tier: "FX3", durationMs: 2600,
+      tier: "FX3", durationMs: 3400,
       family: "fortune", anchor: "caster", impact: "chip", accent: "#ff6f8f",
       secondary: "#ffd98a", sound: "festive", resultLabel: "ALL PAY",
     }),

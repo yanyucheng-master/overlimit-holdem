@@ -374,6 +374,28 @@ void main(){
   float r = length(v_p), an = fract(atan(v_p.x, -v_p.y) / TAU + 1. - u_b.z); float on = smoothstep(u_a.y, u_a.y - .015, an); float ring = exp(-pow((r - u_a.x) / u_b.x, 2.)); float head = exp(-abs(an - u_a.y) * 55.) * ring * step(.001, u_a.y) * step(u_a.y, .999);
   float ta = fract(an * u_a.z + u_time * u_a.w); float tick = smoothstep(.16, .06, abs(ta - .5) * 2. - .0) * exp(-pow((r - u_a.x * 1.17) / (u_b.x * 1.5), 2.)); float base = exp(-pow((r - u_a.x) / (u_b.x * .5), 2.)) * .16;
   vec3 c = u_c1 * (ring * on + base + tick * .55 * on) + u_c0 * (exp(-pow((r - u_a.x) / (u_b.x * .4), 2.)) * on * .9 + head * 2.); o = vec4(c * u_b.y, ring * on * .2) * u_alpha; }`,
+    // A plum blossom seen from the front: five pale petals, five deep ones between them, stamens with gold heads.
+    // a: open 0 (a bud)..1, let go 0..1, extra light; b: the plate it sits behind (centre, size), 0 none. c0 pale, c1 deep, c2 gold
+    blossom: `const vec3 L = vec3(-.42, -.62, .66);
+void leaf(inout vec4 s, vec2 p, float an, float d, vec2 r, float point, vec3 tip, vec3 base, float px){
+  vec2 q = rot(an) * p; float x = (q.x - d) / r.x; float wide = r.y * (1. - point * .8 * clamp(x, -1., 1.)); float y = q.y / wide; float pw = mix(2., 1.45, point * 2. * sat(x)); float l = pow(pow(abs(x), pw) + pow(abs(y), pw), 1. / pw); float e = px / r.y * 1.2;
+  float m = smoothstep(1. + e, 1. - e, l); s.rgb *= 1. - vec3(.38, .55, .5) * exp(-max(0., l - 1.) * 7.) * (1. - m);
+  float along = sat(q.x / (d + r.x)); float vein = pow(.5 + .5 * cos(y / (.35 + along * .65) * 15.), 2.) * smoothstep(.12, .5, along) * smoothstep(1., .8, l);
+  vec3 n = normalize(vec3(rot(-an) * vec2(-x * .55, -y * .5), 1.)); float lit = .56 + .62 * sat(dot(n, L));
+  vec3 c = mix(base, tip, smoothstep(.05, .88, along)) * lit; c *= 1. - vec3(.05, .24, .17) * vein; c += tip * .24 * smoothstep(.7, .98, l) * smoothstep(.35, .9, along);
+  s = vec4(c * m, m) + s * (1. - m); }
+void main(){
+  vec2 p = (v_uv * 2. - 1.) * 1.12; float px = 2.24 / u_rect.z, k = u_a.x, g = u_a.y; vec4 s = vec4(0.);
+  for (int i = 0; i < 5; i++) { float j = float(i), h = sat(k * 1.4 - .14 - mod(j * 2., 5.) * .05); h *= h * (3. - 2. * h); if (h > 0.) leaf(s, p, (j / 5. - .25) * TAU - (1. - h) * .9 + g * (1. - j * .4), mix(.06, .53, h) + g * .3, vec2(mix(.12, .43, h), mix(.16, .45, h)) * (1. - g * .45), 0., u_c0, mix(u_c0, u_c1, .8), px); }
+  for (int i = 0; i < 5; i++) { float j = float(i), h = sat(k * 1.4 - .3 - mod(j * 2., 5.) * .04); h *= h * (3. - 2. * h); if (h > 0.) leaf(s, p, (j / 5. - .15) * TAU - (1. - h) * 1.1 - g * .5, mix(.05, .33, h) + g * .2, vec2(mix(.1, .34, h), mix(.12, .215, h)) * (1. - g * .5), .5, mix(u_c1, u_c0, .3), u_c1 * .62, px); }
+  float st = sat(k * 2.2 - 1.2) * (1. - g); if (st > 0.) {
+    float id = mod(floor(atan(p.y, p.x) / TAU * 15. + .5) + 15., 15.); vec2 hs = hash2(vec2(id, 3.7)); float an = (id + (hs.x - .5) * .3) / 15. * TAU, len = (.2 + .2 * hs.y) * st; vec2 q = rot(an) * p;
+    float f = smoothstep(.017 + px * .7, .017 - px * .7, abs(q.y)) * step(0., q.x) * smoothstep(len + px, len - px, q.x); s.rgb = mix(s.rgb, u_c2 * .9 * s.a, f);
+    vec2 w = (q - vec2(len, 0.)) / .05; float hr = length(w), hm = smoothstep(1. + px / .05, 1. - px / .05, hr); vec3 hn = vec3(rot(-an) * w, sqrt(max(0., 1. - hr * hr))); float hl = sat(dot(hn, L));
+    s = vec4(u_c2 * (.4 + 1.1 * hl + pow(hl, 12.) * 1.3) * hm, hm) + s * (1. - hm); float cr = length(p) / .075; float cm = smoothstep(1. + px / .075, 1. - px / .075, cr); s = vec4(mix(u_c1 * .35, u_c2, sat(.75 - cr * .6)) * cm, cm) + s * (1. - cm); }
+  float bud = 1. - smoothstep(.16, .46, k); if (bud > 0.) { float br = mix(.2, .34, sat(k * 2.6)); vec2 w = p / br; float r = length(w), bm = smoothstep(1. + px / br, 1. - px / br, r) * bud; vec3 n = vec3(w, sqrt(max(0., 1. - r * r))); float d = sat(dot(n, L));
+    s = vec4(u_c1 * (.22 + .95 * d) + u_c0 * pow(d, 14.) * .9, 1.) * bm + s * (1. - bm); }
+  float behind = u_b.z > 0. ? smoothstep(-.6, .8, box(v_w - u_b.xy, u_b.zw * .5, u_b.w * .5)) : 1.; o = vec4(s.rgb * (1. + u_a.z), s.a) * (1. - g * g) * behind * u_alpha; }`,
   };
 
   // Ribbon materials: v_uv.x runs 0..1 along the ribbon, v_uv.y is -1..1 across.
@@ -418,6 +440,13 @@ void main(){
 
     // Speed smear behind something that moved. a: head opacity
     smear: `void main(){ float x = v_uv.x, y = v_uv.y; float b = pow(x, 1.6) * smoothstep(1., .72, abs(y)); float n = n1(vec2(v_s.x / 700. + u_seed, y * .55)); o = vec4(mix(u_c1, u_c0, x * .5) * b * (.35 + n * .9) * u_a.x, b * .12 * u_a.x) * u_alpha; }`,
+    // Bark of an old bough, lit from above wherever it turns. a: drawn length 0..1, rim light, soft start 0..1;
+    // b: the plate it passes behind (centre, size), 0 none. c0 rim, c1 bark, c2 shade
+    bough: `void main(){
+  float W = v_s.y; vec2 g = vec2(dFdx(v_uv.y), -dFdy(v_uv.y)); g /= max(length(g), 1e-5); float n = n1(vec2(v_s.x / 210., u_seed)) - .5, f = n1(vec2(v_s.x / 90., v_uv.y * .05 + u_seed * 3.1));
+  float y = v_uv.y / (.72 + n * .5); float e = .8 / W; float m = smoothstep(1. + e, 1. - e, abs(y)) * smoothstep(u_a.x + .003, u_a.x - .012, v_uv.x) * smoothstep(0., max(.001, u_a.z), v_uv.x);
+  y = clamp(y, -1., 1.); vec3 N = normalize(vec3(g * y, sqrt(1. - y * y) + .12)); float d = sat(dot(N, normalize(vec3(-.35, -.78, .45)))); vec3 c = mix(u_c2, u_c1, d) * (.55 + .9 * f) + u_c0 * pow(d, 5.) * u_a.y;
+  float behind = u_b.z > 0. ? smoothstep(-.6, .8, box(v_w - u_b.xy, u_b.zw * .5, u_b.w * .5)) : 1.; o = vec4(c * m, m) * behind * u_alpha; }`,
   };
 
   // Instanced particle sprites. v_q is the sprite space, v_k the shape id.
@@ -460,6 +489,7 @@ void main(){
   else if (k == 7) { float g = v_k.z; vec2 cell = vec2(mod(g, 8.), floor(g / 8.)); a = texture(u_tex, (cell + clamp(q * .5 + .5, .02, .98)) / vec2(8., 4.)).r; }
   else if (k == 8) { float z = sqrt(max(0., 1. - r * r)); a = smoothstep(1., .9, r); vec3 n = vec3(q, z); c = c * (.35 + .75 * sat(dot(n, normalize(vec3(-.45, -.65, .6))))) + vec3(1., .8, .85) * pow(sat(dot(n, normalize(vec3(-.3, -.5, .8)))), 30.) * .9; }
   else if (k == 9) { float fl = abs(cos(v_k.w * 1.6 + v_age * 5.)); vec2 p = vec2(q.x / max(.12, fl), q.y); float d = length(p * vec2(1., 1.5)) - .62 + (texture(u_noise, q * .2 + v_k.y).r - .5) * .5; a = smoothstep(.04, -.04, d); c *= .55 + .6 * fl; }
+  else if (k == 11) { float fl = cos(v_k.w * 1.7 + v_age * 3.4); vec2 p = vec2(q.x / max(.2, abs(fl)), q.y * 1.08); float l = length(vec2(p.x / (.78 - p.y * .2), p.y)); a = smoothstep(1., .84, l); c *= (.5 + .55 * abs(fl)) * (.72 + .45 * sat(.55 - p.y * .6)) * (1. - .14 * pow(.5 + .5 * cos(p.x * 17.), 2.)); }
   else { // chip: a short lit cylinder seen at the current flip angle
     float ph = v_k.w; float cs = cos(ph), th = .3 * abs(sin(ph)); float ay = max(.1, abs(cs)); vec2 top = vec2(q.x, (q.y + th * .5) / ay) / .86; vec2 bot = vec2(q.x, (q.y - th * .5) / ay) / .86; float rt = length(top), rb = length(bot);
     float side = max(step(abs(q.x), .86) * step(-th * .5, q.y) * step(q.y, th * .5), smoothstep(1., .97, rb)); float mt = smoothstep(1., .96, rt); a = max(mt, side); float an = atan(top.y, top.x) / 6.2831853;
@@ -543,6 +573,7 @@ void main(){ vec4 s = texture(u_tex, v_uv); vec3 b = texture(u_bloom, v_uv).rgb 
     drop: 8,
     ash: 9,
     chip: 10,
+    petal: 11,
   });
   // Atlas order used by the "glyph" sprite. The engine paints this once.
   const GLYPHS = Object.freeze([..."0123456789♠♥♣♦×+−?AKQJ½¥◆✦01▲●■◇"]);
