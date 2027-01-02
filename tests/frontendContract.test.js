@@ -102,6 +102,20 @@ describe("frontend DOM contract", () => {
     [...html.matchAll(/<button\b[^>]*class="[^"]*icon-button[^"]*"[^>]*>/g)].forEach(([tag]) => expect(tag).toMatch(/aria-label="/));
   });
 
+  test("每个技能都有一张图片，没有图片的编号退回线稿", () => {
+    const icons = require(path.join(publicDir, "icons.js"));
+    const { listSkillDefinitions } = require("../game/skills/definitions");
+    const { TABLE_SKILLS } = require("../game/multi/skills/catalog");
+    const ids = new Set([...listSkillDefinitions().map(({ id }) => id), ...Object.values(TABLE_SKILLS).map(({ id }) => id)]);
+    const files = fs.readdirSync(path.join(publicDir, "assets", "skills")).sort();
+    expect(files).toEqual([...icons.PICTURED_IDS].map((id) => `${id}.webp`).sort());
+    ids.forEach((id) => {
+      expect(icons.PICTURED_IDS).toContain(id);
+      expect(icons.picture(id)).toContain(`src="./assets/skills/${id}.webp"`);
+    });
+    ["SIDE_BET", "UNKNOWN"].forEach((id) => expect(icons.picture(id)).toContain("<svg"));
+  });
+
   test("手机技能局的历史按钮在播报里，桌边的历史按钮不会丢失入口", () => {
     const feed = html.slice(html.indexOf('id="skill-broadcast"'), html.indexOf('id="skill-log"'));
     expect(feed).toContain('id="btn-feed-history"');

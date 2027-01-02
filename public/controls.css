@@ -5,6 +5,9 @@
 .icon-box { display: inline-grid; flex: 0 0 auto; place-items: center; font-style: normal; }
 .icon { width: 1.35em; height: 1.35em; }
 .skill-icon { width: 100%; height: 100%; }
+/* The picture of a skill fills the box it stands in and is cut by it: wider than high, with the
+   motif a little above the middle, because a large tile carries the name on its foot. */
+.skill-pic { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 
 /* ---- Buttons -------------------------------------------------------------- */
 .button,
@@ -332,11 +335,13 @@ input[type="range"]:disabled { cursor: default; opacity: .32; }
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
 .status-dot.online { background: #5fd9a0; }
 
-/* A skill as a coloured drawing on a dark tile. */
+/* A skill as a small square picture. Nothing is written on it, so the motif stands in the middle
+   and fills it. */
 .skill-badge {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
+  overflow: clip;
   width: calc(44 * var(--u));
   height: calc(44 * var(--u));
   border-radius: 26%;
@@ -345,6 +350,7 @@ input[type="range"]:disabled { cursor: default; opacity: .32; }
 }
 
 .skill-badge .skill-icon { width: 70%; height: 70%; }
+:is(.skill-badge, .lab-slot-art) .skill-pic { transform: translateY(5%) scale(1.105); }
 
 /* Small facts that currently hold: an armed skill, a rule in force. */
 .active-effects { display: flex; flex-wrap: wrap; gap: 6px; }

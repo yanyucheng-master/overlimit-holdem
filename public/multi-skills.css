@@ -6,8 +6,8 @@
 .mt-skills .skill-bar { min-height: calc(94 * var(--u)); }
 .mt-skill-none { align-self: center; color: var(--text-3); font-size: var(--fs-2); }
 /* Hands a skill still rests: over its sign, in place of it. */
-.mt-rest { position: absolute; top: calc(8 * var(--u)); left: 50%; color: var(--text-2); font: 700 max(20px, calc(30 * var(--u)))/1 var(--font-num); transform: translateX(-50%); }
-.skill-use-btn.is-resting .skill-use-art { opacity: .2; }
+.mt-rest { position: absolute; top: calc(8 * var(--u)); left: 50%; color: var(--text); font: 700 max(20px, calc(30 * var(--u)))/1 var(--font-num); text-shadow: 0 0 6px #000; transform: translateX(-50%); }
+.skill-use-btn.is-resting .skill-pic { filter: brightness(.3) saturate(.4); }
 .skill-use-btn.is-armed.is-passive { box-shadow: none; }
 .mt-skills .skill-zoom-button { top: auto; right: 0; bottom: calc(100% - 62 * var(--u)); left: auto; }
 
@@ -125,8 +125,12 @@
   .mt-skills .skill-energy-row { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(4 * var(--u)); min-width: calc(50 * var(--u)); height: calc(56 * var(--u)); }
   .mt-skills .energy-pips { display: none; }
   .mt-skills .skill-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 0; }
-  .mt-skills .skill-use-btn { height: calc(56 * var(--u)); padding-top: calc(5 * var(--u)); padding-bottom: calc(5 * var(--u)); }
-  .mt-skills .skill-use-btn .skill-use-art { width: calc(25 * var(--u)); height: calc(25 * var(--u)); }
+  /* Two low tiles: the picture stands at the left and fades out before the name. */
+  .mt-skills .skill-use-btn { grid-template: minmax(0, 1fr) / minmax(0, calc(58 * var(--u))) minmax(56px, 1fr); align-items: center; justify-items: start; gap: calc(8 * var(--u)); height: calc(56 * var(--u)); padding: 0 28px 0 0; }
+  .mt-skills .skill-use-art { right: auto; width: calc(76 * var(--u)); -webkit-mask-image: linear-gradient(90deg, #000 62%, transparent); mask-image: linear-gradient(90deg, #000 62%, transparent); }
+  .mt-skills .skill-use-art::after { content: none; }
+  .mt-skills .skill-use-art .skill-icon { width: 60%; height: 60%; margin: 0; }
+  .mt-skills .skill-use-name { grid-area: 1 / 2; }
   .mt-skills .skill-use-name { -webkit-line-clamp: 1; font-size: max(12px, calc(12 * var(--u))); }
   .mt-skills .skill-use-name > span { display: none; }
   .mt-skills .skill-use-name::after { content: attr(data-tile); }
@@ -138,7 +142,7 @@
   #mt-skills > .active-effects .effect-chip:is(.is-own, [data-mark="INTIMIDATION"]) { display: none; }
   #mt-skills > .active-effects .effect-chip { width: max(18px, calc(22 * var(--u))); height: max(18px, calc(22 * var(--u))); min-height: 0; padding: 0; justify-content: center; font-size: 0; }
   #mt-skills > .active-effects .skill-icon { display: block !important; width: 72%; height: 72%; }
-  .mt-rest { top: calc(4 * var(--u)); font-size: max(18px, calc(24 * var(--u))); }
+  .mt-rest { top: 50%; left: calc(30 * var(--u)); font-size: max(18px, calc(24 * var(--u))); transform: translate(-50%, -50%); }
 
   /* Small signs, and blanks without a question mark: there is only the width of a plate. */
   .mt-magic { --sign: max(14px, calc(17 * var(--u))); top: auto; bottom: calc(50% + 72 * var(--u)); left: 0; gap: 2px; transform: none; }
@@ -167,8 +171,8 @@
   .mt-skills { bottom: calc(7 * var(--u)); left: calc(8 * var(--u) + var(--safe-l)); width: calc(208 * var(--u)); }
   .mt-skills .skill-energy-row { flex-wrap: nowrap; }
   .mt-skills .skill-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 0; }
-  .mt-skills .skill-use-btn { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); justify-items: center; gap: 0; padding: 4px 2px 4px; }
-  .mt-skills .skill-use-btn .skill-use-art { width: calc(23 * var(--u)); height: calc(23 * var(--u)); }
+  /* Narrower tiles than at a table for two: the picture gives way to a name of four characters. */
+  :lang(zh) .mt-skills .skill-use-btn { grid-template-columns: minmax(0, 1fr) max(50px, calc(56 * var(--u))); gap: 2px; padding-right: 2px; }
   .mt-skills .skill-use-name { -webkit-line-clamp: 1; font-size: 12px; }
   .mt-skills .skill-use-name > span { display: none; }
   .mt-skills .skill-use-name::after { content: attr(data-tile); }
@@ -183,7 +187,8 @@
   #mt-skills > .active-effects { flex-wrap: nowrap; }
   #mt-skills > .active-effects .effect-chip { width: 24px; padding: 0; justify-content: center; font-size: 0; }
   #mt-skills > .active-effects .skill-icon { width: 16px; height: 16px; }
-  .mt-rest { top: 3px; font-size: 17px; }
+  .mt-rest { top: 50%; left: calc(20 * var(--u)); font-size: 19px; transform: translate(-50%, -50%); }
+  :lang(en) .mt-rest { top: 36%; left: 50%; }
   :lang(en) .mt-skills .skill-use-name { font-family: var(--font-num); letter-spacing: -.01em; }
   :root.mt-has-skills .mt-pod-cards.is-open { --card-w: calc(28 * var(--u)); }
   .mt-fx-plate { top: calc(124 * var(--u)); width: calc(300 * var(--u)); }

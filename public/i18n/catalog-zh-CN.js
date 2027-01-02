@@ -493,7 +493,6 @@
       closeOpp: "关闭对手技能情报",
       confirmed: "已确认",
       suspected: "推测",
-      confirmedSrc: "系统确认",
       knownAria: "系统确认技能：{name}，点击查看档案",
       suspectedAria: "本地推测技能：{name}，点击查看档案",
       barAria: "对手已知与推测技能",

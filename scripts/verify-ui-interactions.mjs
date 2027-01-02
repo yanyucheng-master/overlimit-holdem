@@ -249,6 +249,13 @@ async function loadout(page) {
     assert.deepEqual(await chosen(), []);
     await allReachable(page, "#screen-skill-lab");
   });
+  await step("every card has its picture, and the drawing where a picture cannot be had", async () => {
+    await page.waitForFunction(() => [...document.querySelectorAll("#skill-lab-catalog .skill-pic")].filter((node) => node.complete && node.naturalWidth > 0).length === 34);
+    const art = (part) => page.locator(`#skill-lab-catalog [data-skill-id="DESTINY"] .skill-card-art ${part}`);
+    await art(".skill-pic").evaluate((node) => { node.src = "data:image/webp,"; }); // no picture at all, and nothing the console would report
+    await art(".skill-icon").waitFor();
+    assert.equal(await art(".skill-pic").count(), 0);
+  });
   await step("crossing other skills on the way to the text does not replace it; resting on one does", async () => {
     const title = () => page.locator("#lab-detail .lab-detail-head strong").textContent();
     const middle = async (selector) => { const box = await page.locator(selector).boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
@@ -411,6 +418,7 @@ async function table(page) {
     assert.deepEqual((await page.locator("#skill-choice-filters [data-skill-filter]").allTextContents()).map((text) => text.trim()), ["全部", "情报", "攻击", "防御", "资源", "改牌", "协议"]);
     const shown = () => page.locator(".dossier-skill-choice:not(.is-filtered-out)").count();
     const all = await shown();
+    assert.ok(await page.locator("#skill-choice-body").evaluate((body) => body.scrollHeight <= body.clientHeight + 1), "a computer shows every skill at once");
     await press(page, choice("PROBE"));
     await press(page, '#skill-choice-filters [data-skill-filter="resource"]');
     assert.ok(await shown() > 0 && await shown() < all);

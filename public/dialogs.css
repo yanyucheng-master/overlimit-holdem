@@ -111,7 +111,6 @@
 
 /* ---- Choosing a target ------------------------------------------------------------------ */
 .skill-command-panel { width: min(calc(640 * var(--d)), 100%); grid-template-rows: auto auto minmax(0, 1fr) auto; }
-#skill-choice-modal[data-variant="dossier"] .skill-command-panel { width: min(calc(860 * var(--d)), 100%); }
 #skill-choice-modal[data-variant="destiny"] .skill-command-panel { width: min(calc(820 * var(--d)), 100%); }
 .skill-choice-step { color: var(--text-3); font-size: calc(13 * var(--d)); }
 .skill-choice-body { min-height: 0; overflow-y: auto; margin: calc(-5 * var(--d)) calc(-8 * var(--d)); padding: calc(5 * var(--d)) calc(8 * var(--d)); }
@@ -121,7 +120,7 @@
 
 .skill-choice-body:has(> .skill-choice-card) { display: grid; gap: calc(8 * var(--d)); }
 
-.skill-choice-card, .cheat-target-choice, .dossier-skill-choice {
+.skill-choice-card, .cheat-target-choice {
   display: flex;
   align-items: center;
   gap: calc(13 * var(--d));
@@ -134,9 +133,9 @@
   transition: background-color 140ms ease, border-color 140ms ease, transform 120ms var(--out);
 }
 
-@media (hover: hover) { :is(.skill-choice-card, .cheat-target-choice, .dossier-skill-choice, .cheat-source-tab):hover:not(:disabled) { border-color: var(--line-2); background: rgb(200 194 255 / .09); } }
-:is(.skill-choice-card, .cheat-target-choice, .dossier-skill-choice):active:not(:disabled) { transform: scale(.98); }
-:is(.skill-choice-card, .cheat-target-choice, .dossier-skill-choice):is(.selected, .is-target-selected) { border-color: var(--violet); background: rgb(139 124 255 / .2); }
+@media (hover: hover) { :is(.skill-choice-card, .cheat-target-choice, .cheat-source-tab):hover:not(:disabled) { border-color: var(--line-2); background: rgb(200 194 255 / .09); } }
+:is(.skill-choice-card, .cheat-target-choice):active:not(:disabled) { transform: scale(.98); }
+:is(.skill-choice-card, .cheat-target-choice):is(.selected, .is-target-selected) { border-color: var(--violet); background: rgb(139 124 255 / .2); }
 
 .tactical-option-signal { width: calc(34 * var(--d)); height: calc(34 * var(--d)); color: var(--skill, #b9b2ff); }
 .tactical-option-copy { display: grid; min-width: 0; }
@@ -168,16 +167,32 @@
 .cheat-target-choice strong { font-weight: 600; font-size: calc(15 * var(--d)); }
 .cheat-target-choice small { display: none; }
 
-/* Marking the opponent's skills. */
-.dossier-skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(172 * var(--d)), 1fr)); gap: calc(8 * var(--d)); }
-.dossier-skill-choice { min-height: calc(54 * var(--d)); padding: calc(7 * var(--d)) calc(11 * var(--d)) calc(7 * var(--d)) calc(8 * var(--d)); gap: calc(10 * var(--d)); }
-.dossier-skill-choice .skill-badge { width: calc(38 * var(--d)); height: calc(38 * var(--d)); }
-.dossier-choice-copy { display: grid; min-width: 0; flex: 1; }
-.dossier-choice-copy strong { overflow: hidden; font-weight: 600; font-size: calc(14 * var(--d)); text-overflow: ellipsis; white-space: nowrap; }
-.dossier-choice-copy small { color: var(--text-3); font-size: calc(12 * var(--d)); }
-.dossier-choice-mark { display: none; }
-.dossier-skill-choice.is-confirmed { opacity: .55; }
+/* Marking the opponent's skills: the cards of the loadout page, as large as five rows of seven may
+   be, so that a computer shows all of them at once. What the game has confirmed is set in cyan. */
+#skill-choice-modal[data-variant="dossier"] .skill-command-panel {
+  --gap: calc(11 * var(--d));
+  --row: clamp(calc(76 * var(--d)), calc((100dvh - 256 * var(--d)) / 5), calc(112 * var(--d)));
+  width: min(calc(8.6 * var(--row) + 132 * var(--d)), 100%);
+}
+.dossier-skill-grid { --u: var(--d); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: var(--row); align-content: start; gap: var(--gap); min-height: calc(5 * var(--row) + 4 * var(--gap)); }
+.dossier-skill-choice { padding: calc(20 * var(--d)) calc(5 * var(--d)) calc(7 * var(--d)); border-radius: calc(13 * var(--d)); }
+.dossier-skill-choice strong { display: -webkit-box; font-size: calc(14 * var(--d)); line-height: 1.2; text-wrap: balance; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.dossier-skill-choice .skill-card-load { top: calc(8 * var(--d)); left: calc(8 * var(--d)); }
+.dossier-skill-choice .skill-card-load i { width: 4px; height: calc(10 * var(--d)); }
+.dossier-skill-choice .skill-card-energy { top: calc(7 * var(--d)); right: calc(8 * var(--d)); font-size: calc(13 * var(--d)); }
+.dossier-skill-choice .skill-card-energy.is-passive { font-size: calc(12 * var(--d)); }
+.dossier-skill-choice:is(.selected, .is-confirmed) { --mark: var(--violet); border-color: var(--mark); box-shadow: 0 0 0 1px var(--mark); }
+.dossier-skill-choice.is-confirmed { --mark: var(--cyan); }
+.dossier-skill-choice.is-confirmed .skill-card-energy { color: var(--cyan); }
+.dossier-skill-choice:is(.selected, .is-confirmed) .skill-selection-mark { display: block; top: calc(50% - 14 * var(--d)); right: calc(7 * var(--d)); bottom: auto; left: auto; margin: 0; background-color: var(--mark); }
+.dossier-skill-grid.is-full .dossier-skill-choice:not(.selected, .is-confirmed) { opacity: .46; }
 .dossier-skill-choice.is-filtered-out { display: none; }
+@media (min-aspect-ratio: 11/10) {
+  /* The title and the groups share a line. */
+  #skill-choice-modal[data-variant="dossier"] .skill-command-panel { grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); align-items: center; column-gap: calc(24 * var(--d)); }
+  #skill-choice-modal[data-variant="dossier"] :is(.skill-choice-body, .modal-actions) { grid-column: 1 / -1; align-self: stretch; }
+  #skill-choice-modal[data-variant="dossier"] .skill-choice-brief { display: grid; grid-template-columns: minmax(0, max-content); justify-content: end; }
+}
 
 /* ---- Loans ------------------------------------------------------------------------------------ */
 #loan-debt-modal { z-index: 240; }
@@ -439,8 +454,8 @@
   .cheat-source-rail { --card-w: calc(54 * var(--d)); grid-auto-flow: column; justify-content: center; }
   .cheat-target-panel.is-active { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cheat-target-choice { min-height: calc(52 * var(--d)); padding: calc(7 * var(--d)) calc(11 * var(--d)); }
-  .dossier-skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(6 * var(--d)); }
-  .dossier-skill-choice { padding-right: calc(6 * var(--d)); gap: calc(8 * var(--d)); }
+  #skill-choice-modal[data-variant="dossier"] .skill-command-panel { --gap: calc(9 * var(--d)); --row: calc(94 * var(--d)); width: 100%; height: 100%; }
+  .dossier-skill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); min-height: 0; }
   .skill-choice-filters { flex-wrap: nowrap; margin: 0 calc(-20 * var(--d)); padding: 0 calc(16 * var(--d)); overflow-x: auto; scrollbar-width: none; }
 
   .quickstart-book { height: 100%; }
@@ -496,6 +511,8 @@
 
 /* A tablet held upright has the width for a whole suit. */
 @media (max-aspect-ratio: 11/10) and (min-width: 600px) {
+  #skill-choice-modal[data-variant="dossier"] .skill-command-panel { --gap: calc(12 * var(--d)); --row: calc(112 * var(--d)); height: auto; }
+  .dossier-skill-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); min-height: calc(7 * var(--row) + 6 * var(--gap)); }
   .destiny-suit-row > div { grid-template-columns: repeat(13, minmax(0, 1fr)); }
 }
 
@@ -503,6 +520,9 @@
 @media (max-height: 520px) {
   .modal-layer { padding-top: calc(8 * var(--d)); padding-bottom: calc(8 * var(--d)); }
   .modal-panel { gap: calc(12 * var(--d)); padding: calc(14 * var(--d)) calc(20 * var(--d)); }
+  #skill-choice-modal[data-variant="dossier"] .skill-command-panel { --gap: calc(8 * var(--d)); --row: calc(82 * var(--d)); width: 100%; height: 100%; }
+  .dossier-skill-grid { grid-template-columns: repeat(auto-fill, minmax(calc(92 * var(--d)), 1fr)); min-height: 0; }
+  .skill-choice-filters { margin: 0; padding: 0; }
   .settle-panel { --card-w: calc(44 * var(--d)); gap: calc(8 * var(--d)); width: min(calc(720 * var(--d)), 100%); padding: calc(10 * var(--d)) calc(20 * var(--d)); }
   .settle-header { min-height: calc(34 * var(--d)); }
   .settle-header h2 { font-size: calc(28 * var(--d)); }

@@ -23,6 +23,7 @@
   const cardOf = (code) => ({ code, suit: code[0], rank: code[1], value: "23456789TJQKA".indexOf(code[1]) + 2 });
   const cardText = (code) => `${suitText(code[0])}${code[1] === "T" ? "10" : code[1]}`;
   const icon = (id) => window.OverlimitIcons.skill(id);
+  const picture = (id) => window.OverlimitIcons.picture(id);
   const isLive = (seat) => seat.status === "active" || seat.status === "allin";
 
   /** `table()` is the last state, the rest are helpers of multi-table.js. */
@@ -81,7 +82,7 @@
       node.type = "button";
       node.dataset.skill = id;
       const badge = make("span", "skill-badge");
-      badge.innerHTML = icon(id);
+      badge.innerHTML = picture(id);
       const facts = make("small", "mt-offer-cost", kindText(table().skillInfo[id]));
       const head = make("span", "mt-offer-head");
       head.append(badge, make("strong", "", skillName(id)), facts);
@@ -149,7 +150,7 @@
       button.classList.toggle("is-armed", table().seats[table().you].magic.marks.includes(skill.id));
       button.classList.toggle("is-resting", Boolean(skill.left));
       const art = make("span", "skill-use-art");
-      art.innerHTML = icon(skill.id);
+      art.innerHTML = picture(skill.id);
       button.append(art, nameTag(skill.id));
       if (duel && !skill.passive) button.append(make("span", "skill-use-cost", String(skill.cost)));
       if (skill.left) button.append(make("span", "mt-rest", String(skill.left)));
@@ -211,7 +212,7 @@
       const signature = JSON.stringify([currentLocale(), table().you, open.own, open.onlyRead, skill, me().cards, table().board, table().seats.map((seat) => seat.name)]);
       if (ui.targetBody.dataset.signature === signature) return;
       ui.targetBody.dataset.signature = signature;
-      paintSkill(ui.targetBadge, id).innerHTML = icon(id);
+      paintSkill(ui.targetBadge, id).innerHTML = picture(id);
       ui.targetTitle.textContent = skillName(id);
       ui.targetText.textContent = copy(id, "text");
       const kind = duel ? costText(skill) : kindText(table().skillInfo[id]);
@@ -317,7 +318,7 @@
       ui.heldList.replaceChildren(...seat.magic.skills.map(({ id, left }) => {
         const row = paintSkill(make("li", "mt-held"), id);
         const badge = make("span", "skill-badge");
-        badge.innerHTML = icon(id);
+        badge.innerHTML = picture(id);
         const words = make("div");
         const state = left ? t("multi.restLeft", { count: left }) : "";
         words.append(make("strong", "", skillName(id)), make("small", "", listJoin([kindText(table().skillInfo[id]), state].filter(Boolean))), make("p", "", copy(id, "text")));

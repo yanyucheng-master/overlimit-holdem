@@ -24,3 +24,8 @@ scripts/*-report-*.json
 scripts/*.out.json
 scripts/experiments/*.out.json
 
+# Renders and textures of the skill pictures (scripts/skill-art)
+scripts/skill-art/raw/
+scripts/skill-art/out/
+scripts/skill-art/tex/
+__pycache__/

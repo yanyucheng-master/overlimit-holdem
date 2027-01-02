@@ -3,7 +3,11 @@
  * Markup asks for an icon with <i data-icon="settings"></i>; scripts call
  * OverlimitIcons.ui(name) or OverlimitIcons.skill(id). Colour comes from the text
  * colour around it. A skill keeps the accent of its own animation, so the drawing in
- * the loadout, the tile on the table and the effect itself read as one thing. */
+ * the loadout, the tile on the table and the effect itself read as one thing.
+ *
+ * Every skill also has a picture, a rendered scene with the same motif:
+ * OverlimitIcons.picture(id). It is for the places where a skill is about 30 px or more;
+ * smaller than that only the drawing can be read, above all when it is dimmed. */
 (function initIcons(root, factory) {
   const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -51,7 +55,7 @@
   };
 
   const SKILLS = {
-    DEEP_BREATH: { line: "M4 12h13.5a3.7 3.7 0 1 0-3.5-4.9M4 17h20a3.7 3.7 0 1 1-3.5 4.9M4 22h8.5a3 3 0 1 1-2.8 4" },
+    DEEP_BREATH: { line: "M8.2 15.4a8.6 8.6 0 1 1 15.6 0M12.7 15.2c-2.2.5-3.2 1.8-3.8 4.2L7.6 24M19.3 15.2c2.2.5 3.2 1.8 3.8 4.2l1.3 4.6M6.3 27.8c-1.7-1.6-.3-3.9 2-3.7 2.6.2 5.1 1.3 7.7 2.7 2.6-1.4 5.1-2.5 7.7-2.7 2.3-.2 3.7 2.1 2 3.7-2 1.2-5.7 1.3-9.7-1-4 2.3-7.7 2.2-9.7 1Z", soft: "M12.7 15.2h6.6c1.2 2.7.9 6-.6 10.2L16 26.8l-2.7-1.4c-1.5-4.2-1.8-7.5-.6-10.2Z", solid: "M16 6.4a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z" },
     RECYCLE: { line: "M26 12.5A10.7 10.7 0 0 0 6.8 10.8M6.3 5.2v5.7H12M6 19.5a10.7 10.7 0 0 0 19.2 1.7M25.7 26.8v-5.7H20", solid: "M17.3 10.3l-4.9 6.3h3.3l-.9 5.1 4.9-6.3h-3.3Z" },
     INTIMIDATION: { line: "M4.5 9.5l9 5M27.5 9.5l-9 5M7.5 24.5l3.4-2.9 2.5 2.9 2.6-2.9 2.6 2.9 2.5-2.9 3.4 2.9", solid: "M6.3 14.8c1.9 3 4.7 3.7 7.2 2.1ZM25.7 14.8c-1.9 3-4.7 3.7-7.2 2.1Z" },
     DESPERATION: { line: "M16 3.5c.6 4.4 7 6.8 7 13.2a7 7 0 0 1-14 0c0-3 1.6-4.7 2.9-6.7.7 1.5 1.5 2.2 2.6 2.5C14 9.5 14.3 6 16 3.5ZM8 28.5h16", soft: "M16 15.5c.3 2.2 3 3.2 3 5.4a3 3 0 0 1-6 0c0-2.2 2.2-3.2 3-5.4Z" },
@@ -68,7 +72,7 @@
     NULLIFICATION: { line: "M9.7 3.5h12.6a2.7 2.7 0 0 1 2.7 2.7v19.6a2.7 2.7 0 0 1-2.7 2.7H9.7A2.7 2.7 0 0 1 7 25.8V6.2a2.7 2.7 0 0 1 2.7-2.7ZM16 21.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11ZM11 22.5l10-13", soft: "M16 21.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11Z" },
     FORTUNE: { line: "M15 14c-3.6.2-9.3-.7-9.3-5a3.3 3.3 0 0 1 4.3-3.2A3.3 3.3 0 0 1 14.8 7c1 2 .8 4.7.2 7ZM17 14c3.6.2 9.3-.7 9.3-5A3.3 3.3 0 0 0 22 5.8 3.3 3.3 0 0 0 17.2 7c-1 2-.8 4.7-.2 7ZM15 16c-3.6-.2-9.3.7-9.3 5a3.3 3.3 0 0 0 4.3 3.2A3.3 3.3 0 0 0 14.8 23c1-2 .8-4.7.2-7ZM17 16c3.6-.2 9.3.7 9.3 5a3.3 3.3 0 0 1-4.3 3.2A3.3 3.3 0 0 1 17.2 23c-1-2-.8-4.7-.2-7ZM16 15c.2 5.5 1.3 9.7 4.3 13.5", soft: "M15 14c-3.6.2-9.3-.7-9.3-5a3.3 3.3 0 0 1 4.3-3.2A3.3 3.3 0 0 1 14.8 7c1 2 .8 4.7.2 7ZM17 16c3.6-.2 9.3.7 9.3 5a3.3 3.3 0 0 1-4.3 3.2A3.3 3.3 0 0 1 17.2 23c-1-2-.8-4.7-.2-7Z" },
     DESTINY: { line: "M16 4.5l2.7 8.8L27.5 16l-8.8 2.7L16 27.5l-2.7-8.8L4.5 16l8.8-2.7ZM12 23.8c-4.8 1.9-8.5 2-9.3.2-.7-1.5.8-3.9 3.6-6.5M20 8.2c4.8-1.9 8.5-2 9.3-.2.7 1.5-.8 3.9-3.6 6.5", soft: "M16 4.5l2.7 8.8L27.5 16l-8.8 2.7L16 27.5l-2.7-8.8L4.5 16l8.8-2.7Z" },
-    STEAL: { line: "M20 19.5a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM20 3.5V7M20 16v3.5M12 11.5h3.5M24.5 11.5H28M14.5 21C11.5 23.7 8 25.4 4 26M8.5 21.8 4 26l5.2 3", soft: "M20 15a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" },
+    STEAL: { line: "M14.6 11.7a8.7 8.7 0 1 0 6 11.9M4 20h3.2M12.3 28.5v-3.2M6.2 14l2.3 2.2M6.4 26.2l2.2-2.3", soft: "M12.3 24.2a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4Z", solid: "M15.3 2.8h4.3c.5 4.8-1 8.7-4.7 12.1 1-4.1 1.2-8 .4-12.1ZM26 4.4l3.5 3.3c-2.6 4.3-6.3 7.3-11.8 8.8 4.1-3.2 6.9-7 8.3-12.1ZM29.5 13.5V18c-3.8 2.3-7.5 3-11.5 2.1 4.5-1 8.3-3.1 11.5-6.6Z" },
     LOAN: { line: "M15 28H8.5A2.5 2.5 0 0 1 6 25.5v-19A2.5 2.5 0 0 1 8.5 4H18l5.5 5.5V14M18 4v5.5h5.5M10.5 14.5h6M10.5 19.5h3.5M22.5 28.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11ZM22.5 20.5v5M20 23h5", soft: "M22.5 28.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11Z" },
     ALERT: { line: "M8.5 21.5V15a7.5 7.5 0 0 1 15 0v6.5l2.5 3H6ZM13.2 27.8a3 3 0 0 0 5.6 0M4 10.5a12 12 0 0 1 4-6M28 10.5a12 12 0 0 0-4-6", soft: "M8.5 21.5V15a7.5 7.5 0 0 1 15 0v6.5l2.5 3H6Z" },
     RETREAT: { line: "M18.5 4.5h-10A2.5 2.5 0 0 0 6 7v18a2.5 2.5 0 0 0 2.5 2.5h10M13 16h15.5M23 10.5l5.5 5.5-5.5 5.5", soft: "M18.5 4.5h-10A2.5 2.5 0 0 0 6 7v18a2.5 2.5 0 0 0 2.5 2.5h10Z" },
@@ -111,6 +115,25 @@
 
   const ui = (name) => draw(UI[name], 24, "icon");
   const skill = (id) => draw(SKILLS[id], 32, "skill-icon") || draw(UI.spade, 24, "skill-icon");
+
+  // A side bet is a button of its own, not a skill that can be held.
+  const PICTURED = new Set(Object.keys(SKILLS).filter((id) => id !== "SIDE_BET"));
+  const pictureUrl = (id) => `./assets/skills/${id}.webp`;
+  /** Decoded with the frame it appears in: the table builds its tiles anew whenever something
+   *  changes, and a picture that came a moment later would flash. */
+  const picture = (id) => (PICTURED.has(id)
+    ? `<img class="skill-pic" src="${pictureUrl(id)}" data-skill-pic="${id}" width="540" height="479" alt="" decoding="sync" draggable="false">`
+    : skill(id));
+  /** Fetches pictures ahead, so that a page full of them opens complete. They are held on to:
+   *  one that nobody holds may be dropped, and would have to be fetched again. */
+  const held = new Map();
+  const preload = (ids = PICTURED) => ids.forEach((id) => {
+    if (PICTURED.has(id) && !held.has(id)) held.set(id, Object.assign(new root.Image(), { src: pictureUrl(id) }));
+  });
+  // Without its picture a skill shows its drawing, in the same box.
+  root?.document?.addEventListener("error", ({ target }) => {
+    if (target?.dataset?.skillPic) target.outerHTML = skill(target.dataset.skillPic);
+  }, true);
   /** The accent of the skill's own animation. Endgame has a separate presentation in amber. */
   const skillColor = (id) => (id === "ENDGAME" ? "#ff9d47" : root?.OVERLIMIT_SKILL_FX?.getSkillFxProfile(id)?.accent || "#b9b2ff");
 
@@ -123,5 +146,5 @@
     });
   }
 
-  return Object.freeze({ ui, skill, skillColor, hydrate, SKILL_IDS: Object.freeze(Object.keys(SKILLS)) });
+  return Object.freeze({ ui, skill, picture, preload, skillColor, hydrate, SKILL_IDS: Object.freeze(Object.keys(SKILLS)), PICTURED_IDS: Object.freeze([...PICTURED]) });
 });

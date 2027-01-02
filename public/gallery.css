@@ -77,6 +77,7 @@
 /* What the player at the near side holds. Nothing here is for pressing, but it must be readable. */
 .is-watcher .mt-skills .skill-use-btn { color: var(--text); }
 .is-watcher .mt-skills .skill-use-art { color: color-mix(in srgb, var(--skill) 80%, #b1afc4); }
+.is-watcher .mt-skills .skill-use-btn:not(.is-resting) .skill-pic { filter: none; }
 .is-watcher .mt-skills .skill-zoom-button { display: none; }
 .mt-read i.is-on { border-radius: 50%; background: color-mix(in srgb, var(--skill) 30%, transparent); box-shadow: 0 0 0 1px var(--skill); }
 
@@ -99,7 +100,11 @@
   :lang(en) .is-duel .mt-skills .skill-use-name { letter-spacing: -.05em; }
   .is-duel .mt-skills .skill-energy-row { min-width: 0; }
   .is-duel .mt-skills .skill-energy-meter small { display: none; }
-  .is-duel .mt-skills .skill-use-btn { padding-inline: 0; }
+  /* Up to four skills beside each other: too narrow for a picture at the left. */
+  .is-duel .mt-skills .skill-use-btn { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); justify-items: center; gap: 0; padding: calc(5 * var(--u)) 0; }
+  .is-duel .mt-skills .skill-use-art { right: 0; width: auto; -webkit-mask-image: none; mask-image: none; }
+  .is-duel .mt-skills .skill-use-art::after { content: ""; }
+  .is-duel .mt-skills .skill-use-name { grid-area: 2 / 1; }
   .is-duel .mt-skills .skill-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(4 * var(--u)); }
 }
 

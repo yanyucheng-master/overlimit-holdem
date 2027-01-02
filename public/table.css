@@ -321,7 +321,9 @@
 .intel-card-name { font: 600 var(--fs-3)/1.3 var(--font-ui); }
 .intel-card-meta { color: var(--text-2); font-size: var(--fs-1); line-height: 1.4; }
 .intel-card-source { flex: 0 0 auto; color: var(--text-3); font-size: var(--fs-1); }
-.intel-skill-card.is-suspected .skill-badge { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--skill, #b9b2ff) 45%, transparent); }
+/* Only a guess: dimmed, with an outline. */
+.intel-skill-card.is-suspected .skill-badge { outline: 1px solid color-mix(in srgb, var(--skill, #b9b2ff) 60%, transparent); outline-offset: -1px; }
+.intel-skill-card.is-suspected .skill-pic { filter: brightness(.55) saturate(.6); }
 .intel-empty { padding: calc(4 * var(--d)) calc(8 * var(--d)) calc(6 * var(--d)); color: var(--text-2); font-size: var(--fs-2); }
 .intel-privacy { color: var(--text-3); font-size: var(--fs-1); line-height: 1.45; }
 
@@ -365,9 +367,12 @@
 .skill-bar { display: flex; gap: calc(10 * var(--u)); }
 .skill-slot { position: relative; flex: 0 0 calc(92 * var(--u)); }
 
-/* Tiles stay dark; only the sign carries the skill's colour, and only while it can be used. */
+/* The picture of the skill is the tile, its name stands on the foot. It is lit while the skill
+   can be used, half lit while it works by itself or is at work, and dark otherwise. */
 .skill-use-btn {
   position: relative;
+  isolation: isolate;
+  overflow: clip;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
@@ -377,27 +382,33 @@
   padding: calc(13 * var(--u)) 1px calc(9 * var(--u));
   border: 1px solid var(--line);
   border-radius: calc(16 * var(--u));
-  background: #0f0e1b;
+  background: #08070f;
   color: var(--text-3);
-  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, transform 120ms var(--out);
+  transition: border-color 180ms ease, color 180ms ease, transform 120ms var(--out);
 }
 
-.skill-use-btn .skill-use-art { display: grid; place-items: center; width: calc(40 * var(--u)); height: calc(40 * var(--u)); color: color-mix(in srgb, var(--skill) 34%, #55536b); transition: color 180ms ease; }
-.skill-use-btn .skill-use-art { max-height: 100%; }
-/* A long name takes a second line; the sign gives way. */
-.skill-use-name { display: -webkit-box; max-width: 100%; overflow: hidden; font: 600 max(12px, calc(13.5 * var(--u)))/1.15 var(--font-ui); text-align: center; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.skill-use-art { position: absolute; z-index: -1; inset: 0; display: grid; place-items: center; color: color-mix(in srgb, var(--skill) 34%, #55536b); transition: color 180ms ease; }
+.skill-use-art::after { position: absolute; inset: 0; background: linear-gradient(rgb(7 6 15 / .6), rgb(7 6 15 / .12) 26%, transparent 40%, transparent 56%, rgb(7 6 15 / .62) 76%, rgb(7 6 15 / .94)); content: ""; }
+.skill-use-art .skill-pic { filter: brightness(.42) saturate(.55); transition: filter 180ms ease; }
+.skill-use-art .skill-icon { width: 44%; height: 44%; margin-bottom: 14%; }
+.skill-use-name, .skill-use-cost, .skill-use-passive { text-shadow: 0 0 5px #000, 0 0 2px #000; }
+/* A long name takes a second line, over the picture. */
+.skill-use-name { display: -webkit-box; grid-row: 2; max-width: 100%; overflow: hidden; font: 600 max(12px, calc(13.5 * var(--u)))/1.15 var(--font-ui); text-align: center; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
-.skill-use-btn.is-ready { border-color: rgb(200 194 255 / .26); background: #191730; color: var(--text); }
+.skill-use-btn.is-ready { border-color: rgb(200 194 255 / .26); color: var(--text); }
+.skill-use-btn.is-ready .skill-pic { filter: none; }
 .skill-use-btn.is-ready .skill-use-art { color: color-mix(in srgb, var(--skill) 88%, #b1afc4); }
 .skill-use-btn.is-passive { border-color: transparent; color: var(--text-2); }
 .skill-use-btn.is-passive .skill-use-art { color: color-mix(in srgb, var(--skill) 60%, #5b5972); }
-@media (hover: hover) { .skill-use-btn.is-ready:hover { border-color: rgb(200 194 255 / .42); background: #232041; } }
+.skill-use-btn.is-passive .skill-pic { filter: brightness(.84) saturate(.92); }
+.skill-use-btn.is-armed:not(.is-ready) .skill-pic { filter: brightness(.88); }
+@media (hover: hover) { .skill-use-btn.is-ready:hover { border-color: rgb(200 194 255 / .5); } .skill-use-btn.is-ready:hover .skill-pic { filter: brightness(1.14); } }
 .skill-use-btn.is-ready:active { transform: scale(.95); }
 .skill-use-btn:is(.is-targeting, .is-armed) { border-color: var(--skill); box-shadow: 0 0 0 1px var(--skill); }
 
 .skill-use-cost { position: absolute; top: calc(6 * var(--u)); right: calc(8 * var(--u)); color: #7fd6e2; font: 700 max(13px, calc(15 * var(--u)))/1 var(--font-num); }
 .skill-use-btn:not(.is-ready) .skill-use-cost { color: var(--text-3); }
-.skill-use-passive { position: absolute; top: calc(6 * var(--u)); right: calc(7 * var(--u)); color: var(--text-3); font: 500 12px/1 var(--font-ui); }
+.skill-use-passive { position: absolute; top: calc(6 * var(--u)); right: calc(7 * var(--u)); color: #d2cfe0; font: 500 12px/1 var(--font-ui); }
 @media (max-width: 1400px), (max-height: 860px) { :lang(en) .skill-use-passive:not(.secret-guard-state) { display: none; } }
 
 .skill-zoom-button {
@@ -409,12 +420,12 @@
   width: max(26px, calc(30 * var(--u)));
   height: max(26px, calc(30 * var(--u)));
   border-radius: 50%;
-  color: var(--text-3);
+  color: var(--text-2);
   opacity: .75;
   transition: color 140ms ease, opacity 140ms ease;
 }
 
-.skill-zoom-button .icon { width: 16px; height: 16px; }
+.skill-zoom-button .icon { width: 16px; height: 16px; filter: drop-shadow(0 0 2px #000); }
 @media (hover: hover) { .skill-zoom-button:hover { color: var(--text); opacity: 1; } }
 
 /* ---- Feed: the last few lines, or all of them on request ------------------------------------------------ */
@@ -597,7 +608,7 @@
   .opponent-zone > .active-effects:has(> :nth-child(3)) .effect-chip { padding: 0 5px; font-size: 0; }
   .opponent-zone > .active-effects:has(> :nth-child(3)) .skill-icon { width: 18px; height: 18px; }
   .skill-slot { flex-basis: max(64px, calc(92 * var(--u))); }
-  .skill-use-btn { padding-inline: 2px; }
+  :lang(en) .skill-use-name { font-family: var(--font-num); letter-spacing: -.01em; }
   .secret-guard-state { width: 10px; height: 10px; border: 1.5px solid var(--text-3); border-radius: 50%; font-size: 0; }
   .is-armed .secret-guard-state { border-color: var(--skill); background: var(--skill); }
 }
@@ -689,8 +700,7 @@
   .skill-energy-meter strong { font-size: max(17px, calc(19 * var(--u))); }
   .energy-pips i { width: calc(13 * var(--u)); }
   .skill-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(7 * var(--u)); }
-  .skill-use-btn { height: calc(60 * var(--u)); padding: calc(6 * var(--u)) calc(4 * var(--u)) calc(6 * var(--u)); gap: 1px; border-radius: calc(13 * var(--u)); }
-  .skill-use-btn .skill-use-art { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+  .skill-use-btn { height: calc(60 * var(--u)); padding: calc(6 * var(--u)) calc(4 * var(--u)) calc(5 * var(--u)); gap: 1px; border-radius: calc(13 * var(--u)); }
   .skill-use-name { font-size: max(12px, calc(12.5 * var(--u))); }
   .skill-use-cost { top: calc(5 * var(--u)); right: calc(7 * var(--u)); }
   .skill-use-passive { top: calc(5 * var(--u)); right: calc(5 * var(--u)); }
@@ -731,7 +741,7 @@
   .table-effects .skill-icon { display: none; }
   .own-skill-arsenal > .active-effects { left: calc(14 * var(--u)); }
   .skill-use-btn { padding-inline: 2px; }
-  :lang(en) .skill-use-name { letter-spacing: -.01em; }
+  :lang(en) .skill-use-name { font-family: var(--font-num); letter-spacing: -.01em; }
 }
 
 /* ---- Phone on its side ------------------------------------------------------------------------------------------------ */
@@ -802,13 +812,17 @@
   .skill-energy-meter strong { font-size: 18px; }
   .energy-pips { gap: 3px; margin-left: 5px; }
   .skill-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
-  .skill-use-btn { grid-template-rows: none; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 6px; height: calc(48 * var(--u)); padding: 0 8px 0 7px; border-radius: 12px; }
-  .skill-use-btn .skill-use-art { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
-  .skill-use-name { font-size: 13px; }
-  /* English names need the whole width, under the sign. */
-  :lang(en) .skill-use-btn { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); justify-items: center; gap: 0; padding: 4px 3px 5px; }
-  :lang(en) .skill-use-btn .skill-use-art { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
-  :lang(en) .skill-use-name { font-size: 12px; }
+  /* A low tile: the picture stands at its left and fades out before the name. */
+  .skill-use-btn { grid-template: minmax(0, 1fr) / calc(37 * var(--u)) minmax(0, 1fr); align-items: center; justify-items: start; gap: 4px; height: calc(48 * var(--u)); padding: 0 6px 0 0; border-radius: 12px; }
+  .skill-use-art { right: auto; width: calc(54 * var(--u)); -webkit-mask-image: linear-gradient(90deg, #000 60%, transparent); mask-image: linear-gradient(90deg, #000 60%, transparent); }
+  .skill-use-art::after { content: none; }
+  .skill-use-art .skill-icon { width: 60%; height: 60%; margin: 0; }
+  .skill-use-name { grid-area: 1 / 2; font-size: 13px; }
+  /* English names need the whole width, so they stand on the foot here as well. */
+  :lang(en) .skill-use-btn { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); justify-items: center; gap: 0; padding: 4px 3px; }
+  :lang(en) .skill-use-art { right: 0; width: auto; -webkit-mask-image: none; mask-image: none; }
+  :lang(en) .skill-use-art::after { content: ""; }
+  :lang(en) .skill-use-name { grid-area: 2 / 1; font-size: 12px; }
   .skill-slot .skill-zoom-button, .skill-use-passive:not(.secret-guard-state) { display: none; }
   .secret-guard-state { width: 10px; height: 10px; border: 1.5px solid var(--text-3); border-radius: 50%; font-size: 0; }
   .is-armed .secret-guard-state { border-color: var(--skill); background: var(--skill); }
@@ -842,8 +856,7 @@
   .table-effects { right: calc(50% + 90 * var(--u)); }
   .table-effects .effect-chip { padding: 0 8px; }
   .table-effects .skill-icon { display: none; }
-  .skill-use-btn { gap: 4px; padding: 0 6px; }
-  .skill-use-btn .skill-use-art { width: 18px; height: 18px; }
+  .skill-use-btn { grid-template-columns: calc(32 * var(--u)) minmax(0, 1fr); gap: 2px; padding-right: 3px; }
   .skill-use-name { font-size: 12px; }
   .action-button.allin small { display: none; }
 }

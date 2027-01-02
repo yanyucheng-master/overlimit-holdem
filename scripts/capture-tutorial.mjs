@@ -30,7 +30,7 @@ try {
     }, { locale, loadout: LOADOUT });
     const page = await context.newPage();
     const shoot = async (name) => {
-      await page.waitForFunction(() => !document.querySelector("#toast-region .toast"));
+      await page.waitForFunction(() => !document.querySelector("#toast-region .toast") && [...document.querySelectorAll(".skill-pic")].every((picture) => picture.complete));
       await lobby.stable(page);
       const png = (await page.screenshot({ type: "png" })).toString("base64");
       const webp = await page.evaluate(async (png) => {
@@ -47,6 +47,7 @@ try {
     await page.locator("#connection-banner").waitFor({ state: "hidden" });
 
     await lobby.openLobbyLab(page);
+    await page.mouse.move(2, 400); // off the cards
     await page.locator('#skill-lab-catalog [data-skill-id="BLOOD_BATTLE"] .skill-card-select').focus();
     await page.evaluate(() => document.activeElement.blur());
     await shoot("shot-04-loadout");

@@ -4086,13 +4086,13 @@ function paintSkill(node, skillId) {
   return node;
 }
 
-/** A skill as its drawing on a coloured tile; the name goes to the tooltip and to screen readers. */
+/** A skill as a small square picture; the name goes to the tooltip and to screen readers. */
 function skillBadge(skillId, { role = "" } = {}) {
   const badge = document.createElement("span");
   badge.className = "skill-badge";
   badge.dataset.skillId = skillId;
   badge.dataset.tipSkill = skillId;
-  badge.innerHTML = window.OverlimitIcons.skill(skillId);
+  badge.innerHTML = window.OverlimitIcons.picture(skillId);
   if (role) badge.setAttribute("role", role);
   badge.setAttribute("aria-label", skillCopy(skillId, "name"));
   return paintSkill(badge, skillId);
@@ -4376,6 +4376,12 @@ function returnFromSkillLab() {
   closeSkillLab();
 }
 
+/** The pictures of all skills, once the lobby has what it needs: about 1.2 MB together. */
+function preloadSkillPictures() {
+  const later = window.requestIdleCallback ? (task) => window.requestIdleCallback(task, { timeout: 4000 }) : (task) => setTimeout(task, 600);
+  later(() => window.OverlimitIcons.preload());
+}
+
 async function ensureSkillCatalog() {
   if (state.skillCatalogStatus === "ready" && state.skillCatalog.length) return state.skillCatalog;
   if (skillCatalogPromise) return skillCatalogPromise;
@@ -4390,6 +4396,7 @@ async function ensureSkillCatalog() {
       if (!catalog.length) throw new Error("empty skill catalog");
       state.skillCatalog = catalog;
       state.skillCatalogStatus = "ready";
+      preloadSkillPictures();
       if (data.config) {
         state.skillConfig = {
           minEquipped: data.config.minEquipped ?? 1,
@@ -4555,7 +4562,7 @@ function showSkillPreview(skill, trigger) {
   previewingSkill = skill;
   skillPreviewReturnFocus = trigger || document.activeElement;
   el.skillPreviewTitle.textContent = skillCopy(skill, "name") || skill.id || t("skill.preview");
-  el.skillPreviewIcon.innerHTML = window.OverlimitIcons.skill(skill.id);
+  el.skillPreviewIcon.innerHTML = window.OverlimitIcons.picture(skill.id);
   paintSkill(el.skillPreviewIcon, skill.id);
   el.skillPreviewDescription.textContent = skillDescriptionText(skill);
   el.skillPreviewDescription.classList.toggle("is-expert", Boolean(state.settings.skillExpertText));
@@ -4588,6 +4595,30 @@ function createSkillZoomButton(skill) {
   return zoom;
 }
 
+/** What every card of a skill shows besides its name: load as segments, energy, and the picture. */
+function skillCardFace(skill) {
+  const [load, energy, art] = ["load", "energy", "art"].map((part) => {
+    const node = document.createElement("span");
+    node.className = `skill-card-${part}`;
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  });
+  load.innerHTML = "<i></i>".repeat(Number(skill.load) || 0);
+  writeCardEnergy(energy, skill);
+  art.innerHTML = window.OverlimitIcons.picture(skill.id);
+  return [load, energy, art];
+}
+
+function writeCardEnergy(node, skill) {
+  const cost = skillCostText(skill);
+  const text = cost || t("intel.passive");
+  if (node.dataset.text === text) return;
+  node.dataset.text = text;
+  node.classList.toggle("is-passive", !cost);
+  node.innerHTML = cost ? window.OverlimitIcons.ui("bolt") : "";
+  node.append(text);
+}
+
 function createSkillCatalogCard(skill, { selected = false, disabled = false, onSelect } = {}) {
   const card = document.createElement("article");
   card.className = "skill-card load-" + skill.load;
@@ -4599,21 +4630,11 @@ function createSkillCatalogCard(skill, { selected = false, disabled = false, onS
   select.type = "button";
   select.className = "skill-card-select";
   select.disabled = disabled;
-  const load = document.createElement("span");
-  load.className = "skill-card-load";
-  load.setAttribute("aria-hidden", "true");
-  load.innerHTML = "<i></i>".repeat(Number(skill.load) || 0);
-  const energy = document.createElement("span");
-  energy.className = "skill-card-energy";
-  energy.setAttribute("aria-hidden", "true");
-  const art = document.createElement("span");
-  art.className = "skill-card-art";
-  art.innerHTML = window.OverlimitIcons.skill(skill.id);
   const name = document.createElement("strong");
   const cost = document.createElement("small");
   const description = document.createElement("span");
   description.className = "skill-card-copy skill-card-catalog-summary";
-  select.append(load, energy, art, name, cost, description);
+  select.append(...skillCardFace(skill), name, cost, description);
   if (typeof onSelect === "function") select.addEventListener("click", onSelect);
 
   const selectedMark = document.createElement("span");
@@ -4640,14 +4661,7 @@ function updateSkillCatalogCard(card, skill, selected, blocked = "") {
   writeText(select.querySelector("strong"), displayName);
   writeText(select.querySelector("small"), listJoin([t("skill.load", { load: skill.load }), cost ? t("skill.energy", { cost }) : t("skill.passive")]));
   writeText(select.querySelector(".skill-card-copy"), skillCopy(skill, "catalogSummary"));
-  const energy = select.querySelector(".skill-card-energy");
-  const energyText = cost || t("intel.passive");
-  if (energy.dataset.text !== energyText) {
-    energy.dataset.text = energyText;
-    energy.classList.toggle("is-passive", !cost);
-    energy.innerHTML = cost ? window.OverlimitIcons.ui("bolt") : "";
-    energy.append(energyText);
-  }
+  writeCardEnergy(select.querySelector(".skill-card-energy"), skill);
   writeText(card.querySelector(".skill-selection-mark"), t("lab.selectedMark"));
   card.querySelector(".skill-zoom-button").setAttribute("aria-label", t("skill.zoom", { name: displayName }));
 }
@@ -4749,7 +4763,7 @@ function renderLabBuild(load) {
     slot.classList.toggle("is-new", Boolean(id) && !shown.has(id));
     const art = document.createElement("span");
     art.className = "lab-slot-art";
-    art.innerHTML = id ? window.OverlimitIcons.skill(id) : window.OverlimitIcons.ui("plus");
+    art.innerHTML = id ? window.OverlimitIcons.picture(id) : window.OverlimitIcons.ui("plus");
     const name = document.createElement("span");
     name.className = "lab-slot-name";
     name.textContent = id ? skillCopy(id, "name") : t("lab.slotEmpty");
@@ -6093,10 +6107,10 @@ function normalizeRulesText(value) {
     .trim();
 }
 
-/** The drawing a rulebook entry shares with the skill it explains ("skill-dead-end" is DEAD_END). */
+/** The picture a rulebook entry shares with the skill it explains ("skill-dead-end" is DEAD_END). */
 function rulesSkillBadge(entryId) {
   const id = entryId === "skill-intel" ? "INTEL_ONE" : String(entryId).replace(/^skill-/, "").replace(/-/g, "_").toUpperCase();
-  return `<span class="skill-badge" style="--skill:${window.OverlimitIcons.skillColor(id)}" aria-hidden="true">${window.OverlimitIcons.skill(id)}</span>`;
+  return `<span class="skill-badge" style="--skill:${window.OverlimitIcons.skillColor(id)}" aria-hidden="true">${window.OverlimitIcons.picture(id)}</span>`;
 }
 
 function rulebookSkillMarkup(skill) {
@@ -8078,7 +8092,7 @@ function renderSkillHud() {
 
     const art = document.createElement("span");
     art.className = "skill-use-art";
-    art.innerHTML = window.OverlimitIcons.skill(skillId);
+    art.innerHTML = window.OverlimitIcons.picture(skillId);
     const skillName = document.createElement("span");
     skillName.className = "skill-use-name";
     skillName.textContent = displayName;
@@ -8561,6 +8575,7 @@ function openSuspectPicker() {
     if (el.skillChoiceSelection) {
       el.skillChoiceSelection.textContent = t("intel.remaining", { count: Math.max(0, limit - selected.size) });
     }
+    grid.classList.toggle("is-full", selected.size >= limit);
   };
 
   const grid = document.createElement("div");
@@ -8598,29 +8613,32 @@ function openSuspectPicker() {
     });
   }
 
-  state.skillCatalog.forEach((skill) => {
-    const btn = document.createElement("button");
+  // The cards of the loadout page, in the order they stand there.
+  [...state.skillCatalog].sort(compareSkillLabOrder).forEach((skill) => {
+    const btn = paintSkill(document.createElement("button"), skill.id);
     btn.type = "button";
-    btn.className = "dossier-skill-choice";
+    btn.className = "skill-card-select dossier-skill-choice";
     btn.dataset.skillId = skill.id;
     const confirmed = known.ids.includes(skill.id);
     btn.disabled = confirmed;
     btn.classList.toggle("is-confirmed", confirmed);
     btn.classList.toggle("selected", selected.has(skill.id));
     btn.setAttribute("aria-pressed", selected.has(skill.id) ? "true" : "false");
-    const badge = skillBadge(skill.id);
-    delete badge.dataset.tipSkill;
-    badge.setAttribute("aria-hidden", "true");
-    const copy = document.createElement("span");
-    copy.className = "dossier-choice-copy";
+    const face = skillCardFace(skill);
     const name = document.createElement("strong");
     name.textContent = skillCopy(skill, "name");
-    const meta = document.createElement("small");
-    meta.textContent = confirmed
-      ? t("intel.confirmedSrc")
-      : t("intel.loadEnergy", { load: String(skill.load ?? "—"), energy: skillCostText(skill) || "0" });
-    copy.append(name, meta);
-    btn.append(badge, copy);
+    if (confirmed) {
+      face[1].className = "skill-card-energy is-passive";
+      face[1].textContent = t("intel.confirmed");
+    }
+    const tick = document.createElement("span");
+    tick.className = "skill-selection-mark";
+    tick.setAttribute("aria-hidden", "true");
+    btn.setAttribute("aria-label", [
+      name.textContent,
+      confirmed ? t("intel.confirmed") : t("intel.loadEnergy", { load: String(skill.load ?? "—"), energy: skillCostText(skill) || "0" }),
+    ].join(listSeparator()));
+    btn.append(...face, name, tick);
     btn.addEventListener("click", () => {
       if (selected.has(skill.id)) {
         selected.delete(skill.id);

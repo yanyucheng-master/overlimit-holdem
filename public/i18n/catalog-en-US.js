@@ -493,7 +493,6 @@
       closeOpp: "Close opponent skill intel",
       confirmed: "Confirmed",
       suspected: "Suspected",
-      confirmedSrc: "CONFIRMED",
       knownAria: "Confirmed skill: {name}. Open dossier.",
       suspectedAria: "Suspected skill: {name}. Open dossier.",
       barAria: "Known and suspected opponent skills",
