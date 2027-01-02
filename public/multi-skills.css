@@ -63,7 +63,7 @@
 .mt-offer.is-picked { border-color: var(--skill); box-shadow: 0 0 0 1px var(--skill); opacity: 1; }
 .mt-offer-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 calc(12 * var(--d)); }
 .mt-offer .skill-badge { width: calc(48 * var(--d)); height: calc(48 * var(--d)); }
-.mt-offer strong { font: 400 calc(19 * var(--d))/1.2 var(--font-display); }
+.mt-offer strong { font: 400 calc(19 * var(--d))/1.2 var(--font-display); text-wrap: balance; }
 .mt-offer-cost { grid-column: 1 / -1; margin-top: calc(10 * var(--d)); color: #7fd6e2; font-size: calc(13 * var(--d)); }
 .mt-offer-text { color: var(--text-2); font-size: calc(14 * var(--d)); line-height: 1.55; text-wrap: pretty; }
 .mt-draft-note { font-size: calc(14 * var(--d)); text-align: center; }

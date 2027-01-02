@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 const { ALL_IN_STYLES, ALL_IN_EFFECT_MS } = require("../game/allInFx");
 
 const publicDir = path.join(__dirname, "..", "public");
@@ -8,6 +9,33 @@ function collectMatches(text, regex) {
   const values = [];
   for (const match of text.matchAll(regex)) values.push(match[1]);
   return values;
+}
+
+/** The ranges of characters a .woff2 can draw: its list of tables, then the cmap out of the compressed block. */
+function characterRanges(file) {
+  const font = fs.readFileSync(file);
+  let at = 48;
+  const varint = () => {
+    let value = 0;
+    do value = value * 128 + (font[at] & 127); while (font[at++] & 128);
+    return value;
+  };
+  let before = 0;
+  let start = -1;
+  for (let left = font.readUInt16BE(12); left > 0; left -= 1) {
+    const flags = font[at++];
+    const [table, transform] = [flags & 63, flags >> 6];
+    if (table === 63) at += 4; // a name of its own
+    let size = varint();
+    if ([10, 11].includes(table) ? transform !== 3 : transform !== 0) size = varint(); // glyf and loca are packed by default
+    if (table === 0) start = before;
+    before += size;
+  }
+  const cmap = zlib.brotliDecompressSync(font.subarray(at, at + font.readUInt32BE(20))).subarray(start);
+  const maps = Array.from({ length: cmap.readUInt16BE(2) }, (_, i) => cmap.readUInt32BE(8 + 8 * i));
+  const map = cmap.subarray(maps.find((offset) => cmap.readUInt16BE(offset) === 4));
+  const bytes = map.readUInt16BE(6);
+  return Array.from({ length: bytes / 2 }, (_, i) => [map.readUInt16BE(16 + bytes + 2 * i), map.readUInt16BE(14 + 2 * i)]);
 }
 
 describe("frontend DOM contract", () => {
@@ -328,6 +356,15 @@ describe("frontend DOM contract", () => {
     const fonts = fs.readFileSync(path.join(publicDir, "fonts", "fonts.css"), "utf8");
     expect(new Set(collectMatches(fonts, /font-family: '([^']+)'/g))).toEqual(new Set(["Barlow", "Saira Semi Condensed", "Noto Sans SC", "Smiley Sans"]));
     collectMatches(html, /<link rel="stylesheet" href="\.\/([^"]+)"/g).forEach((name) => expect(fs.existsSync(path.join(publicDir, name))).toBe(true));
+  });
+
+  test("技能名的每个字都在标题字体里；缺了就按 fonts/README.md 重新生成子集", () => {
+    const copy = ["skills-zh-CN", "multi-skills"].map((name) => fs.readFileSync(path.join(publicDir, "i18n", `${name}.js`), "utf8")).join("\n");
+    const names = collectMatches(copy, /(?:\bname"?: |zhProtocol\()"([^"]+)"/g);
+    expect(names).toEqual(expect.arrayContaining(["深呼吸", "协议--同花顺", "喜上眉梢", "两对"]));
+    const ranges = characterRanges(path.join(publicDir, "fonts", "smiley-sans-oblique-ui-subset.woff2"));
+    const has = (character) => ranges.some(([first, last]) => character.codePointAt(0) >= first && character.codePointAt(0) <= last);
+    expect(names.filter((name) => ![...name].every(has))).toEqual([]);
   });
 
   test("已发出的公共牌不会继承空牌位样式", () => {

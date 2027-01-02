@@ -54,8 +54,8 @@ describe("旁观席", () => {
     return client;
   }
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const until = async (check, what = "condition") => {
-    for (let i = 0; i < 600; i += 1) {
+  const until = async (check, what = "condition", limit = 3000) => {
+    for (let waited = 0; waited < limit; waited += 5) {
       if (check()) return;
       await pause(5);
     }
@@ -125,8 +125,9 @@ describe("旁观席", () => {
       seat.skills = [{ id: "RESTART", ready: 1 }];
       const before = other.heard.length;
       expect(await user.ask("table:skill", { skill: "RESTART" })).toEqual({ ok: true });
-      await until(() => watcher.lines.some((line) => line.skill === "RESTART"), "the report");
-      expect(watcher.lines.find((line) => line.skill === "RESTART")).toMatchObject({ kind: "skill", status: "SUCCESS", seat: user.state.you, to: seat.cards.map((card) => card.code) });
+      const report = () => watcher.lines.find((line) => line.kind === "skill" && line.skill === "RESTART" && line.seat === user.state.you); // somebody may have drafted it as well
+      await until(report, "the report");
+      expect(report()).toMatchObject({ status: "SUCCESS", to: seat.cards.map((card) => card.code) });
       await until(() => watcher.state.seats[user.state.you].cards[0].code === seat.cards[0].code, "the new cards");
       expect(other.heard.slice(before)).toEqual([]);
 
@@ -161,6 +162,7 @@ describe("旁观席", () => {
       await until(() => watcher.state.gallery.secret && guest.state.gallery.secret, "everybody to be told");
       await host.ask("table:start");
       await until(() => host.state.draft?.offer && guest.state.draft?.offer, "the draft");
+      table.seats[2].skills = []; // the bot sometimes acts first, and an open skill of its own would be told too
       await host.ask("table:pick", { at: 0 });
       await guest.ask("table:pick", { at: 0 });
       await until(() => [host, guest].some((one) => one.state.turn?.legal) && watcher.state.turn, "a turn");
@@ -200,14 +202,14 @@ describe("旁观席", () => {
       await until(() => guest.state.phase === "pre_flop" && guest.state.chat, "the chat for somebody who is out");
       expect(app.tableEngine.peopleLeft(table)).toBe(false);
       expect(guest.state.seats.map((seat) => seat.cards.length)).toEqual([0, 0, 0]);
-      await until(() => table.phase === "game_over", "the end");
+      await until(() => table.phase === "game_over", "the end", 20000); // two bots play it out: three hands as a rule, now and then thirty
       const finals = [...watcher.heard, ...guest.heard].filter(([event, state]) => event === "table:state" && state.seats);
       finals.forEach(([, state]) => state.seats.forEach((seat) => {
         if (seat.cards.length) expect(state.revealed && seat.status !== "folded").toBe(true);
       }));
       await pause(30);
       expect(watcher.heard.filter(([event]) => event === "table:decks")).toEqual([]);
-    });
+    }, 25000);
 
     test("还能回到座位的人不能换去旁观；出局且能看牌的人进得了聊天", async () => {
       const { host, guest, roomId, table } = await openTable();
